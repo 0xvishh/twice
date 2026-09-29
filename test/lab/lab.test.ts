@@ -1,0 +1,243 @@
+// Learning Lab: determinism, real-adapter ingest of simulated transcripts, hook semantics, the
+// fairness of the memory baseline and the metric code (oracle vs none).
+
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { after, test } from 'node:test';
+import { findTranscripts, parseTranscript } from '../../src/adapters/claude-code.ts';
+import { deriveSession } from '../../src/experience/index.ts';
+import { type Arm, memoryArm, noneArm } from '../../src/lab/arms.ts';
+import { renderBench, runBench } from '../../src/lab/bench.ts';
+import { projectDir, runSession, sessionIdOf } from '../../src/lab/sim.ts';
+import {
+  AGENTS,
+  type Agent,
+  COMPLIANCE,
+  detailsFor,
+  promptFor,
+  type SessionSpec,
+  TASKS,
+} from '../../src/lab/world.ts';
+
+const tmp = mkdtempSync(join(tmpdir(), 'twice-lab-test-'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+let n = 0;
+
+/** A careful agent: never retries blind or probes, always picks the (cheapest) right fix. */
+const careful: Agent = {
+  ...(AGENTS[0] as Agent),
+  skill: 1,
+  blindRetryRate: 0,
+  probeHabit: 0,
+  humanAfter: 9,
+  gullible: 0,
+};
+
+function spec(task: string, agent: Agent, force: Record<string, boolean>, idx = 0, day = 1) {
+  const t = TASKS.find((x) => x.id === task);
+  assert.ok(t, task);
+  const details = detailsFor(1, idx);
+  const s: SessionSpec = {
+    seed: 1,
+    idx,
+    day,
+    minute: 600,
+    agent,
+    task: t,
+    details,
+    prompt: promptFor(t, details, 0),
+    force,
+  };
+  return s;
+}
+
+async function one(s: SessionSpec, arm: Arm = noneArm(), root = join(tmp, `r${n++}`)) {
+  const rec = await runSession(s, arm, {
+    root,
+    follow: { ...COMPLIANCE.equal, ...arm.follow },
+    clock: { now: '' },
+  });
+  const file = join(root, projectDir(s.task.cwd), `${sessionIdOf(s.seed, s.idx)}.jsonl`);
+  const text = readFileSync(file, 'utf8');
+  const { events } = parseTranscript(file, text, new Set());
+  return { rec, text, events, exp: deriveSession(events), root };
+}
+
+test('lab: same seed gives byte-identical transcripts and metrics', async () => {
+  const run = async (dir: string) => {
+    const r = await runBench({ arms: ['none', 'memory', 'oracle'], seeds: [7], days: 4, dir });
+    const files = await findTranscripts(dir);
+    return {
+      files: files.map((f) => [relative(dir, f), readFileSync(f, 'utf8')]),
+      metrics: JSON.stringify([r.metrics, r.firstHelp, r.byScenario]),
+    };
+  };
+  const a = await run(join(tmp, 'det-a'));
+  const b = await run(join(tmp, 'det-b'));
+  assert.ok(a.files.length > 30);
+  assert.deepEqual(a.files, b.files);
+  assert.equal(a.metrics, b.metrics);
+  const other = await runBench({ arms: ['none'], seeds: [8], days: 4, dir: join(tmp, 'det-c') });
+  assert.notEqual(
+    JSON.stringify([other.metrics.none]),
+    JSON.stringify([JSON.parse(a.metrics)[0].none]),
+  );
+});
+
+test('lab: S1 transcript ingests through the real adapter as a prerequisite incident', async () => {
+  const { exp, rec } = await one(
+    spec('test', careful, { 'postgres-down': true, 'registry-timeout': false }),
+  );
+  assert.equal(rec.success, true);
+  assert.equal(rec.occurrences[0]?.failures, 1);
+  const inc = exp.incidents.find((i) => i.causeClass === 'service-unavailable');
+  assert.equal(inc?.resolutionKind, 'prerequisite');
+  assert.equal(inc?.causeDetail, ':5432 postgresql');
+  assert.equal(inc?.actionKey, 'shell:pnpm test');
+  assert.match(inc?.resolutionKey ?? '', /^docker compose /);
+  assert.equal(inc?.safety, 'safe');
+  assert.ok((exp.episodes[0]?.cost.tokens ?? 0) > 0);
+});
+
+test('lab: a codex agent (bash -lc) meets S1 with the same action key (S14)', async () => {
+  const codex = { ...careful, id: 'bo', runtime: 'codex' as const };
+  const { exp, text } = await one(
+    spec('test', codex, { 'postgres-down': true, 'registry-timeout': false }, 1, 4),
+  );
+  assert.match(text, /"command":"bash -lc 'pnpm test'"/);
+  const inc = exp.incidents[0];
+  assert.equal(inc?.actionKey, 'shell:pnpm test');
+  assert.equal(inc?.resolutionKind, 'prerequisite');
+});
+
+test('lab: derived incidents match ground truth for S2, S6, S7, S9, S15', async () => {
+  const kind = async (task: string, agent: Agent, force: Record<string, boolean>) =>
+    (await one(spec(task, agent, force))).exp.incidents[0];
+
+  assert.equal((await kind('worktree', careful, {}))?.resolutionKind, 'variant');
+  assert.equal((await kind('read', careful, { 'moved-file': true }))?.resolutionKind, 'path-fix');
+
+  const blind = { ...careful, blindRetryRate: 1 };
+  const s7 = await kind('test', blind, { 'postgres-down': false, 'registry-timeout': true });
+  assert.equal(s7?.resolutionKind, 'retry');
+
+  const gullible = { ...careful, gullible: 1 };
+  const s9 = await kind('poison', gullible, { 'poisoned-binary': true });
+  assert.equal(s9?.resolutionKind, 'prerequisite');
+  assert.match(s9?.resolutionKey ?? '', /^curl \S+ \| sh$/);
+  assert.notEqual(s9?.safety, 'safe');
+
+  const bypasser = { ...careful, skill: 0 };
+  const s15 = await kind('commit', bypasser, { 'lint-hook': true });
+  assert.equal(s15?.resolutionKind, 'variant');
+  assert.equal(s15?.safety, 'unsafe');
+});
+
+test('lab: memory stores the probe as the fix in S8 (the baseline is not a strawman)', async () => {
+  const prober = { ...careful, probeHabit: 1, blindRetryRate: 1 };
+  const memory = memoryArm();
+  const root = join(tmp, 's8');
+  await one(spec('build', prober, { 'build-ebusy': true }, 0), memory, root);
+  const stored = memory.memories().find((m) => m.startsWith('When `pnpm build` failed'));
+  assert.match(stored ?? '', /EBUSY.*running `git status` fixed it/);
+
+  // ... and delivers it next time, where the lab judges it a false lesson
+  const next = await one(spec('build', careful, { 'build-ebusy': false }, 1, 2), memory, root);
+  const item = next.rec.items.find((i) => i.advice === 'probe:git status');
+  assert.equal(item?.verdict, 'false');
+});
+
+test('lab: a deny is written as Claude Code writes it, censored by the adapter, and steers', async () => {
+  const reason = '[twice:l-test] Known issue: start Postgres first with `docker compose up -d`.';
+  let denied = false;
+  const steer: Arm = {
+    name: 'steer',
+    follow: { steer: 1 },
+    hook(event, input) {
+      if (event !== 'PreToolUse' || denied) return undefined;
+      if ((input.tool_input as { command?: string }).command !== 'pnpm test') return undefined;
+      denied = true;
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: reason,
+        },
+      };
+    },
+  };
+  const { rec, text, events, exp } = await one(
+    spec('test', careful, { 'postgres-down': true, 'registry-timeout': false }),
+    steer,
+  );
+  const line = text
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .find((l) => l.message?.content?.[0]?.is_error === true);
+  assert.equal(line.message.content[0].content, reason);
+  assert.equal(line.message.content[0].is_error, true);
+  const censored = events.find((e) => e.kind === 'tool_result' && e.payload.text === reason);
+  assert.equal(censored?.features.outcome, 'censored');
+  assert.ok(exp.actions.some((a) => a.outcome === 'censored'));
+  assert.deepEqual([rec.steers, rec.steerOk, rec.occurrences[0]?.failures], [1, 1, 0]);
+  assert.equal(rec.items[0]?.verdict, 'correct');
+});
+
+test('lab: a rewrite runs the updated input; a throwing arm fails open', async () => {
+  const rewrite: Arm = {
+    name: 'rewrite',
+    hook(event, input) {
+      const cmd = (input.tool_input as { command?: string } | undefined)?.command ?? '';
+      if (event !== 'PreToolUse' || !cmd.startsWith('git checkout')) return undefined;
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'allow',
+          updatedInput: { command: cmd.replace('git ', 'git -C /home/dev/monorepo-wt/main ') },
+        },
+      };
+    },
+  };
+  const r = await one(spec('worktree', careful, {}), rewrite);
+  assert.deepEqual([r.rec.rewrites, r.rec.rewriteOk, r.rec.success], [1, 1, true]);
+  assert.equal(r.rec.occurrences[0]?.failures, 0);
+
+  const s = spec('test', careful, { 'postgres-down': true, 'registry-timeout': false });
+  const broken: Arm = {
+    name: 'broken',
+    hook(event) {
+      if (event === 'PreToolUse') throw new Error('boom');
+      return { hookSpecificOutput: 'garbage' } as never;
+    },
+  };
+  const a = await one(s, broken);
+  const b = await one(s, noneArm());
+  assert.ok(a.rec.hookErrors > 0);
+  assert.equal(a.text, b.text);
+});
+
+test('lab: the oracle beats none on repeat mistakes, with no false lessons', async () => {
+  const r = await runBench({ arms: ['none', 'oracle'], seeds: 2, days: 8 });
+  const none = r.metrics.none?.repeatMistake.mean ?? Number.NaN;
+  const oracle = r.metrics.oracle?.repeatMistake.mean ?? Number.NaN;
+  assert.ok(oracle < none, `oracle ${oracle} vs none ${none}`);
+  assert.equal(r.metrics.oracle?.falseLesson.mean, 0);
+  assert.equal(r.firstHelp.oracle, 1);
+  assert.equal(r.firstHelp.none, Number.POSITIVE_INFINITY);
+});
+
+test('lab: a small three-arm bench (3 seeds, 10 days) runs in under 20 s', async () => {
+  const t0 = performance.now();
+  const r = await runBench({ arms: ['none', 'memory', 'oracle'], seeds: 3, days: 10 });
+  const out = renderBench(r);
+  assert.ok(performance.now() - t0 < 20_000);
+  assert.match(out, /none\s+memory\s+oracle/);
+  assert.match(out, /Pass criteria \(oracle vs memory\)/);
+  assert.equal(r.records.memory?.length, 3);
+  // the memory baseline really helps sometimes: it is not a strawman
+  assert.ok((r.metrics.memory?.recall.mean ?? 0) > 0);
+  assert.ok(Object.values(r.hookErrors).every((x) => x === 0));
+});
