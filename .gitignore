@@ -10,3 +10,6 @@ coverage/
 # Real agent transcripts are private. Only synthetic fixtures may be committed.
 *.jsonl
 !test/fixtures/**/*.jsonl
+
+# Agent worktrees (temporary)
+.claude/worktrees/
