@@ -1,6 +1,6 @@
 # Twice: notes for coding agents
 
-Twice learns from AI agent transcripts: it finds repeated failures, rediscovered fixes and repeated user corrections, and turns them into lessons. Read CONTRIBUTING.md for rules and **docs/architecture.md** for the design, invariants and module ownership. `src/store/types.ts` is the data contract.
+Twice learns from AI agent transcripts: it finds repeated failures, rediscovered fixes and repeated user corrections, and turns them into lessons. Read CONTRIBUTING.md for rules, and docs/ARCHITECTURE.md, docs/LEARNING_MODEL.md, docs/GRAPH_SCHEMA.md for the design.
 
 ## Commands
 
