@@ -324,6 +324,46 @@ test('untreated means A again: a changed command without R is no trial', () => {
   ledger.close();
 });
 
+test("A after a sibling's R is no untreated trial; untreated A doing as well as R degrades", () => {
+  // another known fix for the same failure (`down && up --build`) treated it: not A untreated
+  const rebuild = (id: string, d: number) => {
+    const s = session(id, { start: day(d) });
+    s.user('go');
+    s.sh('pnpm test', 'fail', REFUSED);
+    s.sh('docker compose down && docker compose up -d --build');
+    s.sh('pnpm test');
+    return s.events;
+  };
+  const events = [
+    ...pgFix('a', day(0)).s.events,
+    ...pgFix('b', day(1)).s.events,
+    ...rebuild('r0', 3),
+    ...rebuild('r1', 4),
+  ];
+  const ledger = derived(events);
+  const up = rows(
+    ledger.db,
+    "SELECT * FROM lesson_cells c JOIN lessons l ON l.id = c.lesson_id WHERE l.resolution_key = 'docker compose up -d'",
+  )[0];
+  assert.deepEqual([up?.a, up?.b, up?.c, up?.d, up?.state], [2, 0, 0, 0, 'candidate']);
+  ledger.close();
+
+  // blind retries that work as well as R: no lift even on the formation-biased table -> degraded
+  const t = derived([
+    ...pgFix('a', day(0)).s.events,
+    ...pgFix('b', day(1)).s.events,
+    ...pgBlind('t0', day(2), true, { waitMs: 60_000 }).s.events,
+    ...pgBlind('t1', day(3), true, { waitMs: 60_000 }).s.events,
+  ]);
+  const x = cell(t.db);
+  assert.deepEqual([x?.a, x?.c, x?.state], [2, 2, 'degraded']);
+  assert.match(
+    String(rows(t.db, "SELECT reason FROM changes WHERE to_state = 'degraded'")[0]?.reason),
+    /^no lift/,
+  );
+  t.close();
+});
+
 test('base rate: the fraction of units whose first A (R not done) failed with S', () => {
   const ok = (id: string, d: number) => {
     const s = session(id, { start: day(d) });

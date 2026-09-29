@@ -55,7 +55,7 @@ mem0 would record roughly this from the assistant's own summary. Note there's no
 
 **Update.** A new memory with similarity ≥ 0.7 to an existing one replaces it (mem0's UPDATE). Otherwise it is added.
 
-**Retrieval.** Top-5 by BM25-style similarity to the user prompt, injected at session start and on each prompt. This is actionable: it arrives before the agent acts.
+**Retrieval.** Top-5 by BM25-style similarity to the user prompt (terms stemmed as Twice's own recall stems them, so "tests" meets `pnpm test`), injected at session start and on each prompt. This is actionable: it arrives before the agent acts.
 
 **No decay, no verification, no enforcement, no post-failure trigger.** These are exactly the mechanisms under test.
 

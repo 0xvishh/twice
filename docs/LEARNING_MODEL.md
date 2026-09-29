@@ -43,9 +43,9 @@ Features are extracted **once at ingest** from full redacted text and frozen on 
 
 An **incident** is `fail_S(A)` → … → resolution, inside one episode:
 
-- **Probes are never resolutions.** These are read-only commands, status checks, `--version`/`--help`, echo, which, env, `git status/log/diff`, `docker ps/logs`, `pg_isready`, `ps`, `lsof` and similar. `sleep`/`wait` may be a suffix of R but never all of R.
+- **Probes are never resolutions.** These are read-only commands, status checks, `--version`/`--help`, echo, which, env, `git status/log/diff`, listings (`git worktree list`, `git stash list`, `git tag`), `docker ps/logs`, `pg_isready`, `ps`, `lsof` and similar. `sleep`/`wait` may be a suffix of R but never all of R.
 - **Resolution kinds:**
-  - `prerequisite`: an ordered list of 1–3 successful mutating actions, then the *same* A succeeds. A step taken before A failed the same way again was tried and refuted: it is not part of R (`pnpm install`, fail, `docker compose up -d`, ok: R is the compose step).
+  - `prerequisite`: an ordered list of 1–3 successful mutating actions, then the *same* A succeeds. A step taken before A failed the same way again was tried and refuted: it is not part of R (`pnpm install`, fail, `docker compose up -d`, ok: R is the compose step). A step taken after A failed *another* way answers that failure, not S (`docker compose up -d`, A fails with a registry timeout, `pnpm store prune`, ok: R is the compose step; the timeout is its own incident).
   - `variant`: a change of ≤ 4 tokens to A, and it succeeds. A success that drops A's operand without a replacement (`pnpm jest --clearCache` after `pnpm jest src/auth`) is another command, not A changed: exploration. Paths and numbers are masked in the diff (a different file is a path-fix), except inside a URL, where only ids (3+ digits, hashes) are: `/v1/orders` → `/v2/orders` is a variant.
   - `human-instructed`: a user message arrives between the failure and the success, and the successful action contains a token of ≥ 3 characters that appears in the message but not in A.
   - `path-fix`, `code-change`, `retry`, `unresolved`, `exploration` (more than 3 mutating steps): recorded, never learned from.
@@ -78,7 +78,7 @@ State lives in **lesson cells**: one per `(lesson, workspace, runtime)`. The sam
 
 **Trial population.** For a lesson cell, a trial is the **next attempt of A after a `fail_S(A)`** in the same episode.
 - `treated`: at least one step of R succeeded between that failure and the attempt. No action-count window.
-- `untreated`: no R in between, and the attempt repeats A's command. A changed command without R (a bypass like `--no-verify`, another variant) is not A untreated: dropped.
+- `untreated`: no R in between, and the attempt repeats A's command. A changed command without R (a bypass like `--no-verify`, another variant) is not A untreated: dropped. So is A after a **sibling's** R (another lesson for the same action, cause class and detail, whatever its safety): another known fix treated it.
 - `fail_other` attempts are dropped. A censored attempt (Twice denied it) observed nothing and is skipped: the trial is the next attempt the world answered.
 - An untreated retry counts only if the time between failure and retry is at least half the median time of the treated chains. A 1-second blind retry says little about a slow-starting service.
 
@@ -161,7 +161,7 @@ observed → tentative → candidate → shadow → verified → active
 | verified | contrastive gate passes and `belief ≥ 0.75` | post-failure at its level; proactive only if `base_rate ≥ 0.3` |
 | active | verified, level ≤ steer and reactive (or probe-gated); rewrite, validate, block and proactive steer need `twice approve` | at its level and timing |
 | revalidating | see below | post-failure context, prefixed "may be outdated" |
-| degraded | `belief < 0.5`, necessity < 0.3 over the last 5 untreated trials, or 2 followed_failure in a row (a followed success resets the run; an occasional failure of a 95% fix is belief's business, not a verdict) | nothing (visible in `why`) |
+| degraded | `belief < 0.5`, necessity < 0.3 over the last 5 untreated trials, 2 followed_failure in a row (a followed success resets the run; an occasional failure of a 95% fix is belief's business, not a verdict), or **no lift**: with `c + d ≥ 2` untreated trials from sessions without a delivery (necessity's population: after an ignored hint the agent's own other fix is no lesson yet), the full table (formation included, so biased toward R) still gives `lift ≤ 0`. Untreated A does as well as R: a transient error's coincidental fix stops speaking before it has 5 untreated trials | nothing (visible in `why`) |
 | retired | degraded for 30 days (evaluated at read time from `state_since_lts`), `twice off`, or forgotten | nothing |
 
 Revalidating is entered on any of:
@@ -182,7 +182,7 @@ Tentative retracts to observed on its first followed_failure. Revalidating retur
 
 Timing is part of the policy: `at ∈ {session_start, prompt, pre_action, post_failure}`.
 
-- **post_failure** is the default and the highest-precision moment. The signature was observed, not predicted. Example: "[twice:l-…] Known issue here: `pnpm test` fails with connection refused on :5432 (PostgreSQL not running). Resolved in 4 sessions by: `docker compose up -d`. Then retry." If the agent then blind-retries A in the same session, the next PreToolUse on A in that session is a steer. That escalation is session-local and not persisted.
+- **post_failure** is the default and the highest-precision moment. The signature was observed, not predicted. Example: "[twice:l-…] Known issue here: `pnpm test` fails with connection refused on :5432 (PostgreSQL not running). Resolved in 4 sessions by: `docker compose up -d`. Then retry." If the agent then blind-retries A in the same session, the next PreToolUse on A in that session is a steer, unless R or a sibling's R (another fix that resolved the same failure before) succeeded since the hint. That escalation is session-local and not persisted. When the failing call runs what an active user policy says not to (its stance on an entity is −1: `npm` under "use pnpm, not npm"), the policy goes out with it, once per session.
 - **pre_action** emits only a decision:
   - deny (steer/validate/block) or rewrite; never context, which would arrive too late
   - steer only for verified lessons whose probe confirms the condition, or whose `base_rate ≥ 0.9` with a recent failure

@@ -325,17 +325,29 @@ function streamsOf(l: Lesson, ix: ActionIndex): string[] {
   return [...keys].sort();
 }
 
+/** Same failure (action key, cause class and detail), another R: an alternative fix. Its safety
+ * doesn't matter here: an unsafe R (`curl … | sh`) still treated the failure. */
+export const isSibling = (l: Lesson, x: Lesson): boolean =>
+  x.id !== l.id &&
+  x.actionKey === l.actionKey &&
+  x.causeClass === l.causeClass &&
+  x.causeDetail === l.causeDetail;
+
 /**
  * Trials and base-rate observations of a lesson over every stream that ran A. Dropped: censored
- * or unobserved attempts, fail_other, and tampered sessions. Twice's live deliveries are marked.
+ * or unobserved attempts, fail_other, attempts after a sibling's R (another fix treated them: not
+ * A untreated), and tampered sessions. Twice's live deliveries are marked.
  */
 export function trialsOf(
   l: Lesson,
   ix: ActionIndex,
   live: Map<string, Intervention[]>,
   tampered: Set<string>,
+  siblings: Lesson[] = [],
 ): { trials: Trial[]; base: BaseObs[] } {
   const m = matcher(l);
+  const alt = siblings.map(matcher);
+  const altR = (x: ActionRow) => alt.some((s) => s.isR(x));
   const trials: Trial[] = [];
   const firsts = new Map<string, BaseObs>();
   for (const k of streamsOf(l, ix)) {
@@ -366,7 +378,7 @@ export function trialsOf(
           }
         }
       }
-      if (m.isR(x)) rDone = true;
+      if (m.isR(x) || altR(x)) rDone = true;
       if (x.actionKey !== l.actionKey || !m.failS(x)) return;
       // A censored attempt (Twice denied it) observed nothing and is dropped: the trial is the
       // next attempt the world answered, treated if R succeeded anywhere in between.
@@ -381,8 +393,9 @@ export function trialsOf(
       if (y.outcome !== 'ok' && !m.failS(y)) return; // fail_other, denied, rejected, no result
       const treated = m.rShape(y) || arr.slice(i + 1, j).some(m.isR);
       // Untreated means A again: a changed command without R (a bypass like `--no-verify`, another
-      // variant) says nothing about whether A works without R.
-      if (!treated && y.cmdNorm !== x.cmdNorm) return;
+      // variant) says nothing about whether A works without R, and neither does A after another
+      // known fix (`docker compose down && up --build` for `docker compose up -d`).
+      if (!treated && (y.cmdNorm !== x.cmdNorm || arr.slice(i + 1, j).some(altR))) return;
       const chain = new Set(arr.slice(i, j + 1).map((a) => a.eventId));
       trials.push({
         cell: cellKey(y.workspace, y.runtime),

@@ -321,18 +321,25 @@ export function sameInstruction(a: Instruction, b: Instruction): boolean {
   return false;
 }
 
+/** The command uses an entity the policy takes this stance on (1: said to use, -1: not to). */
+export function takes(
+  stance: Record<string, 1 | -1>,
+  cmdNorm: string | null,
+  sign: 1 | -1,
+): boolean {
+  const toks = (cmdNorm ?? '').toLowerCase().split(/\s+/);
+  return Object.entries(stance).some(
+    ([e, s]) => s === sign && toks.some((t) => t === e || t.startsWith(`${e}=`)),
+  );
+}
+
 /** What the agent did in the next 5 calls after a policy delivery, by the entities it names. */
 export function observePolicy(
   stance: Record<string, 1 | -1>,
   arr: ActionRow[],
   anchor: number,
 ): { compliance: Compliance; outcome: Outcome | null; attempt: ActionRow | null } {
-  const has = (x: ActionRow, sign: 1 | -1) => {
-    const toks = (x.cmdNorm ?? '').toLowerCase().split(/\s+/);
-    return Object.entries(stance).some(
-      ([e, s]) => s === sign && toks.some((t) => t === e || t.startsWith(`${e}=`)),
-    );
-  };
+  const has = (x: ActionRow, sign: 1 | -1) => takes(stance, x.cmdNorm, sign);
   for (const x of arr.slice(anchor + 1, anchor + 1 + COMPLIANCE_WINDOW)) {
     const ignored = has(x, -1);
     if (!ignored && !has(x, 1)) continue;

@@ -10,7 +10,7 @@ import { unwrapShell } from '../features.ts';
 import { decide } from '../intervene/index.ts';
 import { deriveIncremental } from '../knowledge/index.ts';
 import { openLedger } from '../ledger/index.ts';
-import { commandTokens, errorLine, jaccard, words } from '../text.ts';
+import { commandTokens, errorLine, jaccard, stem, words } from '../text.ts';
 import { type Call, CONDITIONS, describe, type Follow } from './world.ts';
 
 export type HookEvent =
@@ -91,14 +91,16 @@ const cosine = (a: string[], b: string[]): number => {
   return a.filter((t) => sb.has(t)).length / Math.sqrt(a.length * b.length);
 };
 
-/** BM25 over unique terms (k1 = 1.2, b = 0.75); memories with no shared term score 0. */
+/** BM25 over unique terms (k1 = 1.2, b = 0.75), stemmed on both sides as Twice's recall is
+ * ("tests" meets "test"); memories with no shared term score 0. */
 function bm25(docs: Memory[], query: string): { m: Memory; s: number }[] {
-  const q = [...words(query)];
+  const q = [...new Set([...words(query)].map(stem))];
+  const terms = new Map(docs.map((d) => [d, [...new Set(d.terms.map(stem))]]));
   const avg = docs.reduce((n, d) => n + d.terms.length, 0) / Math.max(1, docs.length);
   const df = new Map<string, number>();
-  for (const d of docs) for (const t of new Set(d.terms)) df.set(t, (df.get(t) ?? 0) + 1);
+  for (const d of docs) for (const t of terms.get(d) ?? []) df.set(t, (df.get(t) ?? 0) + 1);
   return docs.map((m) => {
-    const has = new Set(m.terms);
+    const has = new Set(terms.get(m));
     let s = 0;
     for (const t of q) {
       if (!has.has(t)) continue;

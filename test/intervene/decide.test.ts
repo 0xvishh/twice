@@ -318,6 +318,36 @@ test("another agent's verified lesson: a capped post-failure hint only, shell/mc
   assert.deepEqual(run(r, readFail), { events: [] });
 });
 
+test('post-failure: a failing call that goes against a user instruction gets it again, once', () => {
+  const d = db();
+  policy(d, 'p-pnpm', 'Use pnpm, not npm: we moved to pnpm workspaces');
+  const npmErr = 'Exit code 1\nnpm error code EUNSUPPORTEDPROTOCOL';
+  const x = run(d, fail('s-pol', 'npm install zod', npmErr));
+  assert.equal(
+    textOf(x),
+    '[twice:p-pnpm] Your instruction: Use pnpm, not npm: we moved to pnpm workspaces',
+  );
+  assert.deepEqual(x.events[0]?.payload, {
+    objectId: 'p-pnpm',
+    level: 'context',
+    at: 'post_failure',
+    mode: 'live',
+    message: textOf(x),
+  });
+  // once per session; never for a call the instruction doesn't speak against
+  assert.deepEqual(run(d, fail('s-pol', 'npm install zod', npmErr)), { events: [] });
+  assert.deepEqual(run(d, fail('s-pol2', 'pnpm add zod', npmErr)), { events: [] });
+  // a lesson hint and the instruction go out together
+  lesson(d, [{ state: 'candidate' }], {
+    action_key: 'shell:npm install',
+    cause_class: 'unknown',
+    cause_detail: null,
+  });
+  const both = textOf(run(d, fail('s-pol3', 'npm install zod', npmErr))).split('\n');
+  assert.equal(both.length, 2);
+  assert.ok(both[0]?.startsWith('[twice:l-pg]') && both[1]?.startsWith('[twice:p-pnpm]'));
+});
+
 test('spool: one hint per (session, lesson); a blind retry escalates to one steer; R prevents it', () => {
   const d = db();
   lesson(d, [{ state: 'candidate' }]);
@@ -355,6 +385,30 @@ test('spool: one hint per (session, lesson); a blind retry escalates to one stee
   run(d, fail(sid2));
   run(d, ok(sid2, 'docker compose up -d postgres'));
   assert.deepEqual(run(d, pre(sid2)), { events: [] });
+
+  // A sibling's R (another fix that resolved the same failure before) treats it too: no steer.
+  // A step no lesson knows (`pnpm install`) does not.
+  const f = db();
+  lesson(f, [{ state: 'candidate' }]);
+  lesson(f, [], {
+    id: 'l-pg-rebuild',
+    resolution_key: 'docker compose down && docker compose up --build -d',
+    resolution_steps: JSON.stringify([
+      {
+        eventId: 'e-rebuild',
+        actionKey: 'shell:docker compose',
+        cmdNorm: 'docker compose down && docker compose up -d --build',
+      },
+    ]),
+  });
+  run(f, fail('s-sib'));
+  run(f, fail('s-sib'));
+  run(f, ok('s-sib', 'docker compose down && docker compose up -d --build'));
+  assert.deepEqual(run(f, pre('s-sib')), { events: [] });
+  run(f, fail('s-wrong'));
+  run(f, fail('s-wrong'));
+  run(f, ok('s-wrong', 'pnpm install'));
+  assert.ok(textOf(run(f, pre('s-wrong'))).includes('retried without the fix'));
 
   // The steer never goes to the call that already is R (or to other actions).
   const sid3 = 's-other-action';

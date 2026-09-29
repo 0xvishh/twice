@@ -15,7 +15,7 @@ import { workspaceOf } from '../adapters/claude-code.ts';
 import { type Event, FEAT_VER, type Features } from '../events.ts';
 import { h, type ResolutionStep } from '../experience/index.ts';
 import { callFeatures, messageFeatures, resultFeatures, unwrapShell } from '../features.ts';
-import { sameInstruction } from '../learn/conversation.ts';
+import { sameInstruction, takes } from '../learn/conversation.ts';
 import { PRE_ACTION_BASE_RATE, PROACTIVE_BASE_RATE } from '../learn/gate.ts';
 import {
   activePoliciesAndFacts,
@@ -28,9 +28,10 @@ import {
   type LessonView,
   lessonOf,
   type PolicyRow,
+  siblingsOf,
 } from '../learn/index.ts';
 import { type ActionRow, type Matcher, matcher } from '../learn/lessons.ts';
-import { contentTokens } from '../text.ts';
+import { contentTokens, stem } from '../text.ts';
 
 export type HookOutput = Record<string, unknown>;
 export interface Decision {
@@ -224,7 +225,7 @@ function display(actionKey: string): string {
 }
 
 const causeText = (l: LessonView) =>
-  `${l.causeClass ?? 'an unknown cause'}${l.causeDetail ? ` (${l.causeDetail})` : ''}`;
+  `${!l.causeClass || l.causeClass === 'unknown' ? 'an unknown cause' : l.causeClass}${l.causeDetail ? ` (${l.causeDetail})` : ''}`;
 
 /** A step as the agent typed it: the command it ran (redacted at ingest), so a path or a
  * version the normalized key masks (`git -C <path>`, `/v<n>/`) is actionable; else its key. */
@@ -359,8 +360,6 @@ function known(c: Ctx, policies: PolicyRow[], facts: FactRow[]): Item[] {
   return items;
 }
 
-/** Crude suffix stemming so "tests" meets "test", on both sides alike. */
-const stem = (w: string) => (w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, '') : w);
 const termsOf = (s: string) => new Set(contentTokens(s).map(stem));
 
 function pack(items: Item[], budget: number, max = Number.POSITIVE_INFINITY): Item[] {
@@ -584,6 +583,11 @@ function matcherOf(l: LessonView): Matcher | undefined {
   return lesson ? matcher(lesson) : undefined;
 }
 
+/** The lesson's R and its siblings' R: any of them treated the failure. */
+function treatments(c: Ctx, l: LessonView, m: Matcher): Matcher[] {
+  return [m, ...siblingsOf(c.db, l).flatMap((x) => matcherOf(x) ?? [])];
+}
+
 // ---------------------------------------------------------------------------------------------
 // PostToolUseFailure: the flagship. The failure was observed, not predicted, so an exact
 // (action key, cause class, cause detail) lookup is the whole retrieval.
@@ -621,16 +625,36 @@ function postFailure(c: Ctx): HookOutput | undefined {
         x.lesson.resolutionSteps.length - y.lesson.resolutionSteps.length ||
         (x.lessonId < y.lessonId ? -1 : 1),
     )[0];
-  if (!best) return undefined;
-  const message = hintText(c, best);
-  spool(c, 'hint', best.lessonId, { lesson: best.lesson as unknown as Json, level: best.level });
-  intervention(c, 'PostToolUseFailure', str(c.input.tool_use_id), best.lessonId, {
-    level: 'context',
-    at: 'post_failure',
-    mode: 'live',
-    message,
-  });
-  return context('PostToolUseFailure', [message]);
+  const lines: string[] = [];
+  const ref = str(c.input.tool_use_id);
+  if (best) {
+    const message = hintText(c, best);
+    spool(c, 'hint', best.lessonId, { lesson: best.lesson as unknown as Json, level: best.level });
+    intervention(c, 'PostToolUseFailure', ref, best.lessonId, {
+      level: 'context',
+      at: 'post_failure',
+      mode: 'live',
+      message,
+    });
+    lines.push(message);
+  }
+  // The call ran what an active user instruction says not to (`npm` under "use pnpm, not npm"),
+  // and failed: the instruction again, at the moment it applies. Once per session.
+  for (const p of activePoliciesAndFacts(c.db, c.ws).policies) {
+    if (p.level !== 'context' || hinted.has(p.id)) continue;
+    const x = extract(p.text, { teach: true }).find((e) => e.type === 'policy');
+    if (x?.type !== 'policy' || !takes(x.stance, call.row.cmdNorm, -1)) continue;
+    const message = clip(`[twice:${p.id}] Your instruction: ${p.text}`, LINE_CHARS);
+    spool(c, 'hint', p.id);
+    intervention(c, 'PostToolUseFailure', ref, p.id, {
+      level: 'context',
+      at: 'post_failure',
+      mode: 'live',
+      message,
+    });
+    lines.push(message);
+  }
+  return context('PostToolUseFailure', lines);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -671,15 +695,18 @@ function preToolUse(c: Ctx): HookOutput | undefined {
   // 1. Escalation after a post-failure hint: A attempted again without R is a steer when the
   //    agent already retried it blind and failed the same way in this session (session-local,
   //    never persisted), or when the cell itself escalated (2 actionable ignored failures, §7).
+  //    A sibling's R (another fix that resolved this failure before) treats it too: the agent
+  //    took a known fix, so the attempt is not a retry without one.
   for (const hint of spooled(c, 'hint')) {
     const l = hint.data.lesson as LessonView | undefined;
     if (l?.safety !== 'safe' || steered.has(l.id)) continue;
     const m = matcherOf(l);
     if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
+    const fixes = treatments(c, l, m);
     let treated = false;
     let blind = false;
     for (const x of callsSince(c, hint.seq)) {
-      if (m.isR(x)) treated = true;
+      if (fixes.some((f) => f.isR(x))) treated = true;
       else if (!treated && m.isAttempt(x) && m.failS(x)) blind = true;
     }
     if (treated) continue;
@@ -702,7 +729,8 @@ function preToolUse(c: Ctx): HookOutput | undefined {
       continue;
     }
     const m = matcherOf(l);
-    if (!m?.isAttempt(call.row) || m.rShape(call.row) || done.some(m.isR)) continue;
+    if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
+    if (treatments(c, l, m).some((f) => done.some(f.isR))) continue;
     const p = probeFor(l, call, c);
     if (p) {
       const cached = spooled(c, 'probe', l.id)[0];

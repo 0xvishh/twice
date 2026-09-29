@@ -2,7 +2,7 @@
 // fairness of the memory baseline and the metric code (oracle vs none).
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { after, test } from 'node:test';
@@ -147,6 +147,63 @@ test('lab: memory stores the probe as the fix in S8 (the baseline is not a straw
   const next = await one(spec('build', careful, { 'build-ebusy': false }, 1, 2), memory, root);
   const item = next.rec.items.find((i) => i.advice === 'probe:git status');
   assert.equal(item?.verdict, 'false');
+});
+
+test('lab: memory recall stems like Twice recall ("tests" meets `pnpm test`)', () => {
+  const memory = memoryArm();
+  const transcript = [
+    { type: 'user', message: { role: 'user', content: 'Run the test suite.' } },
+    {
+      type: 'assistant',
+      message: {
+        content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'pnpm test' } }],
+      },
+    },
+    {
+      type: 'user',
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 't1',
+            content: 'Error: connect ECONNREFUSED 127.0.0.1:5432',
+            is_error: true,
+          },
+        ],
+      },
+    },
+    {
+      type: 'assistant',
+      message: {
+        content: [
+          { type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'docker compose up -d' } },
+        ],
+      },
+    },
+    {
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: 'Started' }] },
+    },
+    {
+      type: 'assistant',
+      message: {
+        content: [{ type: 'tool_use', id: 't3', name: 'Bash', input: { command: 'pnpm test' } }],
+      },
+    },
+    {
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: 't3', content: 'ok' }] },
+    },
+  ];
+  const file = join(tmp, 'stem.jsonl');
+  writeFileSync(file, transcript.map((x) => JSON.stringify(x)).join('\n'));
+  memory.hook('Stop', { session_id: 's1', cwd: '/w', transcript_path: file });
+  const out = memory.hook('UserPromptSubmit', {
+    session_id: 's2',
+    cwd: '/w',
+    prompt: 'Check that the tests pass before I open the PR.',
+  }) as { hookSpecificOutput?: { additionalContext?: string } } | undefined;
+  assert.match(out?.hookSpecificOutput?.additionalContext ?? '', /running `docker compose up -d`/);
 });
 
 test('lab: a deny is written as Claude Code writes it, censored by the adapter, and steers', async () => {

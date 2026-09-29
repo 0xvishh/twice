@@ -201,6 +201,8 @@ export interface CellStats {
   baseHits: number;
   baseN: number;
   units: number;
+  /** All trials, F included (biased toward R), with >= 2 undelivered untreated: no lift at all. */
+  noLift: boolean;
 }
 
 /** Per unit and arm, one observation by majority; a tie goes against the lesson. */
@@ -249,6 +251,9 @@ export function statsOf(c: Acc, confirmed: number, rejected: number, pbar: numbe
     f.every((x) => x.unit !== t.unit && Math.abs(ms(t.failLts) - ms(x.lts)) >= INDEPENDENT_MS);
   const full = collapse(trials);
   const held = collapse(trials.filter(heldOut));
+  // No lift: untreated A (sessions without a delivery, as for necessity: after an ignored hint the
+  // agent's own other fix is no lesson yet) did as well as A with R, all trials counted.
+  const quiet = gate(collapse(trials.filter((t) => t.treated || !t.delivered)), pbar);
   // necessity: untreated recovery trials in sessions without a delivery, one per unit, in order
   const byUnit = new Map<string, Trial[]>();
   for (const t of trials) {
@@ -278,6 +283,7 @@ export function statsOf(c: Acc, confirmed: number, rejected: number, pbar: numbe
     baseHits,
     baseN: base.length,
     units: ind.length,
+    noLift: !quiet.pooled && quiet.lift <= 0,
   };
 }
 
@@ -443,7 +449,9 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
             ? `${c.ffRun} followed failures in a row`
             : s.necessityLow
               ? `necessity < ${NECESSITY_MIN} over the last ${NECESSITY_WINDOW} untreated trials`
-              : '';
+              : s.noLift
+                ? 'no lift: A untreated did as well as with R'
+                : '';
       const reval = sig.followedFailure ? 'followed failure' : sig.reval;
       if (sig.followedFailure && c.state === 'tentative') {
         move(c, it, 'observed', 'followed failure while tentative');

@@ -1026,6 +1026,43 @@ test('a step refuted by a later failure of A is not R', () => {
   assert.equal(only(r.events).resolutionKind, 'retry');
 });
 
+test('a step after A failed another way answers that failure, not S', () => {
+  const timeout = {
+    errNorm: 'fetcherror: request to <url> failed',
+    causeClass: 'unknown',
+  } as const;
+  const s = session();
+  s.user('go');
+  s.sh('pnpm test', 'fail', refused);
+  const up = s.sh('docker compose up -d');
+  s.sh('pnpm test', 'fail', timeout);
+  const prune = s.sh('pnpm store prune');
+  s.sh('pnpm test');
+  const { incidents } = deriveSession(s.events);
+  const pg = incidents.find((x) => x.causeClass === 'service-unavailable');
+  assert.equal(pg?.resolutionKind, 'prerequisite');
+  assert.deepEqual(
+    pg?.resolutionSteps.map((x) => x.eventId),
+    [up],
+  );
+  // the other failure keeps its own chain
+  const other = incidents.find((x) => x.causeClass === 'unknown');
+  assert.deepEqual(
+    other?.resolutionSteps.map((x) => x.eventId),
+    [prune],
+  );
+
+  // S gone with nothing done: a retry, never a lesson
+  const r = session('s2');
+  r.user('go');
+  r.sh('pnpm test', 'fail', refused);
+  r.sh('pnpm test', 'fail', timeout);
+  r.sh('pnpm store prune');
+  r.sh('pnpm test');
+  const inc = deriveSession(r.events).incidents.find((x) => x.causeClass === 'service-unavailable');
+  assert.equal(inc?.resolutionKind, 'retry');
+});
+
 test('a success that drops what A operates on is another command, not a variant', () => {
   const s = session();
   s.user('go');

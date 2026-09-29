@@ -519,6 +519,9 @@ function deriveIncidents(
     // part of this incident.
     let failedAttempts = 1;
     let lastFail = i;
+    // A itself failing another way after the last same failure: S was gone by then, so steps
+    // from there on answer that other failure, not S.
+    let otherFail = -1;
     let j = -1;
     for (let k = i + 1; k < acts.length; k++) {
       const b = acts[k] as Act;
@@ -537,7 +540,8 @@ function deriveIncidents(
           retried.add(b.action.eventId);
           failedAttempts++;
           lastFail = k;
-        }
+          otherFail = -1;
+        } else if (otherFail < 0 && same(a, b)) otherFail = k;
         continue;
       }
       // Probes are never resolutions: `pnpm build --help` or `npm view x` succeeding says
@@ -575,8 +579,11 @@ function deriveIncidents(
       : [];
     // A step before the last failure of A was tried and A still failed the same way: refuted, it
     // is not R (`pnpm install`, fail, `docker compose up -d`, ok: R is the compose step alone).
+    // A step after A failed another way fixed that failure (`docker compose up -d`, A fails with
+    // a registry timeout, `pnpm store prune`, ok: R is the compose step alone).
+    const cut = otherFail < 0 ? Number.POSITIVE_INFINITY : (acts[otherFail] as Act).callPos;
     const steps = between.filter(
-      (x) => mutating(x, a) && x.callPos > (acts[lastFail] as Act).callPos,
+      (x) => mutating(x, a) && x.callPos > (acts[lastFail] as Act).callPos && x.callPos < cut,
     );
     let kind: ResolutionKind;
     let rSteps: Act[] = [];
@@ -611,7 +618,10 @@ function deriveIncidents(
       kind = 'prerequisite';
       // sleep/wait may trail R but is never all of it
       const last = steps.at(-1) as Act;
-      rSteps = [...steps, ...between.filter((x) => x.callPos > last.callPos && isSleep(x))];
+      rSteps = [
+        ...steps,
+        ...between.filter((x) => x.callPos > last.callPos && x.callPos < cut && isSleep(x)),
+      ];
       key = rSteps.map((x) => x.action.cmdNorm ?? '').join(' && ');
     }
 

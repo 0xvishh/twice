@@ -25,6 +25,7 @@ import {
   type IncidentRow,
   type Intervention,
   indexActions,
+  isSibling,
   type Lesson,
   lessonOf,
   type Outcome,
@@ -492,7 +493,8 @@ export function derive(db: DatabaseSync): Out {
   const observed = new Map<string, { compliance: Compliance | null; outcome: Outcome | null }>();
   for (const id of [...lessons.keys()].sort()) {
     const { l, incs } = lessons.get(id) as { l: Lesson; incs: IncidentRow[] };
-    const { trials, base } = trialsOf(l, ix, liveBySession, tampered);
+    const siblings = [...lessons.values()].map((x) => x.l).filter((x) => isSibling(l, x));
+    const { trials, base } = trialsOf(l, ix, liveBySession, tampered, siblings);
     const deliveries = deliveriesOf(l, ix, byObject.get(id) ?? []);
     for (const d of deliveries) observed.set(d.v.eventId, d.o);
     const r = replayLesson(
@@ -801,6 +803,19 @@ export function cellsForFailure(
     [actionKey, causeClass, causeDetail],
     now,
   );
+}
+
+/** Other lessons for the same failure (same action key, cause class and detail), in any state,
+ * scope or safety: an R that resolved it before, so running it treated the failure. */
+export function siblingsOf(db: DatabaseSync, l: LessonView): LessonView[] {
+  db.exec(LEARN_SCHEMA);
+  return db
+    .prepare(
+      `SELECT * FROM lessons WHERE action_key = ? AND cause_class IS ? AND cause_detail IS ?
+       AND id != ? ORDER BY id`,
+    )
+    .all(l.actionKey, l.causeClass, l.causeDetail, l.id)
+    .map(lessonView);
 }
 
 /** session_start / prompt: active user policies and current facts of a workspace (and global). */

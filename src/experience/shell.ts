@@ -78,6 +78,10 @@ function isProbeSegment(t: string[]): boolean {
     }
     if (sub === 'remote')
       return rest.length === 0 || /^(?:-v|--verbose|show|get-url)$/.test(rest[0] ?? '');
+    // listings: `git worktree list`, `git stash list|show`, `git tag` / `git tag -l`
+    if (sub === 'worktree') return rest[0] === 'list';
+    if (sub === 'stash') return rest[0] === 'list' || rest[0] === 'show';
+    if (sub === 'tag') return rest.every((a) => /^(?:-l|--list|-n\d*)$/.test(a));
     return false;
   }
   if (program === 'docker' || program === 'docker-compose' || program === 'podman') {

@@ -140,6 +140,10 @@ export function words(text: string): Set<string> {
   );
 }
 
+/** Crude suffix stemming so "tests" meets "test", on both sides alike (recall, and the lab's
+ * memory baseline: the same matching for both arms). */
+export const stem = (w: string): string => (w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, '') : w);
+
 const PLACEHOLDER_WORDS = new Set(['path', 'hex', 'secret']);
 // Words any request or command may carry ("can you run it again?", `docker run`): never an
 // instruction. ponytail: a fixed list; a word that is both a verb and a real instruction is lost.
