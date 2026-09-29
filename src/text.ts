@@ -63,7 +63,7 @@ export function maskFix(kind: string, fix: string): string {
     return [...kept, hidden ? `(+${hidden} masked)` : ''].filter(Boolean).join(' ');
   }
   if (kind === 'prerequisite') return `run first: ${maskNames(commandKey(fix.slice(11)))} …`;
-  return fix; // tool names only
+  return fix.replace(/\(([^)]*)\)/g, (_, key: string) => `(${maskNames(key)})`); // tool names stay
 }
 
 /** Shell-ish tokens of a command, without a leading `cd x &&`, env assignments or sudo. */

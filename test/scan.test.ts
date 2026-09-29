@@ -249,3 +249,22 @@ test('detect: getting past a permission denial is never a lesson; big rewrites a
   assert.equal(s.episodes[0]?.recovery, undefined);
   assert.equal(s.episodes[1]?.recovery?.kind, 'rewrite');
 });
+
+test('detect: a shell helper is named by its program', () => {
+  const s = detect(
+    parseTranscript(
+      'f',
+      transcript('s1', [
+        {
+          tool: 'mcp__browser__navigate',
+          input: { url: 'http://localhost:3000' },
+          fails: 'navigation failed',
+        },
+        { bash: 'pnpm dev --port 3000' },
+        { tool: 'mcp__browser__navigate', input: { url: 'http://localhost:3000' } },
+      ]),
+      new Set(),
+    ),
+  );
+  assert.deepEqual(s.episodes[0]?.recovery, { kind: 'other-tool', fix: 'Bash(pnpm dev) first' });
+});

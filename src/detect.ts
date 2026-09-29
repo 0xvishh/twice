@@ -96,13 +96,14 @@ function related(a: ToolCall, b: ToolCall): boolean {
 
 const READ_ONLY = /^(?:cat|head|tail|less|grep|rg|ls|find|wc|nl|stat|tree|sed|awk)$/;
 
-/** Name a helping call by what it did: shell commands that only read count as Read. */
+/** Name a helping call by what it did: read-only shell counts as Read, other shell by its program. */
 const actionOf = (c: ToolCall): string => {
   const cmd = commandOf(c);
   if (cmd === undefined) return c.tool;
   const tokens = commandTokens(cmd);
   const program = basename(tokens[0] ?? '');
-  return READ_ONLY.test(program) && !tokens.includes('-i') ? 'Read' : c.tool;
+  if (READ_ONLY.test(program) && !tokens.includes('-i')) return 'Read';
+  return `${c.tool}(${commandKey(normalize(cmd, 200))})`;
 };
 
 export function signatureOf(call: ToolCall, result: ToolResult): string {

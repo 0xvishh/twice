@@ -68,4 +68,5 @@ test('share masking never shows service, database or client names', () => {
     'mcp__Claude_Browser__computer: No site is open in this tab.',
   );
   assert.equal(maskFix('variant', '+-C +<path>'), '+-C +<path>');
+  assert.equal(maskFix('other-tool', 'Bash(tenpo_seed) first'), 'Bash(<name>) first');
 });
