@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto';
 
 const SECRET_NAME =
   '[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY)[A-Za-z0-9_]*';
+// A quote may be shell-escaped (`bash -c "PASSWORD=\"x\""`); the value stops before `\"`.
+const Q = String.raw`\\?["']?`;
+const V = String.raw`(?:[^\s'"\\]|\\(?![\s'"]))`;
 const SECRETS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, // PEM blocks
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, // OpenAI/Anthropic/Stripe-style keys
@@ -13,9 +16,12 @@ const SECRETS = [
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, // JWTs
   /\bnpm_[A-Za-z0-9]{36}\b/g, // npm tokens
   /(?<=:\/\/[^/\s:@]+:)[^@\s/]+(?=@)/g, // URL userinfo: scheme://user:<secret>@host
-  new RegExp(`(?<=${SECRET_NAME}=["']?)[^\\s'"]{3,}`, 'gi'), // DB_PASSWORD=…, NPM_TOKEN=…
-  new RegExp(`(?<="${SECRET_NAME}"\\s*:\\s*")[^"]+(?=")`, 'gi'), // JSON {"password": "…"}
-  /(?<=\b(?:bearer|token|password|passwd|secret|api[_-]?key)[=:\s]+)[^\s'"]{8,}/gi,
+  new RegExp(`(?<=${SECRET_NAME}=${Q})${V}{3,}`, 'gi'), // DB_PASSWORD=…, NPM_TOKEN=…
+  new RegExp(`(?<=\\\\?"${SECRET_NAME}\\\\?"\\s*:\\s*\\\\?")(?:[^"\\\\]|\\\\(?!"))+`, 'gi'), // JSON {"password": "…"}
+  new RegExp(
+    `(?<=\\b(?:bearer|token|password|passwd|secret|api[_-]?key)[=:\\s]+${Q})${V}{8,}`,
+    'gi',
+  ),
 ];
 
 export function redactSecrets(s: string): string {
@@ -124,6 +130,9 @@ export function words(text: string): Set<string> {
 }
 
 const PLACEHOLDER_WORDS = new Set(['path', 'hex', 'secret']);
+// Words any request or command may carry ("can you run it again?", `docker run`): never an
+// instruction. ponytail: a fixed list; a word that is both a verb and a real instruction is lost.
+const GENERIC_WORDS = new Set(['run', 'can', 'again', 'please', 'try', 'just', 'now', 'then']);
 
 /** Content words (>= 3 chars, lowercased, split on anything but [a-z0-9]) of a message or a command;
  * one tokenizer for both sides of the human-instructed check. */
@@ -131,7 +140,9 @@ export function contentTokens(text: string): string[] {
   return text
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 3 && !STOP.has(w) && !PLACEHOLDER_WORDS.has(w));
+    .filter(
+      (w) => w.length >= 3 && !STOP.has(w) && !PLACEHOLDER_WORDS.has(w) && !GENERIC_WORDS.has(w),
+    );
 }
 
 /** Short content-free digest: lets frozen features be compared without keeping the text, so a

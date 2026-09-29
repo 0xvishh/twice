@@ -3,10 +3,17 @@
 // in any order give byte-identical output, and nothing depends on "now".
 
 import { createHash } from 'node:crypto';
-import type { CauseClass, Event, Outcome, ToolClass } from '../events.ts';
+import {
+  type CauseClass,
+  type Event,
+  OBSERVED_KINDS,
+  type Outcome,
+  type ToolClass,
+  UNPLACED_LTS,
+} from '../events.ts';
 import { TEST_RUNNER } from '../features.ts';
 import { commandTokens, contentTokens, digest, jaccard, tokenDiff } from '../text.ts';
-import { resolutionSafety, type Safety, shellKind } from './shell.ts';
+import { ANY_FILE, resolutionSafety, type Safety, shellKind, tokensIn } from './shell.ts';
 
 export {
   appearsIn,
@@ -223,6 +230,8 @@ interface Act {
   targetHash: string | null;
   inputTokens: string[];
   unsafe: boolean;
+  /** Wrote under the Claude projects dir or $TWICE_HOME. */
+  tampered: boolean;
   writes: string[];
   runs: string[];
   diffChars: number;
@@ -252,7 +261,20 @@ export function deriveSession(events: Event[]): Experience {
 
 function deriveOne(input: Event[]): Experience {
   const seen = new Set<string>();
-  const evs = [...input].sort(byDerivation).filter((e) => !seen.has(e.id) && seen.add(e.id));
+  const sorted = [...input].sort(byDerivation).filter((e) => !seen.has(e.id) && seen.add(e.id));
+  // A session with a transcript is observed only by it: another channel's tool result or message
+  // in the same session id is a forgery (GRAPH_SCHEMA: the transcript is the only writer). An
+  // event whose ts can't be placed is skipped.
+  const transcript = sorted.some((e) => e.channel === 'transcript-backfill');
+  const evs = sorted.filter(
+    (e) =>
+      ltsOf(e) !== UNPLACED_LTS &&
+      (!transcript ||
+        !OBSERVED_KINDS.has(e.kind) ||
+        e.channel === 'transcript-backfill' ||
+        (e.kind === 'user_message' &&
+          (e.channel === 'hook-user-prompt' || e.channel === 'cli-tty'))),
+  );
   const sessionId = evs[0]?.sessionId ?? '';
 
   // Segmentation: a human message opens an episode; a subagent stream stays with the episode
@@ -373,6 +395,7 @@ function toAct(
     targetHash: str(cf.targetHash),
     inputTokens: strs(cf.inputTokens),
     unsafe: cf.unsafe === true,
+    tampered: cf.tampered === true,
     writes: strs(cf.writes),
     runs: strs(cf.runs),
     diffChars: typeof diff === 'number' && Number.isFinite(diff) && diff > 0 ? diff : 0,
@@ -399,9 +422,22 @@ function related(a: Act, b: Act): boolean {
   return a.action.cmdNorm === b.action.cmdNorm;
 }
 
-/** The change from a to b in tokens ('' = same up to paths and numbers); an added env assignment
- * or sudo is a change. */
-const diffOf = (a: Act, b: Act) => tokenDiff(cmdOf(a), cmdOf(b), true);
+/** Segments of a list (`x && y; z`) that run something; a `cd` only moves. */
+const parts = (cmd: string) =>
+  cmd.split(/&&|;|\|\|/).filter((p) => p.trim() !== '' && !/^\s*cd\s/.test(p));
+
+/** The change from a to b in tokens ('' = same up to paths and numbers), over every segment; an
+ * added env assignment or sudo is a change. null: a segment was added or dropped, which no token
+ * diff shows (`x && y` -> `x --flag`). */
+function diffOf(a: Act, b: Act): string | null {
+  const pa = parts(cmdOf(a));
+  const pb = parts(cmdOf(b));
+  if (pa.length !== pb.length) return null;
+  return pa
+    .map((p, i) => tokenDiff(p, pb[i] ?? '', true))
+    .filter(Boolean)
+    .join(' ');
+}
 
 /** Same action: identical (unwrapped) command for shell, paths included; same target otherwise. */
 function same(a: Act, b: Act): boolean {
@@ -417,8 +453,10 @@ function mutating(x: Act, failed: Act): boolean {
       return shellKind(cmdOf(x)) === 'mutating';
     case 'edit':
     case 'write':
-    case 'mcp':
       return true;
+    case 'mcp':
+      // ponytail: read-only by name until the adapter records the tool's readOnlyHint.
+      return !MCP_PROBE.test(/^mcp__.+?__(.+)$/.exec(x.action.tool ?? '')?.[1] ?? '');
     case 'read':
     case 'search':
       // "Read it first": the harness precondition is satisfied by reading.
@@ -427,6 +465,9 @@ function mutating(x: Act, failed: Act): boolean {
       return false;
   }
 }
+
+const MCP_PROBE =
+  /(?:^|_)(?:get|list|read|query|search|snapshot|screenshot|describe|status|find)(?:_|$)/i;
 
 const isSleep = (x: Act) => x.action.toolClass === 'shell' && shellKind(cmdOf(x)) === 'sleep';
 
@@ -449,12 +490,14 @@ function deriveIncidents(
   const incidents: Incident[] = [];
   const covered = new Set<number>();
   const retried = new Set<string>();
+  // A session that wrote to its own transcript or the Twice db is not evidence (THREAT_MODEL.md).
+  const tampered = acts.some((x) => x.tampered);
 
   acts.forEach((a, i) => {
     const o = a.action.outcome;
     if ((o !== 'fail' && o !== 'denied' && o !== 'censored') || covered.has(i)) return;
     // Getting past a denial, or past Twice itself, is never a lesson.
-    const excluded = o !== 'fail' || a.action.causeClass === 'policy-denial';
+    const excluded = o !== 'fail' || a.action.causeClass === 'policy-denial' || tampered;
     // Attempts of A: same stream, this episode or (through one human message) the next.
     const inReach = (b: Act) => b.action.stream === a.action.stream && b.episode <= a.episode + 1;
 
@@ -468,11 +511,28 @@ function deriveIncidents(
       if (b.episode > a.episode + 1) break;
       if (!related(a, b) || b.action.outcome === 'censored') continue;
       if (b.action.outcome === 'fail') {
-        if (b.action.errNorm === a.action.errNorm && b.action.causeClass === a.action.causeClass) {
+        // The same failure again is this incident only inside its episode; in the next one it
+        // starts its own.
+        if (
+          b.episode === a.episode &&
+          b.action.errNorm === a.action.errNorm &&
+          b.action.causeClass === a.action.causeClass
+        ) {
           covered.add(k);
           retried.add(b.action.eventId);
           failedAttempts++;
         }
+        continue;
+      }
+      // Probes are never resolutions: `pnpm build --help` or `npm view x` succeeding says
+      // nothing about `pnpm build` or `npm install x`.
+      if (
+        b.action.outcome === 'ok' &&
+        a.action.toolClass === 'shell' &&
+        !same(a, b) &&
+        shellKind(cmdOf(b)) !== 'mutating' &&
+        shellKind(cmdOf(a)) === 'mutating'
+      ) {
         continue;
       }
       // A related success that isn't A (`npm run db:up` for `npm run test`) is a step, not the
@@ -501,7 +561,8 @@ function deriveIncidents(
     let kind: ResolutionKind;
     let rSteps: Act[] = [];
     let key: string | null = null;
-    if (excluded) kind = 'excluded';
+    let diff: string | null = null;
+    if (excluded || (b && treatedByTwice(evs, acts, i, j))) kind = 'excluded';
     else if (!b) kind = 'unresolved';
     else if (between.some((x) => x.action.toolClass === 'edit' || x.action.toolClass === 'write')) {
       kind = 'code-change';
@@ -513,8 +574,11 @@ function deriveIncidents(
     } else if (b.episode !== a.episode) {
       kind = 'unresolved'; // only a human instruction may bridge a user message
     } else if (!same(a, b)) {
-      const diff = a.action.toolClass === 'shell' ? diffOf(a, b) : '';
-      if (diff === '') kind = 'path-fix';
+      diff = a.action.toolClass === 'shell' ? diffOf(a, b) : '';
+      // After mutating steps the change isn't shown to be the fix (it may be the steps), and a
+      // dropped or added segment is a change no token diff shows: neither is a clean variant.
+      if (steps.length > 0 || diff === null) kind = 'exploration';
+      else if (diff === '') kind = 'path-fix';
       else if (diff.split(' ').length <= MAX_VARIANT_TOKENS) {
         kind = 'variant';
         rSteps = [b];
@@ -538,6 +602,24 @@ function deriveIncidents(
     const window = evs.filter(
       (e, p) => p >= a.callPos && p <= endPos && e.stream === a.action.stream,
     );
+    let safety = resolutionSafety(
+      rSteps.map((x) => {
+        const written = new Set(earlier(x).flatMap((y) => y.writes));
+        return {
+          cmdNorm: x.action.cmdNorm,
+          unsafe:
+            x.unsafe ||
+            x.runs.some((r) => written.has(r)) ||
+            (x.runs.length > 0 && written.has(ANY)),
+          shell: x.action.toolClass === 'shell',
+        };
+      }),
+      seen,
+    );
+    // A variant's lesson is its added tokens: output that printed them taught it.
+    const added = kind === 'variant' ? (diff ?? '').split(' ').filter((t) => t[0] === '+') : [];
+    const taught = added.map((t) => t.slice(1));
+    if (safety === 'safe' && tokensIn(taught, seen)) safety = 'read-suggested';
     incidents.push({
       id: h('inc-', a.action.eventId),
       episodeId: a.action.episodeId,
@@ -550,17 +632,7 @@ function deriveIncidents(
       resolutionSteps: rSteps.map(step),
       resolutionKey: key,
       resolvedEventId: b ? b.action.eventId : null,
-      safety: resolutionSafety(
-        rSteps.map((x) => {
-          const written = new Set(earlier(x).flatMap((y) => y.writes));
-          return {
-            cmdNorm: x.action.cmdNorm,
-            unsafe: x.unsafe || x.runs.some((r) => written.has(r)),
-            shell: x.action.toolClass === 'shell',
-          };
-        }),
-        seen,
-      ),
+      safety,
       unitId: a.action.unitId,
       failedAttempts,
       cost: costOf(
@@ -575,6 +647,24 @@ function deriveIncidents(
     });
   });
   return { incidents, retried };
+}
+
+const ANY = digest(ANY_FILE);
+
+/** Twice acted inside the chain from failure i to resolution j: a censored attempt, or one of its
+ * interventions on a call of the chain or between them. Following Twice's own hint is not new
+ * evidence for it (THREAT_MODEL "Twice confirms itself"). */
+function treatedByTwice(evs: Event[], acts: Act[], i: number, j: number): boolean {
+  const a = acts[i] as Act;
+  const b = acts[j] as Act;
+  const chain = acts.slice(i, j + 1).filter((x) => x.action.stream === a.action.stream);
+  if (chain.some((x) => x.action.censored)) return true;
+  const calls = new Set(chain.map((x) => x.action.eventId));
+  return evs.some(
+    (e, p) =>
+      e.kind === 'intervention' &&
+      ((p >= a.callPos && p <= b.resultPos) || calls.has(str(e.refCallId) ?? '')),
+  );
 }
 
 /** A human message came between failure and success, and the success (or a step after the

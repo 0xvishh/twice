@@ -95,6 +95,9 @@ export interface Features {
   /** tool_call: digested basenames of files written (redirect, tee, download, Write) and run. */
   writes?: string[];
   runs?: string[];
+  /** tool_call: writes under the Claude projects dir or $TWICE_HOME; the session is excluded
+   * from learning (THREAT_MODEL.md). */
+  tampered?: boolean;
   /** tool_call: characters of edit/write input (cost). */
   diffChars?: number;
   /** tool_result: digest stream of the output (text.tokenStream); for read-suggested checks. */
@@ -137,7 +140,20 @@ export interface Event {
   payload: Record<string, unknown>;
 }
 
-export const FEAT_VER = 2;
+export const FEAT_VER = 3;
+
+/** What a transcript observes; for runtimes with transcripts only the transcript writes these. */
+export const OBSERVED_KINDS: ReadonlySet<Kind> = new Set<Kind>([
+  'user_message',
+  'tool_call',
+  'tool_result',
+  'usage',
+  'interrupt',
+]);
+
+/** lts of an event whose ts can't be parsed: it can't be placed in its stream, so derivation skips
+ * it (a fixed value, so lts still depends on the event alone). */
+export const UNPLACED_LTS = '1970-01-01T00:00:00.000Z';
 
 /** Every Twice hook output starts with this marker so ingest can censor Twice's own interventions. */
 export const TWICE_MARKER = /\[twice:[\w.-]+(?::[\w.-]+)?\]/;

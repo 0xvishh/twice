@@ -6,8 +6,8 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { type Event, FEAT_VER, type Features, TWICE_MARKER } from '../events.ts';
-import { callFeatures, extractFeatures, resultFeatures } from '../features.ts';
+import { type Event, FEAT_VER, type Features } from '../events.ts';
+import { callFeatures, extractFeatures, isTwiceText, resultFeatures } from '../features.ts';
 
 export function defaultRoot(): string {
   return join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
@@ -208,8 +208,9 @@ function pushInterrupt(events: Event[], base: Base, id: string): void {
 function pushUserText(events: Event[], base: Base, id: string, text: string): void {
   if (text.trimStart().startsWith(INTERRUPT)) {
     pushInterrupt(events, base, id.replace(':user:', ':interrupt:'));
-  } else if (text.trim() && !INJECTED.test(text) && !TWICE_MARKER.test(text) && !base.sidechain) {
-    // Twice's own [twice:…] context delivered as a user line is never the user.
+  } else if (text.trim() && !INJECTED.test(text) && !isTwiceText(text) && !base.sidechain) {
+    // Twice's own [twice:…] context delivered as a user line is never the user; a human quoting
+    // a marker mid-sentence still is.
     // In subagent transcripts the "user" is the parent agent, so it is never user text.
     // Backfilled text could have been written by the agent: unattested (THREAT_MODEL.md).
     events.push({

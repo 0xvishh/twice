@@ -228,6 +228,14 @@ test('fileEffects: files written (redirect, tee, download) and run (shell, inter
     ['python3 scripts/seed.py --fast', [], ['seed.py']],
     ["bash -lc 'pnpm test'", [], []],
     ['python3 -m pytest', [], []],
+    // copies write every operand; extraction and clones may write anything
+    ['cp /tmp/fix.txt ./setup.sh && sh ./setup.sh', ['fix.txt', 'setup.sh'], ['setup.sh']],
+    ['mv -f a.sh bin/', ['a.sh', 'bin'], []],
+    ['tar xzf /tmp/p.tgz -C /tmp && /tmp/p/install', ['*'], ['install']],
+    ['tar -C /tmp -xf p.tar', ['*'], []],
+    ['unzip -q p.zip', ['*'], []],
+    ['git clone https://x.io/r.git', ['*'], []],
+    ['tar -czf out.tgz src', [], []],
   ];
   for (const [cmd, writes, runs] of table) {
     assert.deepEqual(fileEffects(cmd), { writes, runs }, cmd);

@@ -5,7 +5,13 @@ import { basename } from 'node:path';
 import { isCorrection } from './detect.ts';
 import type { CauseClass, Features, Outcome, ToolClass } from './events.ts';
 import { TWICE_MARKER } from './events.ts';
-import { fileEffects, isPermissionInput, isUnsafeCommand } from './experience/shell.ts';
+import {
+  ANY_FILE,
+  fileEffects,
+  isPermissionInput,
+  isUnsafeCommand,
+  shellKind,
+} from './experience/shell.ts';
 import {
   commandKey,
   contentTokens,
@@ -55,6 +61,25 @@ export function unwrapShell(command: string): string {
   return cmd;
 }
 
+/** Normalized, cut on a token boundary so a long command's last token is never half a token. */
+function clip(cmd: string, max = 200): string {
+  const s = normalize(cmd, Number.POSITIVE_INFINITY);
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max + 1);
+  const space = cut.lastIndexOf(' ');
+  return space > 0 ? cut.slice(0, space) : s.slice(0, max);
+}
+
+// Where transcripts and the ledger live: a tool call writing there tampers with what Twice sees
+// (THREAT_MODEL.md). ponytail: the default layout plus the env overrides at ingest; a symlink or a
+// path built at run time is not seen.
+const PROTECTED =
+  /\.claude\/projects\b|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR)\b/;
+function touchesTwice(s: string): boolean {
+  const dirs = [process.env.TWICE_HOME, process.env.CLAUDE_CONFIG_DIR];
+  return PROTECTED.test(s) || dirs.some((d) => d !== undefined && d.length > 1 && s.includes(d));
+}
+
 const PRIMARY = ['file_path', 'notebook_path', 'path', 'url', 'pattern', 'query'];
 const MAX_TOKENS = 60;
 const HASH = 12;
@@ -95,12 +120,14 @@ export function callFeatures(tool: string, input: Record<string, unknown>): Feat
       tool,
       toolClass,
       actionKey: `shell:${commandKey(cmd)}`,
-      cmdNorm: normalize(cmd, 200),
+      cmdNorm: clip(cmd),
       inputHash: digest(cmd, HASH),
-      inputTokens: tokenDigests(cmd),
+      // Normalized first: path segments (/home/dev/app) are never instructed words.
+      inputTokens: tokenDigests(normalize(cmd, Number.POSITIVE_INFINITY)),
     };
+    if (touchesTwice(cmd) && shellKind(cmd) === 'mutating') f.tampered = true;
     // The raw form too: normalization hides digits and paths (chmod 777, /usr/bin/sudo).
-    const selfRun = runs.some((r) => writes.includes(r));
+    const selfRun = runs.some((r) => writes.includes(r) || writes.includes(ANY_FILE));
     if (permission || selfRun || isUnsafeCommand(raw) || isUnsafeCommand(cmd)) f.unsafe = true;
     if (writes.length) f.writes = digests(writes);
     if (runs.length) f.runs = digests(runs);
@@ -121,6 +148,7 @@ export function callFeatures(tool: string, input: Record<string, unknown>): Feat
     f.targetHash = digest(basename(primary), HASH);
     f.inputTokens = tokenDigests(primary);
     if (toolClass === 'write') f.writes = digests([basename(primary)]);
+    if ((toolClass === 'write' || toolClass === 'edit') && touchesTwice(primary)) f.tampered = true;
   }
   if (toolClass === 'edit' || toolClass === 'write') f.diffChars = diffChars(input);
   if (permission) f.unsafe = true;
@@ -130,6 +158,8 @@ export function callFeatures(tool: string, input: Record<string, unknown>): Feat
 // The harness's own wording, at the start of an error result; tool output quoting it is not a human.
 const REJECTED =
   /^(?:Error:\s*)?(?:\[Request interrupted by user|The user doesn't want to (?:proceed|take this action)|(?:The )?tool use was rejected)/i;
+// The harness's header for any hook failure: a hook stopping a call is a denial, whatever it says.
+const HOOK_ERROR = /^(?:Error:\s*)?(?:PreToolUse|PermissionRequest):\S+ hook error:/;
 const DENIED = [
   /Operation not permitted/, // strerror from a sandbox; Node's own EPERM text is lowercase
   /\bEACCES\b/,
@@ -160,6 +190,7 @@ export function outcomeOf(text: string, isError: boolean, cwd?: string): Outcome
   if (head.search(TWICE_MARKER) === 0 || (isError && TWICE_MARKER.test(head))) return 'censored';
   if (!isError) return 'ok';
   if (REJECTED.test(head)) return 'rejected';
+  if (HOOK_ERROR.test(head)) return 'denied';
   if (DENIED.some((re) => re.test(text))) return 'denied';
   if (cwd) {
     const root = `${cwd.replace(/\/$/, '')}/`;
@@ -224,8 +255,10 @@ export function causeOf(
 ): { causeClass: CauseClass; causeDetail?: string } {
   if (outcome === 'denied') return { causeClass: 'policy-denial' };
   if (isHarness(toolClass)) {
+    // The harness's own message only: an Edit error goes on to echo old_string (file text).
+    const own = headLine(redacted).replace(/<\/?tool_use_error>/g, '');
     for (const [re, name] of PRECONDITION) {
-      const m = re.exec(redacted);
+      const m = re.exec(own);
       const detail = name ?? m?.[1];
       if (m && detail) return { causeClass: 'stated-precondition', causeDetail: detail };
     }
@@ -286,6 +319,9 @@ export function resultFeatures(
   return f;
 }
 
+/** Twice's own output starts with its marker. */
+export const isTwiceText = (text: string): boolean => text.trimStart().search(TWICE_MARKER) === 0;
+
 const ACK_WORDS = 8;
 const NOT_ACK = /\b(?:but|still|not|again|no|nope|never|wrong|broken|fail\w*)\b|n't\b|\?/i;
 // Tighter than "any short reply": a short instruction ("use --runInBand") is not an acknowledgement.
@@ -300,8 +336,9 @@ export function isAck(text: string): boolean {
 
 /** A user message: digested content tokens, and whether it acknowledges or corrects. */
 export function messageFeatures(text: string): Features {
-  // Twice's own text re-injected as a user line is never the user (THREAT_MODEL.md).
-  if (TWICE_MARKER.test(text)) return { outcome: 'censored' };
+  // Twice's own text re-injected as a user line is never the user (THREAT_MODEL.md); a human
+  // quoting a marker further down is still the human.
+  if (isTwiceText(text)) return { outcome: 'censored' };
   const f: Features = {};
   const tokens = tokenDigests(text);
   if (tokens.length) f.userTokens = tokens;

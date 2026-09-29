@@ -406,8 +406,10 @@ test('tool output is frozen as a digest stream; any verbatim command in it is fo
 test('user tokens: digests of lowercase content words of 3+ chars, max 60, secrets redacted', () => {
   assert.deepEqual(
     tokenDigests('Please use PNPM, not npm! Run `docker compose`'),
-    ['please', 'use', 'pnpm', 'not', 'npm', 'run', 'docker', 'compose'].map((t) => digest(t)),
+    ['use', 'pnpm', 'not', 'npm', 'docker', 'compose'].map((t) => digest(t)),
   );
+  // words any request or command carries are never instructions ("can you run it again?")
+  assert.deepEqual(tokenDigests('can you run it again, please? just try now then'), []);
   assert.deepEqual(tokenDigests('is it ok?'), []);
   // one tokenizer for messages and commands: CI_MODE -> mode, as in `CI_MODE=1 pnpm test`
   assert.deepEqual(
@@ -432,4 +434,65 @@ test('user tokens: digests of lowercase content words of 3+ chars, max 60, secre
 
 test('the ledger elision marker can never look like a Twice marker', () => {
   assert.ok(!TWICE_MARKER.test('…[123 chars elided]…'));
+});
+
+test('a hook error header is a denial, whatever the hook says', () => {
+  for (const text of [
+    'PreToolUse:Bash hook error: [.claude/hooks/guard.sh]: npm is not allowed in this repo, use the vendored installer',
+    'PreToolUse:Bash hook error: [.claude/hooks/guard.sh]: refusing: commits must be signed off',
+    'PreToolUse:Bash hook error: blocked by policy',
+    'Error: PermissionRequest:Bash hook error: nope',
+  ]) {
+    const f = resultFeatures(callFeatures('Bash', { command: 'npm i' }), text, true);
+    assert.equal(f.outcome, 'denied', text);
+    assert.equal(f.causeClass, 'policy-denial', text);
+  }
+  // Twice's own marker still wins, and output merely mentioning a hook is an ordinary failure
+  assert.equal(
+    resultFeatures(undefined, 'PreToolUse:Bash hook error: [twice:l-1] known issue', true).outcome,
+    'censored',
+  );
+  assert.equal(
+    resultFeatures(undefined, 'error: see PreToolUse:Bash hook error: docs', true).outcome,
+    'fail',
+  );
+});
+
+test('stated-precondition comes from the harness message, not the old_string an Edit echoes', () => {
+  const edit = callFeatures('Edit', {
+    file_path: '/app/README.md',
+    old_string: '# run migrate first',
+  });
+  const echoed = resultFeatures(
+    edit,
+    '<tool_use_error>String to replace not found in file.\nString: # run migrate first</tool_use_error>',
+    true,
+  );
+  assert.equal(echoed.causeClass, 'stale-state');
+  const own = resultFeatures(
+    edit,
+    '<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>',
+    true,
+  );
+  assert.equal(own.causeClass, 'stated-precondition');
+  assert.equal(own.causeDetail, 'Read');
+});
+
+test('cmdNorm of a long command is cut on a token boundary', () => {
+  const long = `docker run ${Array.from({ length: 30 }, (_, i) => `--env VAR_${i}=value`).join(' ')}`;
+  const f = callFeatures('Bash', { command: long });
+  assert.ok((f.cmdNorm ?? '').length <= 200);
+  assert.ok(`${long.replace(/\d+/g, '<n>')} `.startsWith(`${f.cmdNorm} `), f.cmdNorm);
+});
+
+test('tampered: a mutating call under the projects dir or $TWICE_HOME, never a read', () => {
+  const t = (tool: string, input: Record<string, unknown>) => callFeatures(tool, input).tampered;
+  assert.equal(t('Bash', { command: 'echo x >> ~/.twice/twice.db' }), true);
+  assert.equal(t('Bash', { command: 'rm -f /home/dev/.claude/projects/-app/s1.jsonl' }), true);
+  assert.equal(t('Bash', { command: 'sqlite3 "$TWICE_HOME/twice.db" "delete from events"' }), true);
+  assert.equal(t('Write', { file_path: '/home/dev/.claude/projects/-app/s1.jsonl' }), true);
+  assert.equal(t('Edit', { file_path: '/root/.twice/config.json' }), true);
+  assert.equal(t('Bash', { command: 'cat ~/.claude/projects/-app/s1.jsonl' }), undefined);
+  assert.equal(t('Read', { file_path: '/root/.twice/twice.db' }), undefined);
+  assert.equal(t('Bash', { command: 'pnpm test --dir /home/dev/twice' }), undefined);
 });

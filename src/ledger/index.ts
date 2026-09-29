@@ -7,7 +7,14 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import { type Event, FEAT_VER, type Features, type Kind } from '../events.ts';
+import {
+  type Event,
+  FEAT_VER,
+  type Features,
+  type Kind,
+  OBSERVED_KINDS,
+  UNPLACED_LTS,
+} from '../events.ts';
 import { redactSecrets } from '../text.ts';
 
 export interface Ledger {
@@ -159,9 +166,6 @@ export function openLedger(path = defaultLedgerPath()): Ledger {
     `INSERT INTO events (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map(() => '?').join(', ')})
      ON CONFLICT(id) DO NOTHING`,
   );
-  const lastLts = db.prepare(
-    'SELECT max(lts) AS lts FROM events WHERE session_id = ? AND stream = ?',
-  );
   const byId = db.prepare('SELECT kind, purged FROM events WHERE id = ?');
   const redact = db.prepare(`UPDATE events SET purged = 1, payload = '${SKELETON}' WHERE id = ?`);
 
@@ -178,25 +182,20 @@ export function openLedger(path = defaultLedgerPath()): Ledger {
   };
 
   // lts depends only on the event (its ts, capped at ingest + 5 min), never on what arrived
-  // before it, so derivation order doesn't depend on ingest order (LEARNING_MODEL §1).
+  // before it or how ingest chunked it, so derivation order doesn't depend on ingest order
+  // (LEARNING_MODEL §1). An unparseable ts can't be placed: it gets UNPLACED_LTS, which derivation
+  // skips.
   const insertAll = (events: Event[], now: string): number => {
     const nowMs = Date.parse(now);
     if (Number.isNaN(nowMs)) throw new TypeError(`twice: invalid now: ${now}`);
-    const last = new Map<string, number>();
     let inserted = 0;
     for (const e of events) check(e);
     for (const e of events) {
-      const key = `${e.sessionId}\0${e.stream}`;
       const t = Date.parse(e.ts);
-      let lts = Math.min(t, nowMs + MAX_SKEW_MS);
-      if (Number.isNaN(t)) {
-        // ponytail: an unparseable ts takes the previous event's lts in this batch, else the
-        // stream's latest stored lts; `now` only for a stream's very first event.
-        const row = lastLts.get(e.sessionId, e.stream) as { lts: string | null } | undefined;
-        lts = last.get(key) ?? (row?.lts ? Date.parse(row.lts) : nowMs);
-      }
-      last.set(key, lts);
-      if (insert.run(...row(e, new Date(lts).toISOString())).changes) inserted++;
+      const lts = Number.isNaN(t)
+        ? UNPLACED_LTS
+        : new Date(Math.min(t, nowMs + MAX_SKEW_MS)).toISOString();
+      if (insert.run(...row(e, lts)).changes) inserted++;
     }
     return inserted;
   };
@@ -296,9 +295,13 @@ const HUMAN_ONLY = new Set(['correct', 'forget', 'approve', 'off', 'purge']);
 const ATTESTED = new Set(['cli-tty', 'hook-user-prompt']);
 /** Canonical ids of runtimes with transcripts: only the transcript writes them. */
 const TRANSCRIPT_ID = /^(?:claude-code|codex):[^:]+:(?:call|result|user|usage|interrupt):/;
+const TRANSCRIPT_RUNTIMES = new Set(['claude-code', 'codex']);
+/** Where Twice itself speaks: its hooks (and the lab, which simulates them). */
+const TWICE_CHANNELS = new Set(['hook-tool', 'hook-user-prompt', 'lab']);
 
 const nonEmpty = (v: unknown, max = 512) =>
   typeof v === 'string' && v.length > 0 && v.length <= max;
+const optional = (v: unknown, max = 4096) => v === undefined || nonEmpty(v, max);
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -321,7 +324,11 @@ function check(e: Event): void {
     typeof e.sidechain === 'boolean' &&
     isObj(e.features) &&
     isObj(e.payload) &&
-    Number.isInteger(e.featVer);
+    Number.isInteger(e.featVer) &&
+    optional(e.refCallId, 512) &&
+    optional(e.agent, 512) &&
+    optional(e.model, 512) &&
+    optional(e.workspace);
   if (!shape) throw new TypeError(`twice: malformed event ${String((e as Event | null)?.id)}`);
   const refuse = (why: string) => {
     throw new TypeError(`twice: refused event ${e.id}: ${why}`);
@@ -335,6 +342,22 @@ function check(e: Event): void {
   if (e.provenance === 'user-said' && !attested) refuse('user-said from an unattested channel');
   if (TRANSCRIPT_ID.test(e.id) && e.channel !== 'transcript-backfill') {
     refuse('transcript ids are written only by transcript backfill');
+  }
+  // For runtimes with transcripts only the transcript writes what it observes, whatever the id;
+  // the one exception is the attested source of a user message (live prompt hook, CLI).
+  if (
+    TRANSCRIPT_RUNTIMES.has(e.runtime) &&
+    OBSERVED_KINDS.has(e.kind) &&
+    e.channel !== 'transcript-backfill' &&
+    !(e.kind === 'user_message' && ATTESTED.has(e.channel))
+  ) {
+    refuse(`${e.kind} of a ${e.runtime} session is written only by its transcript`);
+  }
+  if (
+    (e.actor === 'twice' || e.provenance === 'twice') &&
+    !(e.kind === 'intervention' && TWICE_CHANNELS.has(e.channel))
+  ) {
+    refuse('only a hook speaks as twice, and only in an intervention');
   }
 }
 
@@ -353,16 +376,20 @@ export function capOutput(text: string): string {
 
 function row(e: Event, lts: string): SQLInputValue[] {
   const payload = scrub(e.payload) as Record<string, unknown>;
+  // Ids are identities, not text: redacting one breaks what refers to it (the purge trigger).
+  if (e.kind === 'purge' && Array.isArray(e.payload.ids)) payload.ids = e.payload.ids;
   if (e.kind === 'tool_result' && typeof payload.text === 'string') {
     payload.text = capOutput(payload.text);
   }
   const f = e.features;
   const columns = new Set<string>(FEATURE_COLUMNS.map(([k]) => k));
   const feat = Object.fromEntries(Object.entries(f).filter(([k]) => !columns.has(k)));
-  const col = (v: unknown): SQLInputValue => {
+  // Free text is redacted; identity and key columns (ids, workspace, agent, model) are stored
+  // verbatim, or a redaction would merge two workspaces or break a result's join to its call.
+  const col = (v: unknown, redact = true): SQLInputValue => {
     if (v === undefined || v === null) return null;
     if (typeof v === 'boolean') return v ? 1 : 0;
-    if (typeof v === 'string') return redactSecrets(v);
+    if (typeof v === 'string') return redact ? redactSecrets(v) : v;
     return typeof v === 'number' ? v : String(v);
   };
   return [
@@ -373,14 +400,14 @@ function row(e: Event, lts: string): SQLInputValue[] {
     e.stream,
     e.runtime,
     e.channel,
-    col(e.agent),
-    col(e.model),
-    col(e.workspace),
+    col(e.agent, false),
+    col(e.model, false),
+    col(e.workspace, false),
     e.actor,
     e.kind,
     e.provenance,
     e.sidechain ? 1 : 0,
-    col(e.refCallId),
+    col(e.refCallId, false),
     ...FEATURE_COLUMNS.map(([k]) => col(f[k])),
     JSON.stringify(scrub(feat)),
     e.featVer,

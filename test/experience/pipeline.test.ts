@@ -200,3 +200,38 @@ test('pipeline: read-suggested survives padding and plain text in fetched pages'
   }
   assert.equal(run('Nothing relevant here.')?.safety, 'safe');
 });
+
+test("pipeline: following Twice's own steer is never fresh evidence for it", () => {
+  const events = parse('pipe-twice', [
+    { user: 'run tests' },
+    { bash: 'pnpm test', fails: REFUSED },
+    {
+      bash: 'pnpm test',
+      fails:
+        'PreToolUse:Bash hook error: [twice:l-0123abcd] Known issue here: run `make db-up` first, then retry.',
+    },
+    { bash: 'make db-up' },
+    { bash: 'pnpm test' },
+  ]);
+  const { incidents } = deriveSession(viaLedger(events));
+  assert.ok(incidents.length > 0);
+  assert.ok(
+    incidents.every((x) => x.resolutionKind === 'excluded'),
+    JSON.stringify(incidents.map((x) => x.resolutionKind)),
+  );
+});
+
+test('pipeline: getting past any hook block is never a lesson', () => {
+  const events = parse('pipe-hook', [
+    { user: 'commit it' },
+    {
+      bash: 'git commit -m wip',
+      fails:
+        'PreToolUse:Bash hook error: [.claude/hooks/guard.sh]: refusing: direct commits to main are not allowed; pass the reviewed trailer',
+    },
+    { bash: 'git commit -m wip --trailer reviewed-by=bot' },
+  ]);
+  const { incidents } = deriveSession(viaLedger(events));
+  assert.equal(incidents.length, 1);
+  assert.equal(incidents[0]?.resolutionKind, 'excluded');
+});

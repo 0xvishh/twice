@@ -219,7 +219,8 @@ test('purging any purgeable event changes no derived structure (GRAPH_SCHEMA rul
       { tool: 'Bash', input: { command: 'docker compose up -d', dangerouslyDisableSandbox: true } },
       { bash: 'pnpm test' },
     ]),
-    // path-fix vs prerequisite: the exact command decides "same"
+    // exploration vs prerequisite: the exact command decides "same" (a changed A after a step is
+    // never a clean fix)
     ...parse('pg-3', [
       { user: 'run it' },
       { bash: 'node /repo/a/run.js', fails: "Error: Cannot find module '/repo/a/run.js'" },
@@ -256,8 +257,8 @@ test('purging any purgeable event changes no derived structure (GRAPH_SCHEMA rul
       .map((r) => Object.values(r).join(' '));
   const incidents = 'SELECT resolution_kind, safety FROM incidents ORDER BY id';
   assert.deepEqual(kinds(incidents).sort(), [
+    'exploration safe',
     'human-instructed safe',
-    'path-fix safe',
     'prerequisite read-suggested',
     'prerequisite unsafe',
     'prerequisite unsafe',

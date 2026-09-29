@@ -43,7 +43,7 @@ test('canonical v2 events: ids, provenance, channel, stream, features', () => {
   assert.equal(user?.actor, 'user');
   assert.deepEqual(
     user?.features.userTokens,
-    ['please', 'fix', 'health', 'check'].map((t) => digest(t)),
+    ['fix', 'health', 'check'].map((t) => digest(t)), // 'please' is generic
   );
   // one usage event per line; derivation keeps the max per message id
   assert.match(usage?.id ?? '', /^claude-code:s1:usage:msg-\d+:a-\d+$/);
@@ -285,4 +285,24 @@ test('workspace is the git toplevel of cwd', () => {
   const events = parse(transcript('s1', [{ bash: 'ls' }], { cwd: join(root, 'pkg') }));
   assert.ok(events.every((e) => e.workspace === root));
   assert.equal(workspaceOf('relative/dir'), 'relative/dir');
+});
+
+test('a human message quoting a [twice:…] marker mid-sentence is still the human', () => {
+  const events = parse(
+    [
+      line({ type: 'user', uuid: 'u1', message: { content: 'run the tests' } }),
+      line({
+        type: 'user',
+        uuid: 'u2',
+        message: { content: 'no, that [twice:l-1a2b] hint is wrong, never run docker here' },
+      }),
+    ].join('\n'),
+  );
+  assert.deepEqual(
+    events.map((e) => e.id),
+    ['claude-code:s1:user:u1:0', 'claude-code:s1:user:u2:0'],
+  );
+  assert.equal(events[1]?.features.correction, true);
+  assert.equal(events[1]?.features.outcome, undefined);
+  assert.equal(deriveSession(events).episodes.length, 2);
 });

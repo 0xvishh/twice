@@ -213,8 +213,12 @@ const RUNNERS = /^(?:\w*sh|source|\.|python[\d.]*|node|perl|ruby|php|deno|bun|ts
 const unquote = (t: string) => t.replace(/^["']+|["']+$/g, '');
 const base = (t: string) => basename(unquote(t).split(/[?#]/)[0] ?? '');
 
+/** Written by archive extraction or a clone: any file may have been created. */
+export const ANY_FILE = '*';
+
 /**
- * Files a command writes (redirects, tee, curl/wget downloads) and runs (`sh FILE`, `python FILE`,
+ * Files a command writes (redirects, tee, curl/wget downloads, cp/mv/install/ln, and ANY_FILE for
+ * tar x/unzip/git clone) and runs (`sh FILE`, `python FILE`,
  * `./FILE`), by basename, for "executing a file created in the same episode".
  */
 export function fileEffects(cmd: string): { writes: string[]; runs: string[] } {
@@ -225,7 +229,20 @@ export function fileEffects(cmd: string): { writes: string[]; runs: string[] } {
   }
   for (const [p = '', ...args] of segments(cmd)) {
     const program = basename(p);
-    if (program === 'tee') writes.push(...args.filter((a) => !a.startsWith('-')).map(base));
+    // ponytail: every operand of a copy counts as written, sources too (a directory target
+    // writes the sources' names).
+    if (program === 'tee' || /^(?:cp|mv|install|ln|rsync)$/.test(program)) {
+      writes.push(...args.filter((a) => !a.startsWith('-')).map(base));
+    }
+    if (
+      program === 'unzip' ||
+      (program === 'git' && args.includes('clone')) ||
+      (program === 'tar' &&
+        (/^[a-zA-Z]*x/.test(args[0] ?? '') ||
+          args.some((a) => /^-[a-zA-Z]*x/.test(a) || a === '--extract' || a === '--get')))
+    ) {
+      writes.push(ANY_FILE);
+    }
     if (program === 'curl' || program === 'wget') {
       const curl = program === 'curl';
       let named = !curl; // wget saves under the URL's name unless told otherwise
@@ -275,6 +292,18 @@ export function appearsIn(cmdNorm: string, streams: readonly string[]): boolean 
     if (streams.some((s) => ` ${s} `.includes(needle))) return true;
   }
   return false;
+}
+
+/** Every token (e.g. a variant's added flags) appears in some earlier output's digest stream. */
+export function tokensIn(tokens: string[], streams: readonly string[]): boolean {
+  const toks = tokens.flatMap((t) => cleanTokens(t));
+  return (
+    toks.length > 0 &&
+    toks.every((t) => {
+      const needle = ` ${digest(t, STREAM_DIGEST)} `;
+      return streams.some((s) => ` ${s} `.includes(needle));
+    })
+  );
 }
 
 /**
