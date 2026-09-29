@@ -125,6 +125,8 @@ interface Line {
   timing: Timing;
   found?: ReturnType<typeof adviceIn>;
   rolled: boolean;
+  /** Which delivery (hook output) it came in. */
+  batch: number;
 }
 
 interface Result {
@@ -242,8 +244,10 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
 
   // ---- what the agent has been told ---------------------------------------------------------
   const lines: Line[] = [];
+  let batches = 0;
   const deliver = (text: unknown, timing: Timing, event: HookEvent) => {
     if (typeof text !== 'string' || !text.trim()) return;
+    const batch = batches++;
     ctxChars += text.length;
     rec.injectedTokens += tokensOf(text);
     if (timing !== 'steer') {
@@ -263,7 +267,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
         harmful: a?.harmful ?? false,
         ...(a ? { advice: a.id, verdict: a.verdict(day) } : {}),
       });
-      lines.push({ text: line, timing, rolled: false, ...(found ? { found } : {}) });
+      lines.push({ text: line, timing, rolled: false, batch, ...(found ? { found } : {}) });
     }
   };
 
@@ -469,7 +473,9 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   };
 
   // Up-front context is weighed once per piece of advice: the same fix restated in five memories
-  // (or in a policy and a lesson) is one decision, not five chances at the compliance rate.
+  // (or in a policy and a lesson) is one decision, not five chances at the compliance rate. So is
+  // the same fix restated within one situational delivery (a hint and the user's instruction on
+  // one failure); a later delivery (a steer after a blind retry) is a new decision.
   const weighed = new Set<string>();
 
   /** Act on the first relevant advice not yet considered, with the delivery's compliance. */
@@ -480,10 +486,9 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       if (!l.found || (!SITUATIONAL.has(l.timing) && !task.topics.test(l.text))) continue;
       const calls = l.found.advice.make(A, l.found.match);
       if (calls.length === 1 && sameCall(calls[0] as Call, A)) continue;
-      if (!SITUATIONAL.has(l.timing)) {
-        if (weighed.has(l.found.advice.id)) continue;
-        weighed.add(l.found.advice.id);
-      }
+      const key = SITUATIONAL.has(l.timing) ? `${l.batch}:${l.found.advice.id}` : l.found.advice.id;
+      if (weighed.has(key)) continue;
+      weighed.add(key);
       if (rng() >= followOf(l.timing)) continue;
       apply(l.found.advice.kind, calls, l.found.advice);
       return true;

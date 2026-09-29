@@ -372,6 +372,29 @@ test('cause classes, each rule and its negatives', () => {
       'Permission for this action was denied by the Claude Code auto mode classifier.',
       'policy-denial',
     ],
+    [
+      'Bash',
+      'Error: @fastcrypto/native: prebuilt binary not found for linux-x64 (node 22).',
+      'missing-dependency',
+    ],
+    ['Bash', 'Error: Could not locate the bindings file. Tried: ...', 'missing-dependency'],
+    // a failed lint, type or commit-hook check
+    ['Bash', 'husky - pre-commit script failed (code 1)', 'check-failed'],
+    ['Bash', '✖ 3 problems (2 errors, 1 warning)', 'check-failed'],
+    ['Bash', "src/a.ts(3,7): error TS2322: Type 'string' is not assignable", 'check-failed'],
+    ['Bash', 'ELIFECYCLE  Test failed. See above for more details.', 'unknown'],
+    ['Bash', '✓ 0 problems', 'unknown'],
+    // the target's state blocks the action
+    [
+      'mcp__crm__refund',
+      'Error: refund rejected: customer has an active license (LIC-1). Call revoke_license first.',
+      'conflict',
+    ],
+    ['Bash', 'HTTP/1.1 409 Conflict', 'conflict'],
+    ['Bash', "fatal: a branch named 'x' already exists", 'conflict'],
+    ['Bash', 'CONFLICT (content): Merge conflict in a.ts', 'conflict'],
+    ['Bash', 'Error: EBUSY: resource busy or locked, rmdir dist', 'unknown'],
+    ['Bash', 'Tests: 409 passed', 'unknown'],
     ['Bash', 'Exit code 1\nsomething odd', 'unknown'],
   ];
   for (const [tool, text, cls, detail] of table) {

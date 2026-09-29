@@ -61,6 +61,8 @@ export type CauseClass =
   | 'stale-state'
   | 'flag-or-syntax'
   | 'auth'
+  | 'conflict'
+  | 'check-failed'
   | 'policy-denial'
   | 'unknown';
 
@@ -140,7 +142,7 @@ export interface Event {
   payload: Record<string, unknown>;
 }
 
-export const FEAT_VER = 4;
+export const FEAT_VER = 5;
 
 /** What a transcript observes; for runtimes with transcripts only the transcript writes these. */
 export const OBSERVED_KINDS: ReadonlySet<Kind> = new Set<Kind>([

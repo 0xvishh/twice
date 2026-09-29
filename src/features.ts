@@ -236,6 +236,9 @@ const MISSING: RegExp[] = [
   /Cannot find (?:module|package) '([^']+)'/,
   /No module named '?([\w.]+)'?/,
   /ModuleNotFoundError/,
+  // A native addon's compiled binary. No detail: its package is in node_modules, so the binary
+  // probe (PATH, node_modules/<name>) would call it present.
+  /prebuilt binary not found|Could not locate the bindings file|cannot open shared object file/,
 ];
 const STALE =
   /modified since (?:it was )?(?:last )?read|String to replace not found|EADDRINUSE|address already in use|\block(?:file)? (?:is )?(?:already )?held\b|index\.lock/i;
@@ -247,6 +250,13 @@ const LOCATION =
 const GONE =
   /\breturned error: 4(?:04|10)\b|\b(?:HTTP\/[\d.]+|status(?: code)?:?) 4(?:04|10)\b|\b(?:404 Not Found|410 Gone)\b/i;
 const AUTH = /(?<![:\d.])\b401\b(?![:\d.])|unauthori[sz]ed|invalid[ _-]?token/i;
+// The target's state blocks the action: 409, an existing resource, one still active or in use.
+// EBUSY-style "busy" is left out: it clears by itself (a retry works).
+const CONFLICT =
+  /\b(?:HTTP\/[\d.]+|status(?: code)?:?|returned error:) 409\b|\bconflict\b|\balready exists\b|\b(?:has|have) (?:an? )?active\b|\bstill (?:in use|referenced|attached)\b/i;
+// A lint, type or commit-hook check failed on the code: it fails the same way until the code changes.
+const CHECK =
+  /\bhusky - [\w-]+ (?:script|hook) failed|\bpre-commit hook failed|✖ \d+ problems? \(\d+ errors?|\berror TS\d{4}:/i;
 
 /** Harness tools state preconditions; shell, MCP and web text never can (THREAT_MODEL.md). */
 const isHarness = (toolClass: ToolClass | undefined) =>
@@ -288,6 +298,8 @@ export function causeOf(
   if (STALE.test(redacted)) return { causeClass: 'stale-state' };
   if (LOCATION.test(redacted) || GONE.test(redacted)) return { causeClass: 'wrong-location' };
   if (AUTH.test(redacted)) return { causeClass: 'auth' };
+  if (CHECK.test(redacted)) return { causeClass: 'check-failed' };
+  if (CONFLICT.test(redacted)) return { causeClass: 'conflict' };
   return { causeClass: 'unknown' };
 }
 

@@ -40,10 +40,16 @@ export const PBAR: Record<CauseClass, number> = {
   // Deterministic like the three above: the same command in the same wrong place (a bare repo, a
   // 410 Gone endpoint) fails the same way every time.
   'wrong-location': 0.05,
+  // A failed lint, type or hook check fails the same way until the code changes.
+  'check-failed': 0.05,
+  // A state conflict (409, already exists, still active) mostly holds, but an optimistic-lock
+  // 409 can pass on a retry: service-unavailable's rate.
+  conflict: 0.15,
   'stale-state': 0.4,
+  // A missing or rejected credential stays missing until something provides it.
+  auth: 0.05,
   unknown: 0.3,
-  // ponytail: not in the model's table; the unknown default is the conservative (high) one.
-  auth: 0.3,
+  // Excluded from learning (§2); the unknown default is the conservative (high) one.
   'policy-denial': 0.3,
 };
 

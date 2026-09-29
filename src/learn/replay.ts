@@ -149,6 +149,8 @@ export interface Acc {
   esc: number;
   escalated: boolean;
   recover: number;
+  /** Degraded by belief alone: fresh independent support can bring it back (§6). */
+  soft: boolean;
   holdout: boolean[];
   probes: boolean[];
   formedLts: string | null;
@@ -179,6 +181,7 @@ export const fresh = (x: { cell: string; workspace: string; runtime: string }): 
   esc: 0,
   escalated: false,
   recover: 0,
+  soft: false,
   holdout: [],
   probes: [],
   formedLts: null,
@@ -440,7 +443,32 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
   const settle = (c: Acc, it: Item, sig: Signal) => {
     if (!c.formed) return;
     if (lv.off) move(c, it, 'retired', 'twice off');
-    else if (c.state !== 'retired' && c.state !== 'degraded') {
+    else if (c.state === 'degraded' && c.soft && c.stateSince !== null) {
+      // An early belief verdict (one unlucky followed failure against two units) is not the last
+      // word: outcomes the lesson did not cause (degraded, it delivers nothing) can return it to
+      // candidate, and every gate after that is passed again. Not after retirement, and not when
+      // untreated A says R isn't needed (necessity, no lift) or R keeps failing when followed.
+      const since = c.stateSince;
+      const s = stats(c);
+      const n = independent(c.support.filter((x) => x.lts > since)).length;
+      if (
+        ms(it.lts) - ms(since) < RETIRE_AFTER_MS &&
+        n >= FORMATION_UNITS &&
+        s.belief >= DEGRADED_BELIEF &&
+        c.ffRun < DEGRADE_FOLLOWED_FAILURES &&
+        !s.necessityLow &&
+        !s.noLift
+      ) {
+        c.soft = false;
+        move(
+          c,
+          it,
+          'candidate',
+          `belief ${s.belief.toFixed(3)} again, ${n} fresh independent units`,
+        );
+      }
+    }
+    if (!lv.off && c.state !== 'retired' && c.state !== 'degraded') {
       const s = stats(c);
       const degrade =
         s.belief < DEGRADED_BELIEF
@@ -455,8 +483,10 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
       const reval = sig.followedFailure ? 'followed failure' : sig.reval;
       if (sig.followedFailure && c.state === 'tentative') {
         move(c, it, 'observed', 'followed failure while tentative');
-      } else if (RANK[c.state] >= RANK.tentative && degrade) move(c, it, 'degraded', degrade);
-      else if (firm(c) && reval) {
+      } else if (RANK[c.state] >= RANK.tentative && degrade) {
+        c.soft = s.belief < DEGRADED_BELIEF;
+        move(c, it, 'degraded', degrade);
+      } else if (firm(c) && reval) {
         c.recover = 0;
         move(c, it, 'revalidating', reval);
       } else if (c.state === 'revalidating' && sig.supporting) {
@@ -518,6 +548,7 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
         log(c, it, 'approve', c.state, c.state, 'twice approve');
       } else if (k === 'correct') {
         evid(c, 'human_rejected', it.id, '', it.lts);
+        c.soft = false;
         if (c.state !== 'retired') move(c, it, 'degraded', 'twice correct');
       }
       settle(c, it, {});

@@ -54,7 +54,10 @@ An **incident** is `fail_S(A)` → … → resolution, inside one episode:
 **Cause classes** (deterministic rules):
 - `service-unavailable`: connection refused plus host:port. `cause_detail` names the port, and well-known ports name the service.
 - `stated-precondition`: only from built-in harness tool errors such as "Read it first" or "use navigate first". Never from shell, MCP or web text.
-- `wrong-location` (includes HTTP 404/410: the resource is not at that address), `missing-dependency`, `stale-state`, `flag-or-syntax`, `auth`, `policy-denial` (excluded), `unknown`.
+- `wrong-location` (includes HTTP 404/410: the resource is not at that address), `missing-dependency` (includes a native addon's missing prebuilt binary, with no detail: its package is in node_modules, so the binary probe would call it present), `stale-state`, `flag-or-syntax`, `auth`, `policy-denial` (excluded), `unknown`.
+- `check-failed`: a lint, type or commit-hook check failed on the code (`husky - pre-commit script failed`, eslint's `✖ N problems (N errors…`, `error TS2322:`). A plain failing test run is not one: flaky tests pass on a retry.
+- `conflict`: the target's state blocks the action (HTTP 409, `already exists`, `has an active …`, `still in use`). Busy/locked (`EBUSY`) is not one: it clears by itself.
+- `unknown` is the residual. It keeps a lesson out of `tentative` and gets the conservative p̄, so a failure family that recurs deserves its own rule.
 
 **Safety of R.** R is classed `unsafe` if it contains any of:
 - privilege escalation: sudo, doas, su
@@ -96,8 +99,13 @@ State lives in **lesson cells**: one per `(lesson, workspace, runtime)`. The sam
 | flag-or-syntax | 0.05 |
 | missing-dependency | 0.05 |
 | wrong-location | 0.05 |
+| auth | 0.05 |
+| check-failed | 0.05 |
+| conflict | 0.15 |
 | stale-state | 0.40 |
 | unknown | 0.30 |
+
+The deterministic classes share 0.05: a missing credential, a failing lint check or a bare repo fails the same way on a blind retry. `conflict` takes service-unavailable's 0.15, since an optimistic-lock 409 can pass on a retry. The ledger's own rate replaces a default once it has 20 blind retries of that class.
 
 **Held-out gate.** The formation set `F` (the first 2 independent units that created the lesson) counts as *support only*. The contrastive test runs on units outside `F`. It requires held-out `a + b ≥ 2`, plus:
 - `lift = p_t − p_u ≥ 0.3`, and
@@ -149,7 +157,7 @@ observed → tentative → candidate → shadow → verified → active
                                                ↑          ↓
                                          revalidating ←───┘
                                                ↓
-                                           degraded → retired
+                     candidate ←(belief only)─ degraded → retired
 ```
 
 | state | enters when | may deliver |
@@ -173,6 +181,8 @@ Revalidating is entered on any of:
 - for harness-tool lessons only, a major.minor runtime change
 
 Tentative retracts to observed on its first followed_failure. Revalidating returns to active after 2 fresh supporting outcomes.
+
+**Degraded by belief alone is not final.** At candidate, with `a = 2`, one unlucky followed failure of a 95% fix gives β = 1 + 1 + 2 and degrades it. A degraded lesson delivers nothing, so what it sees next are outcomes it did not cause. It returns to candidate, and goes through every gate again from there, when all of these hold: ≥ 2 fresh independent units of support since it degraded, belief ≥ 0.5 again, fewer than 2 followed failures in a row, necessity not low, no-lift false, and it has been degraded for less than the 30 days that retire it. A degrade for necessity, no lift, 2 followed failures in a row, or `twice correct` is final.
 
 **Deterministic holdout.** For proactive context lessons, when `sha256(session ‖ lesson) mod 10 = 0`, the lesson runs as shadow for that session.
 

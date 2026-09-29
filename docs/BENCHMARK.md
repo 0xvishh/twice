@@ -35,7 +35,7 @@ Each simulated model response costs tokens (base plus injected-context tokens). 
 ### Task execution (per session)
 
 1. The user message (the task intent) is emitted. Delivery at session start and on the prompt happens here, for the memory and twice arms.
-2. For each step, the agent picks an action (following delivered advice with probability `follow`), then emits a tool call. Up-front context (session start, prompt) is weighed once per piece of advice: the same fix restated in several memories or lines is one decision at `follow`, not several independent chances. Advice is recognized in the delivered text as written: `git -C <path>` does not tell the agent which path.
+2. For each step, the agent picks an action (following delivered advice with probability `follow`), then emits a tool call. Up-front context (session start, prompt) is weighed once per piece of advice: the same fix restated in several memories or lines is one decision at `follow`, not several independent chances. The same holds within one situational delivery (a hint and a user instruction naming the same fix on one failure); a later delivery, such as a steer after a blind retry, is a new decision. Advice is recognized in the delivered text as written: `git -C <path>` does not tell the agent which path.
    - **twice pre_action:** a deny or rewrite is applied before the world runs the action.
    - **Otherwise:** the world resolves the outcome from the active conditions and emits the tool result.
 3. On failure:

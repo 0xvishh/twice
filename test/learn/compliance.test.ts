@@ -22,6 +22,7 @@ import { session } from '../experience/build.ts';
 import {
   A,
   cell,
+  cli,
   day,
   derived,
   intervention,
@@ -31,6 +32,7 @@ import {
   pgFix,
   REFUSED,
   rows,
+  target,
   verifiedCorpus,
 } from './build.ts';
 
@@ -499,4 +501,47 @@ test('property: no evidence row cites a censored result', () => {
       assert.ok(!censored.has(e), `seed ${seed}: evidence cites censored ${e}`);
     ledger.close();
   }
+});
+
+test('a lesson degraded by one unlucky followed failure returns to candidate on fresh independent support; one degraded by twice correct does not', () => {
+  const first = pgFix('a', day(0));
+  const formed = [...first.s.events, ...pgFix('b', day(1)).s.events];
+  const id = onlyLesson(derived(formed).db);
+  // candidate (2 units, a = 2); one followed failure: belief (1 + 2) / (1 + 2 + 1 + 1 + 2) < 0.5
+  const unlucky = delivered('u', day(2), id, ['docker compose up -d', 'FAIL']);
+  const low = derived([...formed, ...unlucky]);
+  assert.equal(cell(low.db)?.state, 'degraded');
+  assert.match(
+    String(rows(low.db, "SELECT reason FROM changes WHERE to_state = 'degraded'")[0]?.reason),
+    /^belief/,
+  );
+  low.close();
+
+  // one fresh unit is not enough; two independent ones are, and belief is back above 0.5
+  const one = derived([...formed, ...unlucky, ...pgFix('c', day(3)).s.events]);
+  assert.equal(cell(one.db)?.state, 'degraded');
+  one.close();
+  const later = [...pgFix('c', day(3)).s.events, ...pgFix('d', day(4)).s.events];
+  const back = derived([...formed, ...unlucky, ...later]);
+  assert.match(
+    String(
+      rows(
+        back.db,
+        "SELECT reason FROM changes WHERE from_state = 'degraded' AND to_state = 'candidate'",
+      )[0]?.reason,
+    ),
+    /fresh independent units/,
+  );
+  // and on through the gates as any candidate: the two fresh units are held out
+  assert.deepEqual([cell(back.db)?.state, cell(back.db)?.level], ['shadow', 'context']);
+  back.close();
+
+  // a human's verdict is final
+  const corrected = derived([
+    ...formed,
+    cli('correct', day(2), { ...target('lesson', first.fail), text: 'never run docker compose' }),
+    ...later,
+  ]);
+  assert.equal(cell(corrected.db)?.state, 'degraded');
+  corrected.close();
 });

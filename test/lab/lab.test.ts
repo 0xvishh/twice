@@ -264,6 +264,42 @@ test('lab: up-front advice is weighed once, however many times it is restated', 
   assert.ok(once.includes(1) && once.includes(0), JSON.stringify(once));
 });
 
+test('lab: the same fix restated within one post-failure delivery is one decision', async () => {
+  const hints = (n: number): Arm => ({
+    name: 'hints',
+    hook: (event) =>
+      event === 'PostToolUseFailure'
+        ? {
+            hookSpecificOutput: {
+              hookEventName: event,
+              additionalContext: Array.from(
+                { length: n },
+                (_, i) => `(${i}) Run \`docker compose up -d\` first, then retry \`pnpm test\`.`,
+              ).join('\n'),
+            },
+          }
+        : undefined,
+  });
+  const once: number[] = [];
+  const twice: number[] = [];
+  for (let idx = 0; idx < 16; idx++) {
+    // skill 0: an agent that ignores the hint tries the wrong fix first, so a second draw shows
+    const s = spec(
+      'test',
+      { ...careful, skill: 0 },
+      { 'postgres-down': true, 'registry-timeout': false },
+      idx,
+    );
+    once.push((await one(s, hints(1))).rec.occurrences[0]?.failures ?? -1);
+    twice.push((await one(s, hints(2))).rec.occurrences[0]?.failures ?? -1);
+  }
+  assert.deepEqual(twice, once);
+  assert.ok(
+    once.some((x) => x > 1),
+    JSON.stringify(once),
+  );
+});
+
 test('lab: a rewrite runs the updated input; a throwing arm fails open', async () => {
   const rewrite: Arm = {
     name: 'rewrite',

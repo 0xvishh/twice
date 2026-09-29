@@ -189,6 +189,8 @@ const CAUSES = [
   'stale-state',
   'flag-or-syntax',
   'auth',
+  'conflict',
+  'check-failed',
   'policy-denial',
   'unknown',
 ] as const;

@@ -905,6 +905,8 @@ const INVALIDATES: Record<string, string> = {
   'stale-state': 'the stale state (lock, cache, port) no longer occurs',
   'wrong-location': 'the repository or worktree layout changes',
   auth: 'credentials are provided another way',
+  conflict: 'the blocking state (an existing or active resource) no longer occurs',
+  'check-failed': 'the check passes without R (untreated attempts succeed)',
   unknown: 'any untreated success',
 };
 const ALWAYS_INVALIDATES = [
