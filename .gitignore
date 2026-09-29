@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+.DS_Store
+.claude/settings.local.json
+
+# Real agent transcripts are private. Only synthetic fixtures may be committed.
+*.jsonl
+!test/fixtures/**/*.jsonl

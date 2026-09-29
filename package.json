@@ -1,0 +1,32 @@
+{
+  "name": "twice",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Your AI agents keep making the same mistakes. Twice finds them, and makes sure they don't happen a third time.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "twice": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "twice": "node src/cli.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.14",
+    "@types/node": "22.20.4",
+    "typescript": "7.0.2"
+  }
+}
