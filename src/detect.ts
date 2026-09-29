@@ -1,7 +1,7 @@
 // Per-stream detection: failure episodes (and how the agent recovered), corrections, waste counters.
 
 import { basename } from 'node:path';
-import type { Stream, ToolCall, ToolResult } from './scan-events.ts';
+import type { Event } from './events.ts';
 import { commandKey, commandTokens, errorLine, jaccard, normalize, tokenDiff } from './text.ts';
 
 // Only variant, prerequisite and other-tool recoveries can become lessons; the rest are task-specific.
@@ -52,15 +52,30 @@ export interface Signals {
   tokens: number;
 }
 
+/** One transcript file (a main session or one subagent), its events in file order. */
+export interface Stream {
+  file: string;
+  events: Event[];
+}
+
+// Views over canonical events: calls are keyed by their id, results point back via refCallId.
+type ToolCall = Event & { kind: 'tool_call' };
+type ToolResult = Event & { kind: 'tool_result' };
+const toolOf = (c: ToolCall): string => c.features.tool ?? '';
+const inputOf = (c: ToolCall): Record<string, unknown> => {
+  const input = c.payload.input;
+  return typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
+};
+const textOf = (e: Event): string => (typeof e.payload.text === 'string' ? e.payload.text : '');
+/** v0 "error": the tool failed (a Twice-censored result is not the world failing). */
+const failed = (r: ToolResult | undefined) =>
+  r?.features.outcome === 'fail' || r?.features.outcome === 'denied';
+const ok = (r: ToolResult | undefined) => r?.features.outcome === 'ok';
+
 const LOOKAHEAD = 10;
 const MAX_VARIANT_CHANGES = 4;
-const DENIED =
-  /denied by the Claude Code auto mode classifier|Permission for this action was denied/i;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const COST_WINDOW = 5;
-const TEST_RUNNER =
-  /\b(?:(?:pnpm|npm|yarn|bun)(?: run)? test|vitest|jest|pytest|go test|cargo test|node --test)\b/;
-const TEST_FAILED = /\d+ (?:failed|failing)|\bFAIL\b|failures?:/i;
 const CORRECTION =
   /^(?:no\b|nope\b|wrong\b|stop\b|undo\b|revert\b|don'?t\b|do not\b|never\b|always\b|why (?:did|are|is|would) you|still (?:broken|failing|not)|i (?:said|told you|already|asked)|that'?s not|not what i|please (?:don'?t|stop)|you (?:forgot|didn'?t|missed|broke))/i;
 
@@ -68,19 +83,22 @@ export function isCorrection(text: string): boolean {
   return CORRECTION.test(text.trim().slice(0, 300));
 }
 
-const commandOf = (c: ToolCall): string | undefined =>
-  c.tool === 'Bash' && typeof c.input.command === 'string' ? c.input.command : undefined;
+const commandOf = (c: ToolCall): string | undefined => {
+  const command = inputOf(c).command;
+  return toolOf(c) === 'Bash' && typeof command === 'string' ? command : undefined;
+};
 
 const isSimple = (c: string | undefined): c is string =>
   c !== undefined && c.length <= 120 && !/[\n|]|\b(?:for|while|if)\b/.test(c);
 
 const targetOf = (c: ToolCall): string | undefined => {
-  const t = c.input.file_path ?? c.input.path ?? c.input.notebook_path ?? c.input.url;
+  const input = inputOf(c);
+  const t = input.file_path ?? input.path ?? input.notebook_path ?? input.url;
   return typeof t === 'string' ? t : undefined;
 };
 
 function related(a: ToolCall, b: ToolCall): boolean {
-  if (a.tool !== b.tool) return false;
+  if (toolOf(a) !== toolOf(b)) return false;
   const ca = commandOf(a);
   const cb = commandOf(b);
   if (ca !== undefined && cb !== undefined) {
@@ -99,17 +117,18 @@ const READ_ONLY = /^(?:cat|head|tail|less|grep|rg|ls|find|wc|nl|stat|tree|sed|aw
 /** Name a helping call by what it did: read-only shell counts as Read, other shell by its program. */
 const actionOf = (c: ToolCall): string => {
   const cmd = commandOf(c);
-  if (cmd === undefined) return c.tool;
+  if (cmd === undefined) return toolOf(c);
   const tokens = commandTokens(cmd);
   const program = basename(tokens[0] ?? '');
   if (READ_ONLY.test(program) && !tokens.includes('-i')) return 'Read';
-  return `${c.tool}(${commandKey(normalize(cmd, 200))})`;
+  return `${toolOf(c)}(${commandKey(normalize(cmd, 200))})`;
 };
 
 export function signatureOf(call: ToolCall, result: ToolResult): string {
   const cmd = commandOf(call);
-  const where = cmd === undefined ? call.tool : `${call.tool}(${commandKey(normalize(cmd, 200))})`;
-  return `${where}: ${normalize(errorLine(result.text))}`;
+  const tool = toolOf(call);
+  const where = cmd === undefined ? tool : `${tool}(${commandKey(normalize(cmd, 200))})`;
+  return `${where}: ${normalize(errorLine(textOf(result)))}`;
 }
 
 export function detect(stream: Stream): Signals {
@@ -118,7 +137,7 @@ export function detect(stream: Stream): Signals {
   const position = new Map<string, number>();
   events.forEach((e, i) => {
     position.set(e.id, i);
-    if (e.kind === 'tool_result') results.set(e.callId, e);
+    if (e.kind === 'tool_result' && e.refCallId) results.set(e.refCallId, e as ToolResult);
   });
   const calls = events.filter((e): e is ToolCall => e.kind === 'tool_call');
   const usageAfter = (from: number, to: number, max: number) => {
@@ -127,7 +146,7 @@ export function detect(stream: Stream): Signals {
     for (let i = from; i < events.length && i <= to && n < max; i++) {
       const e = events[i];
       if (e?.kind === 'usage') {
-        sum += e.tokens;
+        sum += e.features.tokens ?? 0;
         n++;
       }
     }
@@ -144,33 +163,34 @@ export function detect(stream: Stream): Signals {
     rejections: 0,
     interrupts: 0,
     blindRetries: 0,
-    tokens: Math.round(events.reduce((s, e) => s + (e.kind === 'usage' ? e.tokens : 0), 0)),
+    tokens: Math.round(events.reduce((s, e) => s + (e.features.tokens ?? 0), 0)),
   };
 
   for (const e of events) {
     if (e.kind === 'interrupt') signals.interrupts++;
-    if (e.kind === 'tool_result' && e.outcome === 'rejected') signals.rejections++;
-    if (e.kind === 'user_text' && isCorrection(e.text)) {
-      const c: Correction = { sessionId: e.sessionId, ts: e.ts, eventId: e.id, text: e.text };
-      if (e.env.cwd) c.cwd = e.env.cwd;
+    if (e.kind === 'tool_result' && e.features.outcome === 'rejected') signals.rejections++;
+    const text = textOf(e);
+    if (e.kind === 'user_message' && isCorrection(text)) {
+      const c: Correction = { sessionId: e.sessionId, ts: e.ts, eventId: e.id, text };
+      if (e.workspace) c.cwd = e.workspace;
       signals.corrections.push(c);
     }
   }
 
   const covered = new Set<number>();
   calls.forEach((call, i) => {
-    const result = results.get(call.callId);
-    if (result?.outcome !== 'error') return;
+    const result = results.get(call.id);
+    if (!result || !failed(result)) return;
     signals.errors++;
     const cmd = commandOf(call);
     const prev = calls
       .slice(Math.max(0, i - 6), i)
-      .filter((c) => commandOf(c) === cmd && results.get(c.callId)?.outcome === 'error');
+      .filter((c) => commandOf(c) === cmd && failed(results.get(c.id)));
     if (cmd !== undefined && prev.length) signals.blindRetries++;
     if (covered.has(i)) return; // part of an earlier episode's retry chain
 
     const signature = signatureOf(call, result);
-    const denied = DENIED.test(result.text);
+    const denied = result.features.outcome === 'denied';
     let recovery: Episode['recovery'];
     let end = events.length;
     const ids = [call.id, result.id];
@@ -178,12 +198,12 @@ export function detect(stream: Stream): Signals {
     for (let j = i + 1; !denied && j < Math.min(calls.length, i + 1 + LOOKAHEAD); j++) {
       const next = calls[j] as ToolCall;
       if (!related(call, next)) continue;
-      const r = results.get(next.callId);
-      if (r?.outcome === 'error') {
+      const r = results.get(next.id);
+      if (r && failed(r)) {
         if (signatureOf(next, r) === signature) covered.add(j);
         continue;
       }
-      if (r?.outcome !== 'ok') break;
+      if (!ok(r)) break;
       recovery = recoveryOf(call, next, calls.slice(i + 1, j), results);
       end = position.get(next.id) ?? end;
       ids.push(next.id);
@@ -194,14 +214,14 @@ export function detect(stream: Stream): Signals {
       sessionId: call.sessionId,
       ts: call.ts,
       sidechain: call.sidechain,
-      tool: call.tool,
+      tool: toolOf(call),
       signature,
       // Recovered: the responses until the fix (max 5). Not recovered: only the response to the error.
       tokens: usageAfter(position.get(call.id) ?? 0, end, recovery ? COST_WINDOW : 1),
-      testRun: cmd !== undefined && TEST_RUNNER.test(cmd) && TEST_FAILED.test(result.text),
+      testRun: result.features.testFailed === true,
       eventIds: ids,
     };
-    if (call.env.cwd) episode.cwd = call.env.cwd;
+    if (call.workspace) episode.cwd = call.workspace;
     if (recovery) episode.recovery = recovery;
     signals.episodes.push(episode);
   });
@@ -209,12 +229,12 @@ export function detect(stream: Stream): Signals {
 }
 
 function recoveryOf(
-  failed: ToolCall,
+  failedCall: ToolCall,
   succeeded: ToolCall,
   between: ToolCall[],
   results: Map<string, ToolResult>,
 ): Episode['recovery'] {
-  const a = commandOf(failed);
+  const a = commandOf(failedCall);
   const b = commandOf(succeeded);
   const diff = a !== undefined && b !== undefined ? tokenDiff(a, b) : '';
   if (diff) {
@@ -223,11 +243,9 @@ function recoveryOf(
       ? { kind: 'variant', fix: diff }
       : { kind: 'rewrite', fix: 'rewrote the command' };
   }
-  const helped = between.filter(
-    (c) => results.get(c.callId)?.outcome === 'ok' && !related(failed, c),
-  );
+  const helped = between.filter((c) => ok(results.get(c.id)) && !related(failedCall, c));
   if (a !== undefined) {
-    if (helped.some((c) => EDIT_TOOLS.has(c.tool))) {
+    if (helped.some((c) => EDIT_TOOLS.has(toolOf(c)))) {
       return { kind: 'code-change', fix: 'changed code' };
     }
     // Precision over recall: only the exact same command succeeding after one simple setup step.
@@ -236,7 +254,7 @@ function recoveryOf(
       ? { kind: 'prerequisite', fix: `run first: ${normalize(setup, 80)}` }
       : { kind: 'retry', fix: 'retry' };
   }
-  const ta = targetOf(failed);
+  const ta = targetOf(failedCall);
   const tb = targetOf(succeeded);
   if (ta !== undefined && tb !== undefined && ta !== tb) return { kind: 'path-fix', fix: 'path' };
   if (!helped.length) return { kind: 'retry', fix: 'retry' };
