@@ -8,7 +8,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { type Dirent, existsSync, readdirSync } from 'node:fs';
+import { type Dirent, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, delimiter, join } from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { workspaceOf } from '../adapters/claude-code.ts';
@@ -22,6 +22,7 @@ import {
   type CellView,
   cellsForAction,
   cellsForFailure,
+  cellsForProbe,
   extract,
   type FactRow,
   LEARN_SCHEMA,
@@ -44,7 +45,8 @@ export interface Decision {
 export type Probe =
   | { kind: 'tcp'; host: string; port: number }
   | { kind: 'binary'; name: string; cwd: string }
-  | { kind: 'path'; path: string };
+  | { kind: 'path'; path: string }
+  | { kind: 'env'; name: string; cwd: string };
 export type ProbeResult = 'present' | 'absent' | undefined;
 export interface DecideOptions {
   /** ISO time of the hook call; the only clock decide() reads. */
@@ -64,6 +66,10 @@ const RECENT_MS = 7 * 86_400_000;
 /** Spool rows of sessions older than this are pruned at SessionStart ('asked' rows are kept). */
 const SPOOL_TTL_MS = 7 * 86_400_000;
 const SAFE_ID = /^[\w.-]{1,128}$/;
+/** Probe time per PreToolUse, by worst case (a TCP probe's timeout), so the budget is exact and
+ * deterministic: one TCP probe and a few filesystem ones at most. */
+const PROBE_BUDGET_MS = 50;
+const PROBE_COST_MS: Record<Probe['kind'], number> = { tcp: 30, binary: 2, path: 1, env: 2 };
 const FIRM = new Set(['verified', 'active']);
 const SPEAKS = new Set(['context', 'steer']);
 /** Tools that only read: the only ones a rewrite may touch (THREAT_MODEL.md). */
@@ -101,6 +107,8 @@ interface Ctx {
   runtime: 'claude-code' | 'codex';
   input: Json;
   probe: (p: Probe) => ProbeResult;
+  /** Probe milliseconds left in this hook call. */
+  budget: number;
   events: Event[];
 }
 
@@ -146,6 +154,7 @@ export function decide(db: DatabaseSync, hookInput: unknown, opts: DecideOptions
       runtime: opts.runtime ?? 'claude-code',
       input: hookInput,
       probe: opts.probe ?? realProbe,
+      budget: PROBE_BUDGET_MS,
       events: [],
     };
     const output = handle(c, str(hookInput.hook_event_name));
@@ -189,7 +198,12 @@ function intervention(
   hookEvent: string,
   ref: string,
   objectId: string,
-  p: { level: string; at: string; mode: 'live' | 'shadow' | 'holdout'; message: string } & {
+  p: {
+    level: string;
+    at: string;
+    mode: 'live' | 'shadow' | 'holdout' | 'probe-absent';
+    message: string;
+  } & {
     probe?: 'present' | 'absent';
   },
 ): void {
@@ -603,13 +617,19 @@ const STATE_RANK: Record<string, number> = {
   tentative: 1,
 };
 const belief = (x: CellView) => x.alpha / (x.alpha + x.beta);
+const rank = (x: CellView) => (x.transferred ? STATE_RANK.shadow : STATE_RANK[x.effective]) ?? 0;
+/** Strongest first: state, belief, fewer steps, id. */
+const strongest = (x: CellView, y: CellView) =>
+  rank(y) - rank(x) ||
+  belief(y) - belief(x) ||
+  x.lesson.resolutionSteps.length - y.lesson.resolutionSteps.length ||
+  (x.lessonId < y.lessonId ? -1 : 1);
 
 function postFailure(c: Ctx): HookOutput | undefined {
   if (c.input.is_interrupt === true) return undefined;
   const call = toolCall(c, true);
   if (call?.row.outcome !== 'fail' || !call.row.actionKey) return undefined;
   const hinted = new Set(spooled(c, 'hint').map((r) => r.key));
-  const rank = (x: CellView) => (x.transferred ? STATE_RANK.shadow : STATE_RANK[x.effective]) ?? 0;
   const best = cellsForFailure(
     c.db,
     c.ws,
@@ -620,13 +640,7 @@ function postFailure(c: Ctx): HookOutput | undefined {
     c.now,
   )
     .filter((x) => SPEAKS.has(x.level) && !hinted.has(x.lessonId))
-    .sort(
-      (x, y) =>
-        rank(y) - rank(x) ||
-        belief(y) - belief(x) ||
-        x.lesson.resolutionSteps.length - y.lesson.resolutionSteps.length ||
-        (x.lessonId < y.lessonId ? -1 : 1),
-    )[0];
+    .sort(strongest)[0];
   const lines: string[] = [];
   const ref = str(c.input.tool_use_id);
   if (best) {
@@ -681,7 +695,7 @@ function preToolUse(c: Ctx): HookOutput | undefined {
   const steered = new Set(spooled(c, 'steer').map((r) => r.key));
   // The agent's own command is never echoed back (it may be the bypass): A is named by its key,
   // and R comes last on the line.
-  const steer = (l: LessonView, why: string, probe?: 'present'): HookOutput => {
+  const steer = (l: LessonView, why: string): HookOutput => {
     const a = display(l.actionKey);
     const message = clip(
       `[twice:${l.id}] Not running \`${a}\`: ${why}. ${howTo(c, l, a)}`,
@@ -693,7 +707,6 @@ function preToolUse(c: Ctx): HookOutput | undefined {
       at: 'pre_action',
       mode: 'live',
       message,
-      ...(probe ? { probe } : {}),
     });
     return deny(message);
   };
@@ -728,38 +741,72 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     }
   }
 
-  // 2. Verified lessons about this action: a probe that confirms the condition, or a common
-  //    failure (base rate >= 0.9, recent, approved: a proactive steer needs `twice approve`).
+  // 2. Validate (§7): a safe lesson whose condition a probe can check, from tentative on, local or
+  //    transferred from another runtime of this workspace. The probe is the evidence that the
+  //    condition holds right now; the lesson only says which probe and which fix. Present: deny
+  //    with R. Absent: the call runs and nothing is said (recorded, so the session stays an
+  //    untreated observation). Unknown, an error or no budget left: nothing (fail open).
   const done = spooled(c, 'call').map((r) => r.data as unknown as ActionRow);
+  const absent = new Set<string>();
+  for (const cell of cellsForProbe(c.db, c.ws, c.runtime, call.row.actionKey, c.now).sort(
+    strongest,
+  )) {
+    const l = cell.lesson;
+    if (l.safety !== 'safe' || steered.has(l.id)) continue;
+    const m = matcherOf(l);
+    if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
+    if (treatments(c, l, m).some((f) => done.some(f.isR))) continue;
+    const p = probeFor(l, call, c);
+    if (!p || falseAlarm(c, l)) continue;
+    // one deny per probed condition per session: a sibling's fix is not a second chance to deny
+    if (steered.has(`probe:${JSON.stringify(p.probe)}`)) continue;
+    const result = probeOnce(c, p.probe);
+    if (result === 'present') {
+      const a = display(l.actionKey);
+      const fix =
+        l.resolutionKind === 'variant'
+          ? `Use \`${fixText(c, l)}\` instead.`
+          : `Run \`${fixText(c, l)}\` first, then \`${a}\`.`;
+      const what = `${p.what[0]?.toUpperCase()}${p.what.slice(1)}`;
+      const message = clip(
+        `[twice:${l.id}] ${what} right now (probe: ${p.how}). ${fix}`,
+        2 * LINE_CHARS,
+      );
+      spool(c, 'steer', l.id);
+      spool(c, 'steer', `probe:${JSON.stringify(p.probe)}`);
+      intervention(c, 'PreToolUse', ref, l.id, {
+        level: 'validate',
+        at: 'pre_action',
+        mode: 'live',
+        message,
+        probe: 'present',
+      });
+      return deny(message);
+    }
+    if (result !== 'absent') continue;
+    absent.add(l.id);
+    if (spooled(c, 'probe', `absent:${l.id}`).length) continue;
+    spool(c, 'probe', `absent:${l.id}`);
+    intervention(c, 'PreToolUse', ref, l.id, {
+      level: 'validate',
+      at: 'pre_action',
+      mode: 'probe-absent',
+      message: `[twice:${l.id}] probe: ${p.how} (condition absent)`,
+      probe: 'absent',
+    });
+  }
+
+  // 3. A common failure (base rate >= 0.9, recent, verified, approved: a proactive steer needs
+  //    `twice approve`), unless a probe just found its condition absent.
   for (const cell of cellsForAction(c.db, c.ws, c.runtime, call.row.actionKey, c.now)) {
     const l = cell.lesson;
     if (!firm(cell) || l.safety !== 'safe' || !SPEAKS.has(cell.level) || steered.has(l.id)) {
       continue;
     }
+    if (absent.has(l.id)) continue;
     const m = matcherOf(l);
     if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
     if (treatments(c, l, m).some((f) => done.some(f.isR))) continue;
-    const p = probeFor(l, call, c);
-    if (p) {
-      const cached = spooled(c, 'probe', l.id)[0];
-      const result = cached ? (str(cached.data.result) as ProbeResult) : c.probe(p.probe);
-      if (!cached) {
-        spool(c, 'probe', l.id, { result: result ?? '' });
-        // A probe that finds the condition absent lets the call run: recorded (untreated side of
-        // the comparison, revalidation), nothing delivered.
-        if (result === 'absent') {
-          intervention(c, 'PreToolUse', ref, l.id, {
-            level: 'steer',
-            at: 'pre_action',
-            mode: 'live',
-            message: `[twice:${l.id}] probe: ${p.what} (condition absent)`,
-            probe: 'absent',
-          });
-        }
-      }
-      if (result === 'present') return steer(l, p.what, 'present');
-      if (result === 'absent') continue;
-    }
     const recent = ms(c.now) - ms(cell.lastEvidenceLts) <= RECENT_MS;
     if (cell.approved === 1 && rateOf(cell) >= PRE_ACTION_BASE_RATE && recent) {
       if (holdout(c.sid, l.id)) {
@@ -775,7 +822,7 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     }
   }
 
-  // 3. Rewrite: read-only tools and approved templates only.
+  // 4. Rewrite: read-only tools and approved templates only.
   if (READ_ONLY.has(call.row.toolClass ?? '')) return rewrite(c, call, ref);
   // Block: only approved irreversible templates. ponytail: none is defined yet, so never.
   // ponytail: the stale-steer rule (context after 20 steers without an untreated trial) waits
@@ -842,32 +889,107 @@ function uniqueFile(root: string, name: string): string | undefined {
 // ---------------------------------------------------------------------------------------------
 // Probes (VERIFICATION rung 3): a live check that the lesson's condition holds.
 
-function probeFor(l: LessonView, call: Call, c: Ctx): { probe: Probe; what: string } | undefined {
+function probeFor(
+  l: LessonView,
+  call: Call,
+  c: Ctx,
+): { probe: Probe; what: string; how: string } | undefined {
   const d = l.causeDetail ?? '';
+  const cwd = str(c.input.cwd);
   if (l.causeClass === 'service-unavailable') {
     const port = Number(/^:(\d{2,5})\b/.exec(d)?.[1]);
     if (!port || port > 65535) return undefined;
+    // ponytail: the detail keeps the port, not the host; a remote service reads as local.
     return {
       probe: { kind: 'tcp', host: '127.0.0.1', port },
       what: `nothing is listening on :${port}${d.includes(' ') ? ` (${d.split(' ')[1]})` : ''}`,
+      how: `TCP connect to 127.0.0.1:${port}`,
     };
+  }
+  if (l.causeClass === 'missing-dependency' && d.startsWith('/')) {
+    return { probe: { kind: 'path', path: d }, what: `${d} is missing`, how: `looked for ${d}` };
   }
   if (l.causeClass === 'missing-dependency' && /^[\w.+-]+$/.test(d)) {
     return {
-      probe: { kind: 'binary', name: d, cwd: str(c.input.cwd) },
+      probe: { kind: 'binary', name: d, cwd },
       what: `${d} is not installed`,
+      how: `looked for ${d} on PATH and in node_modules`,
+    };
+  }
+  if (l.causeClass === 'auth' && /^[A-Z][A-Z0-9_]*$/.test(d)) {
+    return {
+      probe: { kind: 'env', name: d, cwd },
+      what: `${d} is not set`,
+      how: `looked for ${d} in the environment and .env files`,
     };
   }
   const path = str(call.toolInput.file_path);
   if (l.causeClass === 'wrong-location' && path) {
-    return { probe: { kind: 'path', path }, what: `${path} does not exist` };
+    return {
+      probe: { kind: 'path', path },
+      what: `${path} does not exist`,
+      how: `looked for ${path}`,
+    };
   }
   return undefined;
 }
 
-/** Real probes: TCP connect (30 ms), PATH and node_modules lookup, path existence. */
+/** A probe's answer, once per session (by probe: siblings share it), within the hook's budget.
+ * A throw, a timeout or no budget left is unknown: nothing is denied (fail open). */
+function probeOnce(c: Ctx, p: Probe): ProbeResult {
+  const key = JSON.stringify(p);
+  const cached = spooled(c, 'probe', key)[0];
+  if (cached) return (str(cached.data.result) || undefined) as ProbeResult;
+  if (PROBE_COST_MS[p.kind] > c.budget) return undefined;
+  c.budget -= PROBE_COST_MS[p.kind];
+  let result: ProbeResult;
+  try {
+    const r = c.probe(p);
+    result = r === 'present' || r === 'absent' ? r : undefined;
+  } catch {
+    result = undefined;
+  }
+  spool(c, 'probe', key, { result: result ?? '' });
+  return result;
+}
+
+/** The last word on this failure's probe here (this workspace, any runtime, the lesson or a
+ * sibling) was a false alarm: a validate deny, then A worked without R. Validation of it pauses
+ * until R is seen working again (a resolution or a followed success). */
+function falseAlarm(c: Ctx, l: LessonView): boolean {
+  const ids = [l.id, ...siblingsOf(c.db, l).map((x) => x.id)];
+  const r = c.db
+    .prepare(
+      `SELECT dimension FROM evidence WHERE object_id IN (${ids.map(() => '?').join(', ')})
+       AND json_extract(cell_key, '$[0]') = ?
+       AND dimension IN ('probe_false_alarm', 'resolution', 'delivered_followed_success')
+       ORDER BY lts DESC, dimension = 'probe_false_alarm' DESC LIMIT 1`,
+    )
+    .get(...ids, c.ws);
+  return r?.dimension === 'probe_false_alarm';
+}
+
+const ENV_FILES = ['.env', '.env.local'];
+
+/** Real probes: TCP connect (30 ms), PATH and node_modules lookup, path existence, an environment
+ * variable (this process's environment, then a key in the workspace's .env files). */
 export function realProbe(p: Probe): ProbeResult {
   if (p.kind === 'path') return existsSync(p.path) ? 'absent' : 'present';
+  if (p.kind === 'env') {
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(p.name)) return undefined;
+    if (process.env[p.name]) return 'absent';
+    const key = new RegExp(`^\\s*(?:export\\s+)?${p.name}\\s*=\\s*\\S`, 'm');
+    for (const f of ENV_FILES) {
+      let text = '';
+      try {
+        text = readFileSync(join(p.cwd, f), 'utf8').slice(0, 65_536);
+      } catch {
+        continue; // no such file
+      }
+      if (key.test(text)) return 'absent';
+    }
+    return 'present';
+  }
   if (p.kind === 'binary') {
     const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
     const here = [...dirs.map((d) => join(d, p.name)), join(p.cwd, 'node_modules', p.name)];

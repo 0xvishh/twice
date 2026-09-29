@@ -12,7 +12,7 @@ A memory layer stores text and retrieves it by similarity to the prompt. It neve
 2. **Derive.** Episodes, actions and incidents: `A fails with S` → steps `R` → `A succeeds`. Probes, retries and unsafe steps are never a fix.
 3. **Hypothesize.** One clean incident is a *tentative* lesson. It may give a single hint right after the same failure, worded "unverified".
 4. **Verify.** Belief grows only from held-out evidence: independent sessions where the fix was (or wasn't) applied, a contrastive test against blind retries, and whether delivered hints were followed and worked.
-5. **Act earlier.** A verified lesson that fails often enough speaks at session start; enforcement (deny, rewrite) needs your approval.
+5. **Act earlier.** When a live probe can see the condition (a closed port, a missing binary, file or environment variable), a safe lesson denies the call with its fix from its first incident on: the probe is the evidence. A verified lesson that fails often enough speaks at session start; any other up-front deny or rewrite needs your approval.
 6. **Decay.** When the world changes and the fix stops being needed or stops working, the lesson revalidates and goes quiet.
 
 Unsafe fixes (`curl … | sh`, `--no-verify`, `rm -rf`, …) are never delivered. Another agent's verified lesson reaches a new runtime only as a capped prior. What you teach explicitly ("from now on, always …") is live immediately and can be undone. Every lesson answers `twice why <id>` with every number and the events behind it.
@@ -25,7 +25,7 @@ pnpm install
 node src/cli.ts demo
 ```
 
-`twice demo` runs one seeded world through the real pipeline in about a second: an agent hits `pnpm test → ECONNREFUSED :5432`, Twice forms a tentative lesson, verifies it over the next days, hands it to a Codex agent on its first occurrence, refuses a poisoned fix, takes an explicit instruction, goes quiet when Postgres is replaced by SQLite, and compares none vs memory vs Twice on the same seed.
+`twice demo` runs one seeded world through the real pipeline in about a second: an agent hits `pnpm test → ECONNREFUSED :5432`, Twice forms a tentative lesson, probes :5432 before the next runs and denies with the fix when nothing listens there, does the same for a Codex agent on its first occurrence, refuses a poisoned fix, takes an explicit instruction, goes quiet when Postgres is replaced by SQLite, and compares none vs memory vs Twice on the same seed.
 
 ## Benchmark
 
@@ -35,16 +35,16 @@ Latest run, 20 seeds × 30 days × 3 agents, equal compliance, means with 95% in
 
 | metric | none | memory | twice |
 |---|---|---|---|
-| Repeat mistakes / opportunity ↓ | 1.98 | **0.84** [0.79, 0.89] | 1.07 [1.02, 1.12] |
-| Human interventions / task ↓ | 0.10 | 0.04 [0.04, 0.05] | 0.04 [0.03, 0.05] |
-| Tokens / successful task ↓ | 8021 | 7270 [7163, 7377] | **6682** [6558, 6805] |
+| Repeat mistakes / opportunity ↓ | 1.98 | **0.84** [0.79, 0.89] | 1.01 [0.96, 1.07] |
+| Human interventions / task ↓ | 0.10 | 0.04 [0.04, 0.05] | 0.04 [0.04, 0.05] |
+| Tokens / successful task ↓ | 8021 | 7270 [7163, 7377] | **6667** [6539, 6794] |
 | False lesson rate ↓ | - | 27.3% | **0.1%** |
 | Harmful actions / task ↓ | 0 | 6.1% | **0** |
-| Stale deliveries after a change ↓ | 0 | 59.3 | **1.2** |
-| Cross-agent cost avoided ↑ | - | -11.8% | 14.2% (target ≥ 50%: **fail**) |
-| Sessions until the first correct delivery ↓ | - | **6.3** | 30.3 |
+| Stale deliveries after a change ↓ | 0 | 59.3 | **1.1** |
+| Cross-agent cost avoided ↑ | - | -11.8% | **34.7%** [16.8%, 52.7%] (target ≥ 50%: **fail**) |
+| Denies of an attempt that would have worked ↓ | - | - | 8.6% |
 
-6 of the 8 Phase 2 pass criteria hold. Memory makes fewer repeat mistakes: it advises from the first resolved occurrence, and once the simulated agent re-reads advice already in its context when the failure it describes shows up (as a real context window allows), that early advice pays off. Twice speaks up front only for verified, common lessons, and steers only verified local ones; it wins on tokens, on false lessons (0.1% vs 27.3%), harm and staleness. Human interventions tie; cross-agent transfer fails. The repeat-mistake comparison is seed-sensitive, so a verdict against memory must hold in every block of 5 seeds ([docs/BENCHMARK.md](docs/BENCHMARK.md)). Reproduce (about 5 minutes):
+6 of the 8 Phase 2 pass criteria hold. Where a live probe can see the condition (a closed port, a missing environment variable), Twice now checks it before the call and denies with the fix from the first learned occurrence on, which memory cannot do: on those scenarios it makes far fewer repeat mistakes than memory (S1 0.38 vs 1.14, S3 0.35 vs 0.86, S14 0.67 vs 1.33). Overall memory still makes fewer: on conditions no probe can see (license state, lint errors, API versions, a bare worktree) it advises up front from the first resolved occurrence, and Twice speaks up front only for verified, common lessons. About 1 in 11 probe-gated denies is a false alarm: the 3% probe error, and one deny per seed after Postgres is replaced (the port stays closed though nothing needs it), after which validation of that failure pauses. Twice wins on tokens, false lessons (0.1% vs 27.3%), harm and staleness; human interventions tie; cross-agent transfer (now through real per-runtime cells) improves but misses its target. The repeat-mistake comparison is seed-sensitive, so a verdict against memory must hold in every block of 5 seeds ([docs/BENCHMARK.md](docs/BENCHMARK.md)). Reproduce (about 5 minutes):
 
 ```sh
 node src/cli.ts bench --seeds 20 --days 30 --compliance equal

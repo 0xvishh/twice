@@ -366,6 +366,19 @@ test('cause classes, each rule and its negatives', () => {
     ['Bash', '(eval):1: foo not found', 'unknown'],
     ['Bash', 'HTTP 401 Unauthorized', 'auth'],
     ['Bash', 'error: invalid token', 'auth'],
+    // an auth failure that names the missing variable: an env probe can check it
+    [
+      'Bash',
+      'Error: Request failed with status code 401 (Unauthorized): DEPLOY_TOKEN is not set',
+      'auth',
+      'DEPLOY_TOKEN',
+    ],
+    ['Bash', '401 Unauthorized: missing env var API_KEY', 'auth', 'API_KEY'],
+    ['Bash', 'Unauthorized: $GITHUB_TOKEN is empty', 'auth', 'GITHUB_TOKEN'],
+    // no underscore, lowercase, or not an auth failure: no variable
+    ['Bash', 'Unauthorized: HTTP is not set up', 'auth'],
+    ['Bash', 'Unauthorized: missing token foo_bar', 'auth'],
+    ['Bash', 'Error: DATABASE_URL is not set', 'unknown'],
     ['Bash', 'src/a.ts:401:5 TypeError: x is undefined', 'unknown'],
     [
       'Bash',

@@ -7,7 +7,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseTranscript } from '../adapters/claude-code.ts';
 import { unwrapShell } from '../features.ts';
-import { decide } from '../intervene/index.ts';
+import { decide, type Probe, type ProbeResult } from '../intervene/index.ts';
 import { deriveIncremental } from '../knowledge/index.ts';
 import { type Ledger, openLedger } from '../ledger/index.ts';
 import { commandTokens, errorLine, jaccard, stem, words } from '../text.ts';
@@ -42,10 +42,19 @@ export interface ArmContext {
   projectsRoot: string;
   /** Simulated clock (ISO), updated as the simulator runs: logical time for ingest. */
   clock: { now: string };
-  /** The runtime a session's agent runs on. Default: every session is claude-code (the bench
-   * keeps one runtime, so its codex agent shares the claude-code cells); `twice demo` separates
-   * them, so a codex session reads other agents' lessons as transferred priors. */
+  /** The runtime a session's agent runs on, as a multi-runtime install knows which adapter
+   * ingested which log and which runtime's hook is calling (default: claude-code). The bench and
+   * `twice demo` give codex agents 'codex', so they get their own cells and other runtimes'
+   * lessons arrive as transferred priors. */
   runtimeOf?: (sessionId: string) => 'claude-code' | 'codex';
+  /** The simulated environment, for arms that probe it; the simulator sets it per session. */
+  world?: WorldPort;
+}
+
+/** What a real probe would see in the simulated world (world.ts `observe`, with its error rate).
+ * Only the Twice arm probes: a memory layer stores and retrieves text, it has no probes. */
+export interface WorldPort {
+  probe?: (p: Probe) => ProbeResult;
 }
 
 export type ArmFactory = (ctx: ArmContext) => Arm;
@@ -313,9 +322,10 @@ export function twiceArm(ctx: ArmContext): Arm & { ledger: Ledger } {
     hook(event, input) {
       const now = ctx.clock.now;
       const runtime = ctx.runtimeOf?.(String(input.session_id)) ?? 'claude-code';
-      // The lab has no real environment to probe (its conditions are simulated), so every probe
-      // is unknown and no probe-gated steer fires.
-      const { output, events } = decide(ledger.db, input, { now, probe: () => undefined, runtime });
+      // Probes read the simulated world through the port: they see only what a real TCP,
+      // filesystem or environment check could (anything else is unknown), and err 3% of the time.
+      const probe = (p: Probe) => ctx.world?.probe?.(p);
+      const { output, events } = decide(ledger.db, input, { now, probe, runtime });
       if (events.length) ledger.append(events, { now });
       if (event === 'Stop') {
         const file = String(input.transcript_path);

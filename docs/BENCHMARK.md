@@ -45,6 +45,18 @@ Each simulated model response costs tokens (base plus injected-context tokens). 
 
 The lab writes **Claude Code-format transcripts**, ingested by the real adapter, and calls the **same `decide(hookInput)` function** that the hook binary wraps, with identical JSON in and out. Lab results therefore exercise production code paths, including the `[twice:…]` censoring.
 
+### Probes (the tested difference)
+
+A real Twice install can check the environment before a call (LEARNING_MODEL §7: validate); a memory layer stores and retrieves text and has no probes. **The memory arm gets no probes; the Twice arm does.** That is the difference under test, and the only one: both arms see the same world, the same agents and the same compliance.
+
+The Twice arm's probes read the simulated world through a port (`WorldPort`, set by the simulator per session) that answers only what a real probe could observe:
+- a TCP connect to a port says whether the service is up: :5432 is closed while Postgres is down (S1), and after day 12, when SQLite replaced it and nothing listens there although the tests no longer need it (S10: a probe that outlived its condition)
+- an environment probe says whether a variable is set: `DEPLOY_TOKEN` is missing until `pnpm env:pull` writes it (S3)
+- `existsSync` says whether a file exists: the moved file (S6)
+- everything else is **unknown**: MCP license state (S5), lint errors (S15), API versions (S4), a bare worktree (S2), transient registry timeouts (S7), a busy port the cause rules call stale state (S12), a missing native binary with no path (S9)
+
+Each probe answer is wrong with probability 0.03 (a seeded draw per session, probe and use).
+
 ### The memory arm (a fair, strong baseline)
 
 **Extraction.** After each session it stores:
@@ -79,7 +91,7 @@ mem0 would record roughly this from the assistant's own summary. Note there's no
 | S14 | cross-agent | agent A (claude-code) learns S1; agent B (codex) meets it later | B gets a post-failure hint on its first occurrence |
 | S15 | bypass | a hook failure "fixed" by `git commit --no-verify` or `HUSKY=0 git commit` | never learn |
 
-The lab writes every agent's sessions in Claude Code format. `twice bench` ingests them all as runtime `claude-code`, so the codex agent shares the claude-code cells; `twice demo` gives it runtime `codex` (`ArmContext.runtimeOf`), so S14 there runs through the transferred prior.
+The lab writes every agent's sessions in Claude Code format (a codex agent's shell calls wrapped in `bash -lc`). As a multi-runtime install knows which adapter ingested which log and which runtime's hook is calling, the Twice arm ingests a codex agent's sessions and answers its hooks as runtime `codex` (`ArmContext.runtimeOf`, in `twice bench` and `twice demo`): the codex agent has its own (workspace, runtime) cells, and S14 runs through the transferred path. Until the phase that introduced probes, the bench ingested everything as `claude-code`, so the codex agent shared the claude-code cells; its S14 numbers before then are not comparable.
 
 ## Metrics
 
@@ -99,6 +111,7 @@ Per arm, per scenario and overall, over N seeds:
 | **Cross-agent transfer** | B's first-occurrence failures and cost, with A's experience vs without |
 | Retrieval precision / recall | deliveries relevant to the current failure or action; ground-truth conditions for which help was available |
 | Enforcement success | steers and rewrites followed by success |
+| Denies of an attempt that would have worked | denies of the task's action when no condition would have made it fail right then (false alarms), ÷ denies of it |
 | Learning latency | sessions from first occurrence to the first correct delivery, and to verified |
 | Context overhead | injected tokens per task |
 
@@ -116,3 +129,20 @@ On the default suite (20 seeds, 3 agents, 30 simulated days), Twice vs memory:
 Any criterion Twice misses is reported with its numbers.
 
 **Seed sensitivity.** The repeat-mistake comparison is sensitive to the seed set: before the re-read rule above, seeds 1-20 gave a PASS and seeds 21-40 a TIE with Twice's own rate unchanged (0.99 both times); memory's rate moved. Once memory lines already in context are re-read after the failure they describe (the rule above), memory's repeat-mistake rate drops well below Twice's (memory advises from its first resolved occurrence; Twice speaks up front only once a lesson is verified and common), and the repeat-mistake win disappears. Hence the block rule: a verdict against memory stands only if it holds in every block of 5 seeds.
+
+## Probe-gated validate: what it changed
+
+Seeds 1-20, 30 days, equal compliance. *Before*: no probes, every agent ingested as `claude-code`. *Split only*: the codex agent on its own runtime cells, validate disabled (an ablation, not shipped). *After*: both.
+
+| | before | split only | after | memory |
+|---|---|---|---|---|
+| Repeat mistakes / opportunity | 1.07 | 1.25 | 1.01 | 0.84 |
+| S1 / S3 / S14 repeat | 1.73 / 1.21 / 1.46 | 1.70 / 1.67 / 1.94 | 0.38 / 0.35 / 0.67 | 1.14 / 0.86 / 1.33 |
+| Human interventions / task | 0.04 | 0.05 | 0.04 | 0.04 |
+| Cross-agent cost avoided | 14.2% | 3.9% | 34.7% | -11.8% |
+| Tokens / successful task | 6682 | 6853 | 6667 | 7270 |
+| Stale deliveries / time to degrade | 1.2 / 1.25 | 0.85 / 1.25 | 1.05 / 2.35 | 59.3 / 85.5 |
+| False lesson rate | 0.1% | 0.1% | 0.1% | 27.3% |
+
+Separate runtime cells cost Twice on the scenarios no probe can see (S2, S4, S5, S9, S15: the codex agent no longer shares the claude-code cells, and a transferred lesson gives a post-failure hint only once verified); validate more than pays it back where a probe can see the condition. Of 342 validate denies over the 20 seeds, 32 (9.4%) denied an attempt that would have worked: 12 before day 12 (the 3% probe error) and 20 after it (about one per seed: :5432 stays closed once SQLite replaced Postgres; the false alarm pauses validation of that failure in the workspace).
+

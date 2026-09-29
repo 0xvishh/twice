@@ -76,7 +76,8 @@ export interface Intervention {
   objectId: string;
   level: string;
   at: string;
-  mode: 'live' | 'shadow' | 'holdout';
+  /** probe-absent: a validate probe found the condition absent; nothing was delivered. */
+  mode: 'live' | 'shadow' | 'holdout' | 'probe-absent';
   probe: 'present' | 'absent' | null;
 }
 
@@ -348,37 +349,68 @@ export function trialsOf(
   const m = matcher(l);
   const alt = siblings.map(matcher);
   const altR = (x: ActionRow) => alt.some((s) => s.isR(x));
+  const mine = new Set([l.id, ...siblings.map((x) => x.id)]);
   const trials: Trial[] = [];
   const firsts = new Map<string, BaseObs>();
+  const first = (x: ActionRow, hit: boolean) => {
+    const obs: BaseObs = {
+      cell: cellKey(x.workspace, x.runtime),
+      workspace: x.workspace,
+      runtime: x.runtime,
+      unit: x.unitId,
+      lts: x.lts,
+      eventId: x.eventId,
+      hit,
+    };
+    const key = `${obs.cell}\0${obs.unit}`;
+    const prev = firsts.get(key);
+    if (!prev || obs.lts < prev.lts || (obs.lts === prev.lts && obs.eventId < prev.eventId)) {
+      firsts.set(key, obs);
+    }
+  };
   for (const k of streamsOf(l, ix)) {
     const arr = ix.streams.get(k) ?? [];
     const sid = arr[0]?.sessionId ?? '';
     if (tampered.has(sid)) continue;
     const hooks = live.get(sid) ?? [];
+    // First attempts a probe of this failure (this lesson's or a sibling's) found present and a
+    // validate deny censored: native call ids.
+    const validated = new Set(
+      hooks
+        .filter((v) => v.level === 'validate' && v.probe === 'present' && mine.has(v.objectId))
+        .map((v) => v.refCallId),
+    );
+    const native = (x: ActionRow) => x.eventId.slice(x.eventId.lastIndexOf(':call:') + 6);
     let rDone = false;
     let firstSeen = false;
+    /** The first A, denied because a probe saw the condition: a hit if R answers the deny. */
+    let held: ActionRow | undefined;
     arr.forEach((x, i) => {
-      // base rate: the stream's first A, if R wasn't already done and it was observed
+      // base rate: the stream's first A, if R wasn't already done and it was observed. A first A
+      // a validate deny censored is observed by the next attempt the world answers, untreated; or,
+      // when R (or a sibling's) runs first, by the probe that saw the condition (§4).
       if (!firstSeen && x.actionKey === l.actionKey) {
-        firstSeen = true;
-        if (!rDone && !x.censored && (x.outcome === 'ok' || x.outcome === 'fail')) {
-          const obs: BaseObs = {
-            cell: cellKey(x.workspace, x.runtime),
-            workspace: x.workspace,
-            runtime: x.runtime,
-            unit: x.unitId,
-            lts: x.lts,
-            eventId: x.eventId,
-            hit: m.failS(x),
-          };
-          const key = `${obs.cell}\0${obs.unit}`;
-          const prev = firsts.get(key);
-          if (!prev || obs.lts < prev.lts || (obs.lts === prev.lts && obs.eventId < prev.eventId)) {
-            firsts.set(key, obs);
+        if (
+          x.censored &&
+          !held &&
+          !rDone &&
+          (validated.has(native(x)) || validated.has(x.eventId))
+        ) {
+          held = x;
+        } else {
+          firstSeen = true;
+          if (!rDone && !x.censored && (x.outcome === 'ok' || x.outcome === 'fail')) {
+            first(x, m.failS(x));
           }
         }
       }
-      if (m.isR(x) || altR(x)) rDone = true;
+      if (m.isR(x) || altR(x)) {
+        rDone = true;
+        if (held && !firstSeen) {
+          firstSeen = true;
+          first(held, true);
+        }
+      }
       if (x.actionKey !== l.actionKey || !m.failS(x)) return;
       // A censored attempt (Twice denied it) observed nothing and is dropped: the trial is the
       // next attempt the world answered, treated if R succeeded anywhere in between.

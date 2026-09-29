@@ -250,6 +250,13 @@ const LOCATION =
 const GONE =
   /\breturned error: 4(?:04|10)\b|\b(?:HTTP\/[\d.]+|status(?: code)?:?) 4(?:04|10)\b|\b(?:404 Not Found|410 Gone)\b/i;
 const AUTH = /(?<![:\d.])\b401\b(?![:\d.])|unauthori[sz]ed|invalid[ _-]?token/i;
+// The environment variable an auth failure names as missing (`DEPLOY_TOKEN is not set`, `missing
+// env var API_KEY`): an env probe can check it (LEARNING_MODEL §7). Names need an underscore, so
+// words like `HTTP` never read as one.
+const MISSING_ENV = [
+  /\$?\b([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])\b (?:is )?(?:not set|missing|undefined|required|empty)/,
+  /\b(?:[Mm]issing|[Uu]nset|[Uu]ndefined)(?: (?:env(?:ironment)?|variable|var))* \$?([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])\b/,
+];
 // The target's state blocks the action: 409, an existing resource, one still active or in use.
 // EBUSY-style "busy" is left out: it clears by itself (a retry works).
 const CONFLICT =
@@ -297,7 +304,10 @@ export function causeOf(
   }
   if (STALE.test(redacted)) return { causeClass: 'stale-state' };
   if (LOCATION.test(redacted) || GONE.test(redacted)) return { causeClass: 'wrong-location' };
-  if (AUTH.test(redacted)) return { causeClass: 'auth' };
+  if (AUTH.test(redacted)) {
+    const name = MISSING_ENV.map((re) => re.exec(redacted)?.[1]).find(Boolean);
+    return name ? { causeClass: 'auth', causeDetail: name } : { causeClass: 'auth' };
+  }
   if (CHECK.test(redacted)) return { causeClass: 'check-failed' };
   if (CONFLICT.test(redacted)) return { causeClass: 'conflict' };
   return { causeClass: 'unknown' };

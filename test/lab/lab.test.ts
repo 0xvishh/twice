@@ -8,6 +8,7 @@ import { join, relative } from 'node:path';
 import { after, test } from 'node:test';
 import { findTranscripts, parseTranscript } from '../../src/adapters/claude-code.ts';
 import { deriveSession } from '../../src/experience/index.ts';
+import type { Probe } from '../../src/intervene/index.ts';
 import { type Arm, memoryArm, noneArm } from '../../src/lab/arms.ts';
 import {
   type BenchResult,
@@ -22,7 +23,10 @@ import {
   AGENTS,
   type Agent,
   COMPLIANCE,
+  CONDITIONS,
   detailsFor,
+  observe,
+  PROBE_ERROR,
   promptFor,
   type SessionSpec,
   TASKS,
@@ -412,6 +416,89 @@ test('lab: a rewrite runs the updated input; a throwing arm fails open', async (
   const b = await one(s, noneArm());
   assert.ok(a.rec.hookErrors > 0);
   assert.equal(a.text, b.text);
+});
+
+test('lab probes: only what a real probe could observe; everything else is unknown', () => {
+  const d = detailsFor(1, 0);
+  const probes: Probe[] = [
+    ...[5432, 443, 4000, 3000, 6379].map(
+      (port): Probe => ({ kind: 'tcp', host: '127.0.0.1', port }),
+    ),
+    ...['DEPLOY_TOKEN', 'LICENSE_KEY', 'API_VERSION', 'NPM_TOKEN'].map(
+      (name): Probe => ({ kind: 'env', name, cwd: '/home/dev/app' }),
+    ),
+    { kind: 'path', path: `/home/dev/app/src/${d.module}.ts` },
+    { kind: 'path', path: '/home/dev/app/.eslintrc' },
+    { kind: 'binary', name: 'docker', cwd: '/home/dev/app' },
+    { kind: 'binary', name: '@fastcrypto/native', cwd: '/home/dev/fastlib' },
+  ];
+  // The only observable signals: Postgres's port, the deploy token, the moved file. For every
+  // other condition no probe can tell whether it holds: its answer is the same either way.
+  const observable = new Set(['postgres-down', 'deploy-token', 'moved-file']);
+  for (const c of CONDITIONS) {
+    for (const day of [1, 20]) {
+      const answer = (active: boolean, p: Probe) =>
+        observe(p, c.workspace, { active: new Set(active ? [c.id] : []), day, details: d });
+      const sees = probes.some((p) => answer(true, p) !== answer(false, p));
+      if (!(c.id === 'postgres-down' && day >= 12)) {
+        assert.equal(sees, observable.has(c.id), `${c.id} day ${day}`);
+      }
+    }
+  }
+  const at = (p: Probe, ws: string, active: string[], day = 1) =>
+    observe(p, ws, { active: new Set(active), day, details: d });
+  const pg: Probe = { kind: 'tcp', host: '127.0.0.1', port: 5432 };
+  assert.equal(at(pg, 'app', ['postgres-down']), 'present');
+  assert.equal(at(pg, 'app', []), 'absent');
+  assert.equal(at(pg, 'app', [], 12), 'present', 'SQLite replaced it: nothing listens on :5432');
+  assert.equal(at(pg, 'lib', ['postgres-down']), undefined, 'another workspace');
+  for (const port of [443, 4000]) {
+    // a registry timeout (S7) and the auth tests' busy port (S12): no probe of them says anything
+    const p: Probe = { kind: 'tcp', host: '127.0.0.1', port };
+    assert.equal(at(p, 'app', ['registry-timeout', 'auth-parallel']), undefined);
+  }
+  const token: Probe = { kind: 'env', name: 'DEPLOY_TOKEN', cwd: '/home/dev/infra' };
+  assert.equal(at(token, 'infra', ['deploy-token']), 'present');
+  assert.equal(at(token, 'infra', []), 'absent');
+  // workspaces with nothing observable: every probe is unknown there
+  for (const ws of ['support', 'shop', 'monorepo', 'lib', 'web']) {
+    for (const p of probes)
+      assert.equal(
+        at(
+          p,
+          ws,
+          CONDITIONS.map((c) => c.id),
+        ),
+        undefined,
+        ws,
+      );
+  }
+});
+
+test('lab probes: the simulator answers through the world port, wrong 3% of the time (seeded)', async () => {
+  let present = 0;
+  let unknown = 0;
+  const N = 2000;
+  const world: { probe?: (p: Probe) => 'present' | 'absent' | undefined } = {};
+  const prober: Arm = {
+    name: 'prober',
+    hook(event) {
+      if (event !== 'SessionStart') return undefined;
+      for (let i = 0; i < N; i++) {
+        const r = world.probe?.({ kind: 'tcp', host: '127.0.0.1', port: 5432 });
+        if (r === 'present') present++;
+        if (world.probe?.({ kind: 'tcp', host: '127.0.0.1', port: 443 }) === undefined) unknown++;
+      }
+      return undefined;
+    },
+  };
+  await runSession(spec('test', careful, { 'postgres-down': false }), prober, {
+    root: join(tmp, `r${n++}`),
+    clock: { now: '' },
+    world,
+  });
+  assert.equal(unknown, N, 'unobservable: always unknown, never flipped');
+  assert.ok(Math.abs(present / N - PROBE_ERROR) < 0.012, `wrong ${present / N}`);
 });
 
 test('lab: the oracle beats none on repeat mistakes, with no false lessons', async () => {

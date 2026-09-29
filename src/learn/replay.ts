@@ -156,7 +156,6 @@ export interface Acc {
   /** Degraded by belief alone: fresh independent support can bring it back (§6). */
   soft: boolean;
   holdout: boolean[];
-  probes: boolean[];
   formedLts: string | null;
   stateSince: string | null;
   lastEvidence: string | null;
@@ -188,7 +187,6 @@ export const fresh = (x: { cell: string; workspace: string; runtime: string }): 
   absent: false,
   soft: false,
   holdout: [],
-  probes: [],
   formedLts: null,
   stateSince: null,
   lastEvidence: null,
@@ -344,6 +342,13 @@ function absence(c: Acc): { run: number; p: number; chance: number } | undefined
   return { run, p, chance: (1 - p) ** run };
 }
 
+/** A validate deny whose A then worked without R: the probe saw the condition, the world didn't. */
+const falseAlarm = (d: Delivery): boolean =>
+  d.v.level === 'validate' &&
+  d.o.compliance === 'ignored' &&
+  d.o.outcome === 'success' &&
+  d.o.attemptId !== null;
+
 /** A live delivery that was followed or ignored with an observed outcome, the condition present. */
 export const informative = ({ v, o }: Delivery): boolean =>
   v.mode === 'live' &&
@@ -395,6 +400,7 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
   items.sort((x, y) => cmp(x.lts, y.lts) || T_ORDER[x.t] - T_ORDER[y.t] || cmp(x.id, y.id));
 
   const cells = new Map<string, Acc>();
+  const loose: EvidenceRow[] = [];
   const lv = {
     cutoff: null as string | null,
     off: false,
@@ -603,6 +609,9 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
 
   const deliver = (c: Acc, it: Item & { t: 'delivery' }, sig: Signal) => {
     const { v, o, unit } = it.d;
+    // A probe found the condition absent and nothing was delivered: the session stays untreated
+    // (necessity, base rate and trials read its actions as they came).
+    if (v.mode === 'probe-absent') return;
     if (v.mode !== 'live') {
       if (!o.shadow || !o.attemptId) return;
       evid(c, o.shadow === 'hit' ? 'shadow_hit' : 'shadow_miss', o.attemptId, unit, it.lts);
@@ -618,12 +627,6 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
       }
       return;
     }
-    if (v.probe) {
-      c.probes.push(v.probe === 'absent');
-      if (lastN(c.probes, 5).filter(Boolean).length >= 3) {
-        sig.reval = 'probe: condition absent in 3 of the last 5 matches';
-      }
-    }
     if (o.rFailed) sig.reval = 'R failed after delivery';
     // ponytail: revalidation on env_snapshot file changes and on a harness runtime major.minor
     // change waits for those events to carry what a lesson depends on; the stale-steer rule
@@ -635,11 +638,19 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
     }
     // Uninformative: the condition was absent, nothing was attempted, or the outcome is unknown.
     if (!informative(it.d) || !o.attemptId) return;
+    // A validate deny whose A then worked without R: the probe saw the condition, the world didn't
+    // (a stale probe, or a wrong answer). No evidence about R either way; decide() pauses
+    // validation of this failure here until R is seen working again (§7).
+    if (falseAlarm(it.d)) {
+      evid(c, 'probe_false_alarm', o.attemptId, unit, it.lts);
+      return;
+    }
     evid(c, `delivered_${comp}_${o.outcome}`, o.attemptId, unit, it.lts);
     if (comp === 'followed' && o.outcome === 'success') {
       c.fs++;
       c.ffRun = 0;
-      c.wf += v.at === 'post_failure' ? 2 : 2 * stats(c).baseRate;
+      // w_f: 2 when the counterfactual failure was real (observed, or a probe saw the condition)
+      c.wf += v.at === 'post_failure' || v.probe === 'present' ? 2 : 2 * stats(c).baseRate;
       support(c, unit, it.lts);
       c.lastEvidence = it.lts;
       sig.supporting = true;
@@ -700,13 +711,32 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
       }
     } else {
       // A delivery forms a transferred cell only when it observed something (§5 invariants).
-      if (!c.formed && (!informative(it.d) || !transfer(c, it, it.d.unit))) continue;
+      if (!c.formed && (!informative(it.d) || !transfer(c, it, it.d.unit))) {
+        // A false alarm in a cell that has no state of its own (a transferred validate) is still
+        // what decide() must see to pause validation here: kept, with no cell.
+        if (falseAlarm(it.d) && it.d.o.attemptId) {
+          const { attemptId } = it.d.o;
+          const dup = loose.some((e) => e.eventId === attemptId && e.cellKey === c.cell);
+          if (!dup) {
+            loose.push({
+              objectId: l.id,
+              cellKey: c.cell,
+              dimension: 'probe_false_alarm',
+              eventId: attemptId,
+              unitId: it.d.unit,
+              runtime: c.runtime,
+              lts: it.lts,
+            });
+          }
+        }
+        continue;
+      }
       deliver(c, it, sig);
     }
     settle(c, it, sig);
   }
 
-  const out: LessonOut = { cells: [], evidence: [], changes };
+  const out: LessonOut = { cells: [], evidence: [...loose], changes };
   for (const c of [...cells.values()].sort((x, y) => cmp(x.cell, y.cell))) {
     if (!c.stored) continue;
     const s = stats(c);

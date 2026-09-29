@@ -74,8 +74,9 @@ export function parseTranscript(
   file: string,
   text: string,
   seen: Set<string>,
-  // ponytail: the Learning Lab writes its codex agents' sessions in this format; the real Codex
-  // adapter will have its own parser.
+  // The runtime whose adapter ingested this log (a multi-runtime install knows): its events land
+  // in that runtime's lesson cells. ponytail: the Learning Lab writes its codex agents' sessions
+  // in this format and passes 'codex'; the real Codex adapter will have its own parser.
   runtime: 'claude-code' | 'codex' = RT,
 ): { file: string; events: Event[] } {
   const events: Event[] = [];

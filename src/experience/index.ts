@@ -684,6 +684,7 @@ function deriveIncidents(
 }
 
 const ANY = digest(ANY_FILE);
+const QUIET = new Set(['shadow', 'holdout', 'probe-absent']);
 
 /** Twice acted inside the chain from failure i to resolution j: a censored attempt, or one of its
  * interventions on a call of the chain or between them. Following Twice's own hint is not new
@@ -694,13 +695,13 @@ function treatedByTwice(evs: Event[], acts: Act[], i: number, j: number): boolea
   const chain = acts.slice(i, j + 1).filter((x) => x.action.stream === a.action.stream);
   if (chain.some((x) => x.action.censored)) return true;
   const calls = new Set(chain.map((x) => x.action.eventId));
-  // Shadow and holdout interventions delivered nothing, so they don't treat the chain.
+  // Shadow, holdout and probe-absent interventions delivered nothing: they don't treat the chain.
   // ponytail: mode is read from the payload (Twice's own event, not user text); a purged
   // intervention reads as live, the conservative side. Freeze it into features if that matters.
   return evs.some(
     (e, p) =>
       e.kind === 'intervention' &&
-      !(isObj(e.payload) && (e.payload.mode === 'shadow' || e.payload.mode === 'holdout')) &&
+      !(isObj(e.payload) && QUIET.has(String(e.payload.mode))) &&
       ((p >= a.callPos && p <= b.resultPos) || calls.has(str(e.refCallId) ?? '')),
   );
 }

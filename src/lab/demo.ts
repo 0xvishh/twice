@@ -17,9 +17,10 @@ import { EPOCH, projectDir, runSession, type SessionRecord, sessionIdOf } from '
 import { AGENTS, type Agent, detailsFor, promptFor, type SessionSpec, TASKS } from './world.ts';
 
 /** Picked so every story beat happens (test/lab/demo.test.ts pins them), and for nothing else:
- * the summary it prints is not a result. In this scripted world (Postgres down every day), memory
- * makes fewer repeat mistakes than Twice in every one of seeds 1-60 (mean 5.1 vs 9.8); `twice
- * bench` has the intervals. */
+ * the summary it prints is not a result. In this scripted world (Postgres down every day) a
+ * probe-gated validate prevents most repeats: Twice makes fewer repeat mistakes than memory over
+ * seeds 1-60 (mean 2.35 vs 5.07; memory fewer in 4 of 60). Before probes, memory made fewer in
+ * every one of them (5.1 vs 9.8). `twice bench` has the intervals. */
 export const DEMO_SEED = 41;
 const APP = '/home/dev/app';
 const [ADA, BO, CY] = AGENTS as [Agent, Agent, Agent];
@@ -142,7 +143,9 @@ function deliveries(db: DatabaseSync, sid: string, object: string): string {
       const did = r.compliance
         ? ` -> ${s(r.compliance)}${r.outcome ? `, ${s(r.outcome)}` : ''}`
         : '';
-      return `${r.level === 'steer' ? 'steer' : 'hint'} ${AT[s(r.at)] ?? s(r.at)}${did}`;
+      const what =
+        r.level === 'validate' ? 'probe-confirmed deny' : s(r.level) === 'steer' ? 'steer' : 'hint';
+      return `${what} ${AT[s(r.at)] ?? s(r.at)}${did}`;
     })
     .join('; ');
 }
@@ -196,6 +199,7 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
   try {
     const runtimes = new Map(BEATS.map((b, i) => [sessionIdOf(seed, i), b.agent.runtime]));
     const clock = { now: '' };
+    const world = {};
     // TWICE_HOME for this run: the ledger db lives here, `twice why` below reads it.
     const twice = twiceArm({
       seed,
@@ -203,6 +207,7 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
       projectsRoot: join(home, 'lab', 'twice'),
       clock,
       runtimeOf: (sid) => runtimes.get(sid) ?? 'claude-code',
+      world,
     });
     close = () => twice.ledger.close();
     const memory = memoryArm();
@@ -213,7 +218,11 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
     const cells: Map<string, string>[] = [];
     let memories: string[] = [];
     for (const name of ARMS) {
-      const env = { root: join(home, 'lab', name), clock: name === 'twice' ? clock : { now: '' } };
+      const env = {
+        root: join(home, 'lab', name),
+        clock: name === 'twice' ? clock : { now: '' },
+        world: name === 'twice' ? world : {},
+      };
       for (const [i, b] of BEATS.entries()) {
         recs[name].push(await runSession(specOf(seed, i, b), arms[name], env));
         if (name === 'memory' && i === DAY6) memories = memory.memories();
@@ -268,7 +277,9 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
         `              R = ${steps} (${s(inc.resolution_kind)}), then \`pnpm test\` passed`,
         `              safety of R: ${s(inc.safety)}`,
         `    lesson    ${lesson}: ${stateAt(DAY1, lesson)}. One clean incident is a hypothesis: it may`,
-        '              give one post-failure hint, worded "unverified", and nothing up front.',
+        '              give one post-failure hint, worded "unverified". Its cause can be probed (a',
+        '              port), so before `pnpm test` Twice may also check :5432 and deny with R if',
+        '              nothing listens there: the probe is the evidence, the lesson names the fix.',
       );
     }
 
@@ -298,7 +309,7 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
     if (firstHint)
       say(
         '',
-        '  The first hint, as the agent saw it:',
+        '  The first delivery, as the agent saw it:',
         `    ${s(JSON.parse(s(firstHint.payload)).message)}`,
       );
     const w4 = why(db, lesson, clock.now);
@@ -324,6 +335,9 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
         dayOf(x.lts) <= end4,
     );
     say(
+      '    Denied before the call, the failure mostly never happens, so held-out trials are few:',
+      '    a probe-confirmed deny needs no verification (the probe saw the condition); speaking',
+      '    without a probe (session start, steers) still does.',
       '    lifecycle',
       ...hist.map(
         (x) =>
@@ -342,8 +356,10 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
       `━━ Day 5 · ${BO.id} (codex) meets it for the first time`,
       ...transcript(db, sid(DAY5)),
       '',
-      `  ${BO.id}'s cell (app · codex) had no evidence of its own: Twice served the claude-code cell's`,
-      `  verified lesson as a transferred prior (a post-failure hint, no authority). Cell now: ${stateAt(DAY5, lesson, 'codex')}.`,
+      `  ${BO.id}'s cell (app · codex) had no evidence of its own. The claude-code cell's lesson (same`,
+      '  workspace) named the probe and the fix; the probe found :5432 closed, so Twice denied',
+      '  up front. That is all a transferred lesson may do here: a post-failure hint from it needs a',
+      `  verified source, and its capped prior forms a codex cell only then. Cell now: ${stateAt(DAY5, lesson, 'codex')}.`,
       '  Same session, same seed:',
       `    none    ${cost(none5)}`,
       `    memory  ${cost(mem5)}`,
@@ -432,14 +448,18 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
         late,
       ),
     );
+    const alarm = w4.evidence.find((e) => e.dimension === 'probe_false_alarm');
+    if (alarm)
+      say(
+        `  day ${dayOf(alarm.lts)}  probe_false_alarm: nothing listens on :5432 any more (Postgres is gone), so the`,
+        '          probe said present; `docker compose up -d` failed and `pnpm test` passed without it.',
+        '          Validation of this failure pauses here (every runtime, every sibling fix) until R',
+        '          is seen working again.',
+      );
     for (const to of ['revalidating', 'degraded']) {
       const x = w4.history.find((h) => h.to_state === to && s(h.cell_key).includes('claude-code'));
       if (x) say(`  day ${dayOf(x.lts)}  -> ${to}: ${s(x.reason)}`);
     }
-    say(
-      '  Revalidating, it stops speaking up front; degraded, it delivers nothing (it comes back',
-      '  as a candidate if the failure returns in 2 fresh independent sessions).',
-    );
     const stale = recs.memory
       .slice(DAY12)
       .flatMap((r) => r.items)

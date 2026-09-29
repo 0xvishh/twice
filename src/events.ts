@@ -142,7 +142,7 @@ export interface Event {
   payload: Record<string, unknown>;
 }
 
-export const FEAT_VER = 5;
+export const FEAT_VER = 6;
 
 /** What a transcript observes; for runtimes with transcripts only the transcript writes these. */
 export const OBSERVED_KINDS: ReadonlySet<Kind> = new Set<Kind>([

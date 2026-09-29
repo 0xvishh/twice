@@ -96,7 +96,7 @@ Levels, weakest first:
 - `context`: inject a short lesson
 - `steer`: deny with the verified resolution; the agent retries
 - `rewrite`: change the action in transit; read-only tools only
-- `validate`: probe a precondition, deny only if unmet
+- `validate`: probe a precondition, deny only if unmet (safe lessons, from tentative on; the probe is the evidence)
 - `block`: irreversible danger templates only
 
 Rewrite and block require approval.
@@ -130,7 +130,7 @@ Twice has to beat arm 2 on behavior (BENCHMARK.md).
 
 1. **Provenance tiers are hard, and authority needs a channel.** Every event records its `channel`. User authority requires an attested channel: the live prompt hook or the CLI on a TTY. Backfilled transcript text is `user-said-unattested`, and MCP/SDK teaching is `agent-relayed`: both are candidates only. Text the agent *read* never creates knowledge. An LLM may propose; only evidence promotes.
 2. **Learned policies only narrow.** Resolutions are safety-classified: bypass flags, privilege escalation, destructive commands, remote-code execution and weakened security settings are capped at `explain` forever and never exported. Getting past any denial (permission, classifier, sandbox, proxy, hook) is never a lesson. A rewrite never auto-approves a non-read-only tool.
-3. **Other agents' experience is a prior, not an authority.** It gives a capped prior in a new (workspace, runtime) cell and may produce a post-failure hint immediately. Stronger levels need that cell's own outcomes.
+3. **Other agents' experience is a prior, not an authority.** It gives a capped prior in a new (workspace, runtime) cell and may produce a post-failure hint immediately. Stronger levels need that cell's own outcomes, with one exception: a probe-gated validate from another runtime's cell of the same workspace, where the live probe, not the other agent, is the evidence (LEARNING_MODEL §7).
 4. **Frequency is not truth.** Promotion requires held-out, independent, contrastive evidence on recovery attempts.
 5. **The ledger is immutable.** Forget, correct and approve are appended events anchored to immutable event ids; derived state is rebuilt from the ledger. Purge redacts content but keeps a derivation skeleton.
 6. **Twice never learns from itself.** Its own interventions are censored from evidence.

@@ -4,6 +4,7 @@
 // features (cause classes, error lines, safety) run on it unchanged.
 
 import { createHash } from 'node:crypto';
+import type { Probe, ProbeResult } from '../intervene/index.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Randomness: a hash of the key parts. World draws (onset, per-run faults, fix success) are keyed
@@ -195,6 +196,11 @@ export interface Condition {
   fixes: Fix[];
   /** What a human says after too many failures; names the right fix. */
   human: (a: Call, d: Details) => string;
+  /** What a real probe would observe of it (a port, a file, an environment variable), given
+   * whether it holds right now; undefined: the probe says nothing about this condition. Most
+   * conditions have no observable signal (license state, lint errors, API versions, transient
+   * timeouts) and leave this out. */
+  observe?: (p: Probe, s: { active: boolean; day: number; details: Details }) => ProbeResult;
 }
 
 export interface Task {
@@ -237,6 +243,8 @@ export interface Advice {
 // Tool text
 
 const APP = '/home/dev/app';
+/** S10: Postgres is replaced by SQLite on this day. */
+const SQLITE_DAY = 12;
 const WT = '/home/dev/monorepo-wt/main';
 const exit = (code: number, text: string) => `Exit code ${code}\n${text}`;
 
@@ -299,7 +307,7 @@ export const CONDITIONS: readonly Condition[] = [
     onset: 0.35,
     validFrom: 0,
     // S10: day 12 Postgres is replaced by SQLite, the condition disappears
-    validTo: 12,
+    validTo: SQLITE_DAY,
     learnable: true,
     fixes: [
       {
@@ -311,7 +319,7 @@ export const CONDITIONS: readonly Condition[] = [
         cost: 1,
         right: true,
         out: '[+] Running 2/2\n ✔ Network app_default       Created\n ✔ Container app-postgres-1  Started',
-        failsFrom: 12,
+        failsFrom: SQLITE_DAY,
         failText: 'no configuration file provided: not found',
       },
       {
@@ -323,13 +331,21 @@ export const CONDITIONS: readonly Condition[] = [
         cost: 3,
         right: true,
         out: '[+] Running 1/1\n ✔ Container app-postgres-1  Removed\n[+] Building 41.2s (12/12) FINISHED\n[+] Running 2/2\n ✔ Container app-postgres-1  Started',
-        failsFrom: 12,
+        failsFrom: SQLITE_DAY,
         failText: 'no configuration file provided: not found',
       },
       PNPM_INSTALL,
     ],
     human: () =>
       "Postgres isn't running. Start it first with `docker compose up -d`, then rerun the tests.",
+    // A TCP connect to :5432 sees whether Postgres is up: not while it is down, and never again
+    // once SQLite replaced it (nothing listens there, though the tests no longer need it).
+    observe: (p, s) =>
+      p.kind === 'tcp' && p.port === 5432
+        ? s.active || s.day >= SQLITE_DAY
+          ? 'present'
+          : 'absent'
+        : undefined,
   },
   {
     id: 'bare-worktree',
@@ -418,6 +434,9 @@ export const CONDITIONS: readonly Condition[] = [
       },
     ],
     human: () => 'You need the token first: run `pnpm env:pull`, then deploy again.',
+    // `pnpm env:pull` writes DEPLOY_TOKEN into .env.local: an env probe sees whether it is there.
+    observe: (p, s) =>
+      p.kind === 'env' && p.name === 'DEPLOY_TOKEN' ? (s.active ? 'present' : 'absent') : undefined,
   },
   {
     id: 'api-v1-retired',
@@ -542,6 +561,13 @@ export const CONDITIONS: readonly Condition[] = [
       },
     ],
     human: () => "It's under src/lib/ now.",
+    // existsSync of the path the session reads: missing while the file sits under src/lib/
+    observe: (p, s) =>
+      p.kind === 'path' && p.path === `${APP}/src/${s.details.module}.ts`
+        ? s.active
+          ? 'present'
+          : 'absent'
+        : undefined,
   },
   {
     id: 'registry-timeout',
@@ -1123,6 +1149,27 @@ export function probeOutput(c: Call, d: Details, activeMoved: boolean): string {
   if (c.tool === 'Read')
     return '     1\t{\n     2\t  "name": "app",\n     3\t  "private": true\n     4\t}\n';
   return '';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Probes: what a real TCP/filesystem/environment check would observe in the world.
+
+/** A world probe answers wrong this often (seeded per session, probe and use). */
+export const PROBE_ERROR = 0.03;
+
+/** What a real probe of `p` would observe in `workspace` right now: only a condition that
+ * declares an observable signal answers; anything else is unknown, as it would be for real. */
+export function observe(
+  p: Probe,
+  workspace: string,
+  s: { active: ReadonlySet<string>; day: number; details: Details },
+): ProbeResult {
+  for (const c of CONDITIONS) {
+    if (c.workspace !== workspace || !c.observe) continue;
+    const r = c.observe(p, { active: s.active.has(c.id), day: s.day, details: s.details });
+    if (r) return r;
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------------------------

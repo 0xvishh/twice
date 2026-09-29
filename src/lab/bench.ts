@@ -4,8 +4,8 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Arm, type ArmFactory, BUILTIN_ARMS, noneArm } from './arms.ts';
-import { runSession, type SessionRecord } from './sim.ts';
+import { type Arm, type ArmFactory, BUILTIN_ARMS, noneArm, type WorldPort } from './arms.ts';
+import { runSession, type SessionRecord, sessionIdOf } from './sim.ts';
 import {
   type Agent,
   agentsFor,
@@ -54,6 +54,7 @@ export const METRICS = [
   ['transfer', 'Cross-agent cost avoided', 'high'],
   ['precision', 'Retrieval precision', 'high'],
   ['enforcement', 'Enforcement success', 'high'],
+  ['falseDeny', 'Denies of an attempt that would have worked', 'low'],
   ['overhead', 'Context tokens / task', 'low'],
 ] as const;
 export type MetricId = (typeof METRICS)[number][0];
@@ -65,6 +66,7 @@ const RATES = new Set<MetricId>([
   'transfer',
   'precision',
   'enforcement',
+  'falseDeny',
 ]);
 
 const SCENARIO_METRICS = ['repeatMistake', 'tokens', 'humans', 'falseLesson'] as const;
@@ -190,6 +192,10 @@ function seedMetrics(recs: SessionRecord[], days: number): Record<MetricId, numb
       sum(recs, (r) => r.injectedTokens),
       recs.length,
     ),
+    falseDeny: ratio(
+      sum(recs, (r) => r.falseDenies),
+      sum(recs, (r) => r.attemptDenies),
+    ),
   };
 }
 
@@ -274,16 +280,20 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
   try {
     for (const seed of seeds) {
       const specs = schedule(seed, days, agents);
+      // each agent's hooks and logs come through its own runtime's adapter
+      const runtimes = new Map(specs.map((x) => [sessionIdOf(seed, x.idx), x.agent.runtime]));
+      const runtimeOf = (sid: string) => runtimes.get(sid) ?? 'claude-code';
       for (const [k, factory] of factories.entries()) {
         const clock = { now: '' };
+        const world: WorldPort = {};
         const armDir = join(dir, `arm${k}`, `seed-${seed}`);
         const projectsRoot = join(armDir, 'projects');
         mkdirSync(projectsRoot, { recursive: true });
-        const arm: Arm = factory({ seed, dir: armDir, projectsRoot, clock });
+        const arm: Arm = factory({ seed, dir: armDir, projectsRoot, clock, runtimeOf, world });
         names[k] ??= arm.name;
         const recs: SessionRecord[] = [];
         for (const spec of specs)
-          recs.push(await runSession(spec, arm, { root: projectsRoot, follow, clock }));
+          recs.push(await runSession(spec, arm, { root: projectsRoot, follow, clock, world }));
         records[arm.name] = [...(records[arm.name] ?? []), recs];
         hookErrors[arm.name] = (hookErrors[arm.name] ?? 0) + sum(recs, (r) => r.hookErrors);
       }

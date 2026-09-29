@@ -120,7 +120,7 @@ The deterministic classes share 0.05: a missing credential, a failing lint check
 
 **Confounding.** Deferred to Phase 3: when another mutating action F co-occurs with R in ≥ 80% of treated trials, compare lift(R) against lift(F-only) and keep the minimal sufficient set.
 
-**Base rate (proactivity).** `base_rate` = the fraction of the last 20 units whose **first** A (with R not already done in that session, uncensored) failed with S. It decides *when* a verified lesson may act (§7), not whether it's true.
+**Base rate (proactivity).** `base_rate` = the fraction of the last 20 units whose **first** A (with R not already done in that session, uncensored) failed with S. It decides *when* a verified lesson may act (§7), not whether it's true. A first A that a validate deny censored (its probe saw the condition, §7) is observed by the next attempt the world answers, untreated; or, when R (or a sibling's R) answers the deny first, by the probe: a hit. Dropping those would count only the sessions the probe found clear, and a condition Twice keeps preventing would look gone.
 
 ## 5. Evidence and scores
 
@@ -138,7 +138,7 @@ The 2×2 counts are counters on the cell.
 - **belief** = mean of `Beta(α, β)`:
   - `α = α₀ + a + w_f · followed_success + 3 · human_confirmed`
   - `β = β₀ + b + 2 · followed_failure + 3 · human_rejected`
-  - `w_f = 2` when the delivery was post-failure (S observed, so the counterfactual failure was real); `2 · base_rate` for proactive deliveries; `0` when a probe said the condition was absent.
+  - `w_f = 2` when the delivery was post-failure (S observed, so the counterfactual failure was real) or a validate deny whose probe saw the condition; `2 · base_rate` for proactive deliveries; `0` when a probe said the condition was absent.
   - Priors: observed (1, 1); attested user-taught (4, 1); transferred `(1 + min(2, ½(α_src − 1)), 1)`, at most 0.75; llm-proposed or agent-relayed (0.5, 1).
 - **lift** on the held-out table. `verified` requires `belief ≥ 0.75` **and** `lift ≥ 0.3`.
 - **necessity** = `d / (c + d)` over the last 10 untreated recovery trials (reactive lessons), or `base_rate` (proactive lessons). Only sessions with no delivery and no R feed it. The 10% holdout arm keeps it measurable.
@@ -163,11 +163,11 @@ observed → tentative → candidate → shadow → verified → active
 | state | enters when | may deliver |
 |---|---|---|
 | observed | one incident that isn't clean (e.g. unknown cause) | nothing |
-| **tentative** | first **clean** incident: prerequisite/variant, R ok, same A then ok, no edits in between, cause ≠ unknown, R safe | **post-failure hint** only, context level, once per S per episode, worded "seen once, unverified" |
+| **tentative** | first **clean** incident: prerequisite/variant, R ok, same A then ok, no edits in between, cause ≠ unknown, R safe | **post-failure hint**, context level, once per S per episode, worded "seen once, unverified"; and a **probe-gated validate** (§7) when its cause can be probed |
 | candidate | ≥ 2 independent units | post-failure hint |
 | shadow | held-out `a + b ≥ 2` reached (testing starts) | post-failure hint; records shadow hit/miss on its own trigger |
 | verified | contrastive gate passes and `belief ≥ 0.75` | post-failure at its level; proactive only if `base_rate ≥ 0.3` |
-| active | verified, level ≤ steer and reactive (or probe-gated); rewrite, validate, block and proactive steer need `twice approve` | at its level and timing |
+| active | verified, level ≤ steer and reactive (or probe-gated); rewrite, block and proactive steer need `twice approve` | at its level and timing |
 | revalidating | see below | post-failure context, prefixed "may be outdated" |
 | degraded | `belief < 0.5`, necessity < 0.3 over the last 5 untreated trials, 2 followed_failure in a row (a followed success resets the run; an occasional failure of a 95% fix is belief's business, not a verdict), or **no lift**: with `c + d ≥ 2` untreated trials from sessions without a delivery (necessity's population: after an ignored hint the agent's own other fix is no lesson yet), the full table (formation included, so biased toward R) still gives `lift ≤ 0`. Untreated A does as well as R: a transient error's coincidental fix stops speaking before it has 5 untreated trials | nothing (visible in `why`) |
 | retired | degraded for 30 days (evaluated at read time from `state_since_lts`), `twice off`, or forgotten | nothing |
@@ -176,7 +176,6 @@ Revalidating is entered on any of:
 - a followed_failure
 - R itself failing after delivery
 - ≥ 2 untreated successes in the last 5 holdout sessions
-- a probe reporting the condition absent in 3 of the last 5 matches
 - **the condition looks absent** (lessons common enough to speak up front, base rate ≥ 0.3): the last `k` base-rate observations (first A of a unit, untreated) all succeeded, and `(1 − p)^k < 0.05`, where `p` is the Laplace-smoothed base rate `(hits + 1) / (n + 2)` of the units before that run. An ignored session-start hint followed by a passing A is such an observation, so a stale brief stops after a few sessions even when nobody follows it. Still revalidating on absence, the same run under 1% degrades it: *condition gone*
 - a change to a file the lesson depends on (env snapshot)
 - for harness-tool lessons only, a major.minor runtime change
@@ -196,7 +195,9 @@ Timing is part of the policy: `at ∈ {session_start, prompt, pre_action, post_f
 - **post_failure** is the default and the highest-precision moment. The signature was observed, not predicted. Example: "[twice:l-…] Known issue here: `pnpm test` fails with connection refused on :5432 (PostgreSQL not running). Resolved in 4 sessions by: `docker compose up -d`. Then retry." If the agent then blind-retries A in the same session, the next PreToolUse on A in that session is a steer, unless R or a sibling's R (another fix that resolved the same failure before) succeeded since the hint. Only a firm, local lesson escalates (verified or active, not transferred): a tentative, candidate, shadow, revalidating or transferred one stays a post-failure hint. That escalation is session-local and not persisted. When the failing call runs what an active user policy says not to (its stance on an entity is −1: `npm` under "use pnpm, not npm"), the policy goes out with it, once per session.
 - **pre_action** emits only a decision:
   - deny (steer/validate/block) or rewrite; never context, which would arrive too late
-  - steer only for verified lessons whose probe confirms the condition, or whose `base_rate ≥ 0.9` with a recent failure
+  - **validate**: a safe lesson (never unsafe or read-suggested), from tentative on, whose cause can be probed: `service-unavailable` with a port (TCP connect to 127.0.0.1, 30 ms timeout), `missing-dependency` naming a binary (PATH, `node_modules`) or an absolute path (exists), `wrong-location` of a file path (exists), `auth` naming a missing environment variable (the environment, then a key with a value in `.env` / `.env.local`). Never `unknown`, `check-failed`, `conflict` or any other cause. The probe runs at PreToolUse on A, unless R or a sibling's R already succeeded in the session. **Present:** deny, "[twice:<id>] <condition> right now (probe: <what was checked>). Run `R` first, then `A`." The probe is the evidence that the condition holds now; the lesson only says which probe and which fix, so no verification or approval is needed. A lesson with no cell in this runtime validates from any deliverable cell of **the same workspace** in another runtime (a transferred validate: the same probe and fix; never another workspace, where the same action key may be another project). One deny per probed condition per session, whichever sibling fix it names. **Absent:** nothing is said; a `probe-absent` intervention is recorded, which treats nothing, so the session stays an untreated observation (trials, necessity, base rate read its actions as they came). **Unknown, a probe error or timeout:** nothing (fail open). Probe results are cached per session. Budget: at most 50 ms of probes per PreToolUse, counted by worst case (TCP 30 ms, filesystem and environment 1-2 ms), so at most one TCP probe
+  - **validate compliance:** followed = R ran, then A (success or failure, as for any delivery); ignored and A failed with S = the probe was right (ignored_failure). Ignored, or R failed, and **A worked without R = a false alarm** (`probe_false_alarm` evidence: no evidence about R either way, and a base-rate miss). When the last word on a failure's probe in a workspace (any runtime, the lesson or a sibling) is a false alarm, not a resolution or a followed success, validation of it pauses there until R is seen working again. That is what stops a probe that outlived its condition (S10: nothing listens on :5432 once Postgres is gone, but the tests no longer need it) after one deny
+  - steer only for verified lessons whose `base_rate ≥ 0.9` with a recent failure (approved), unless a probe just found the condition absent
   - rewrite only for read-only tools
 - **session_start / prompt** carry context: user-taught policies, facts, and proactive lessons with `base_rate ≥ 0.3`. Budgets are 1,500 and 600 characters.
 

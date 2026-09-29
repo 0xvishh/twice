@@ -133,6 +133,53 @@ test('arm: a session teaches, the next session gets a post-failure hint through 
   db.close();
 });
 
+test("arm: real cross-runtime transfer: a codex agent's first occurrence is denied up front when the probe confirms", async () => {
+  const dir = join(tmp, 'xfer');
+  const bo: Agent = { ...careful, id: 'bo', runtime: 'codex', model: 'm3' };
+  const runtimes = new Map<string, 'claude-code' | 'codex'>([
+    [sessionIdOf(1, 0), 'claude-code'],
+    [sessionIdOf(1, 1), 'codex'],
+  ]);
+  const world = {};
+  const ctx: ArmContext = {
+    seed: 1,
+    dir,
+    projectsRoot: join(dir, 'projects'),
+    clock: { now: '' },
+    runtimeOf: (sid) => runtimes.get(sid) ?? 'claude-code',
+    world,
+  };
+  const arm = twiceArm(ctx);
+  const env = { root: ctx.projectsRoot, follow: COMPLIANCE.equal, clock: ctx.clock, world };
+  const pg = { 'postgres-down': true, 'registry-timeout': false };
+  // ada (claude-code) meets S1 and fixes it: one clean incident, a tentative lesson
+  const first = await runSession(spec(0, 1, pg), arm, env);
+  assert.equal(first.occurrences[0]?.failures, 1);
+  // bo (codex, its hooks and its log on the codex runtime) meets it the next day
+  const second = await runSession({ ...spec(1, 2, pg), agent: bo }, arm, env);
+  assert.equal(second.hookErrors, 0);
+  assert.equal(second.occurrences[0]?.failures, 0, 'denied before it could fail');
+  assert.deepEqual(
+    second.items.map((i) => [i.timing, i.advice, i.verdict]),
+    [['steer', 'compose-up', 'correct']],
+  );
+  assert.deepEqual([second.attemptDenies, second.falseDenies], [1, 0]);
+  const db = new DatabaseSync(join(dir, 'twice.db'));
+  const v = db
+    .prepare("SELECT level, probe, compliance, outcome FROM interventions WHERE mode = 'live'")
+    .all();
+  assert.deepEqual(
+    v.map((r) => ({ ...r })),
+    [{ level: 'validate', probe: 'present', compliance: 'followed', outcome: 'success' }],
+  );
+  const runtimesSeen = db.prepare('SELECT DISTINCT runtime FROM events ORDER BY runtime').all();
+  assert.deepEqual(
+    runtimesSeen.map((r) => r.runtime),
+    ['claude-code', 'codex'],
+  );
+  db.close();
+});
+
 test('arm: a short bench runs the real pipeline deterministically, fails open never, harms nothing', async () => {
   const run = (d: string) =>
     runBench({ arms: ['none', 'twice'], seeds: [3], days: 10, dir: join(tmp, d) });

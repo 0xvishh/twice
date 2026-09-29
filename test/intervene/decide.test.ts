@@ -11,7 +11,13 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { h } from '../../src/experience/index.ts';
-import { type Decision, decide, holdout, type Probe } from '../../src/intervene/index.ts';
+import {
+  type Decision,
+  decide,
+  holdout,
+  type Probe,
+  realProbe,
+} from '../../src/intervene/index.ts';
 import { deriveIncremental } from '../../src/knowledge/index.ts';
 import { LEARN_SCHEMA, type LEARN_TABLES } from '../../src/learn/index.ts';
 import { openLedger } from '../../src/ledger/index.ts';
@@ -468,7 +474,7 @@ test('pre-action emits decisions only, never context, whatever the knowledge say
   }
 });
 
-test('pre-action steer: verified + probe present; a proactive steer also needs approval', () => {
+test('pre-action validate: probe present denies with R; absent records; a proactive steer needs approval', () => {
   const probes: Probe[] = [];
   const present = (p: Probe) => {
     probes.push(p);
@@ -480,11 +486,17 @@ test('pre-action steer: verified + probe present; a proactive steer also needs a
   const x = run(d, pre(sid), present);
   assert.equal(
     textOf(x),
-    '[twice:l-pg] Not running `pnpm test`: nothing is listening on :5432 (postgresql). Run `docker compose up -d` first, then retry `pnpm test`.',
+    '[twice:l-pg] Nothing is listening on :5432 (postgresql) right now (probe: TCP connect to 127.0.0.1:5432). Run `docker compose up -d` first, then `pnpm test`.',
   );
+  assert.equal(hookOf(x).permissionDecision, 'deny');
   assert.deepEqual(probes, [{ kind: 'tcp', host: '127.0.0.1', port: 5432 }]);
-  assert.equal(x.events[0]?.payload.probe, 'present');
-  // probe absent: the call runs; recorded as a live validation with probe absent, once
+  assert.deepEqual(
+    x.events.map((e) => [e.payload.level, e.payload.at, e.payload.mode, e.payload.probe]),
+    [['validate', 'pre_action', 'live', 'present']],
+  );
+  // once per session: the next attempt runs (the agent may know better)
+  assert.deepEqual(run(d, pre(sid), present), { events: [] });
+  // probe absent: the call runs, nothing is said; recorded as probe-absent, once
   const a = db();
   lesson(a, [{ state: 'active' }]);
   let calls = 0;
@@ -496,14 +508,10 @@ test('pre-action steer: verified + probe present; a proactive steer also needs a
   assert.equal(y.output, undefined);
   assert.deepEqual(
     y.events.map((e) => [e.payload.level, e.payload.mode, e.payload.probe]),
-    [['steer', 'live', 'absent']],
+    [['validate', 'probe-absent', 'absent']],
   );
   assert.deepEqual(run(a, pre(sid), absent), { events: [] });
-  assert.equal(calls, 1, 'one probe per (session, lesson)');
-  // not verified yet: no probe, no steer
-  const c = db();
-  lesson(c, [{ state: 'candidate' }]);
-  assert.deepEqual(run(c, pre(sid), present), { events: [] });
+  assert.equal(calls, 1, 'one probe per (session, probe)');
 
   // base rate >= 0.9 with a recent failure: only once approved (proactive steer, §6)
   const cell = { state: 'active', base_rate_hits: 19, base_rate_n: 20 };
@@ -533,6 +541,186 @@ test('pre-action steer: verified + probe present; a proactive steer also needs a
     held.events.map((e) => e.payload.mode),
     ['holdout'],
   );
+});
+
+test('validate decision matrix: probe result x lesson state x safety x cause', () => {
+  const states = [
+    ['tentative', true],
+    ['candidate', true],
+    ['shadow', true],
+    ['verified', true],
+    ['active', true],
+    ['revalidating', true],
+    ['observed', false],
+    ['degraded', false],
+    ['retired', false],
+  ] as const;
+  const results = ['present', 'absent', undefined, 'throw', 'garbage'] as const;
+  for (const [state, deliverable] of states) {
+    for (const safety of ['safe', 'read-suggested', 'unsafe']) {
+      for (const result of results) {
+        const d = db();
+        lesson(d, [{ state, units: state === 'tentative' ? 1 : 3 }], { safety });
+        let calls = 0;
+        const probe = () => {
+          calls++;
+          if (result === 'throw') throw new Error('probe crashed');
+          return (result === 'garbage' ? 'maybe' : result) as 'present' | 'absent' | undefined;
+        };
+        const sid = sessionWhere('l-pg', false);
+        const x = run(d, pre(sid), probe);
+        const tag = `${state}/${safety}/${String(result)}`;
+        const probed = deliverable && safety === 'safe';
+        assert.equal(calls, probed ? 1 : 0, `${tag}: probed`);
+        if (probed && result === 'present') {
+          assert.equal(hookOf(x).permissionDecision, 'deny', tag);
+          assert.ok(textOf(x).startsWith('[twice:l-pg] Nothing is listening on :5432'), tag);
+          assert.equal(x.events[0]?.payload.level, 'validate', tag);
+        } else if (probed && result === 'absent') {
+          assert.equal(x.output, undefined, tag);
+          assert.equal(x.events[0]?.payload.mode, 'probe-absent', tag);
+        } else assert.deepEqual(x, { events: [] }, tag);
+      }
+    }
+  }
+  // only probe-able causes: never unknown, check-failed or conflict (whatever their detail)
+  for (const [cause_class, cause_detail] of [
+    ['unknown', ':5432 postgresql'],
+    ['check-failed', null],
+    ['conflict', 'X_TOKEN'],
+    ['auth', null],
+    ['missing-dependency', null],
+    ['stale-state', ':4000'],
+  ] as const) {
+    const d = db();
+    lesson(d, [{ state: 'active' }], { cause_class, cause_detail });
+    let calls = 0;
+    run(d, pre('s-cause'), () => {
+      calls++;
+      return 'present';
+    });
+    assert.equal(calls, 0, `${cause_class}: no probe`);
+  }
+  // each probe-able cause gets its probe
+  const seen: Probe[] = [];
+  const cases = [
+    ['auth', 'DEPLOY_TOKEN', { kind: 'env', name: 'DEPLOY_TOKEN', cwd: WS }],
+    ['missing-dependency', 'protoc', { kind: 'binary', name: 'protoc', cwd: WS }],
+    ['missing-dependency', '/opt/sdk/bin/cc', { kind: 'path', path: '/opt/sdk/bin/cc' }],
+  ] as const;
+  for (const [cause_class, cause_detail, want] of cases) {
+    const d = db();
+    lesson(d, [{ state: 'tentative', units: 1 }], { cause_class, cause_detail });
+    const x = run(d, pre('s-kinds'), (p) => {
+      seen.push(p);
+      return 'present';
+    });
+    assert.deepEqual(seen.pop(), want);
+    assert.ok(textOf(x).includes('right now (probe: '), cause_detail);
+  }
+  // R (or a sibling's R) already ran in this session: nothing to check
+  const t = db();
+  lesson(t, [{ state: 'active' }]);
+  run(t, ok('s-treated', 'docker compose up -d'));
+  let n = 0;
+  run(t, pre('s-treated'), () => {
+    n++;
+    return 'present';
+  });
+  assert.equal(n, 0, 'treated: no probe');
+});
+
+test('validate: one deny per probed condition per session, whichever sibling fix it names', () => {
+  const d = db();
+  lesson(d, [{ state: 'active' }]);
+  lesson(d, [{ state: 'candidate' }], {
+    id: 'l-sib',
+    resolution_key: 'docker compose up -d --build',
+  });
+  const sid = sessionWhere('l-pg', false);
+  assert.equal(hookOf(run(d, pre(sid), () => 'present')).permissionDecision, 'deny');
+  run(d, fail(sid, 'docker compose up -d', 'Exit code 1\nno configuration file provided'));
+  assert.equal(run(d, pre(sid), () => 'present').output, undefined, 'the sibling stays quiet');
+});
+
+test('validate budget: at most 50 ms of probes per PreToolUse, by worst case', () => {
+  const d = db();
+  lesson(d, [{ state: 'active' }]);
+  lesson(d, [{ state: 'active' }], { id: 'l-redis', cause_detail: ':6379 redis' });
+  const probes: Probe[] = [];
+  const x = run(d, pre('s-budget'), (p) => {
+    probes.push(p);
+    return 'absent';
+  });
+  assert.equal(probes.length, 1, 'two TCP probes (30 ms each) do not fit in 50 ms');
+  assert.equal(x.output, undefined);
+  // the next attempt reuses the cached answer and has budget for the other port
+  run(d, pre('s-budget'), (p) => {
+    probes.push(p);
+    return 'absent';
+  });
+  assert.deepEqual(probes.map((p) => (p.kind === 'tcp' ? p.port : 0)).sort(), [5432, 6379]);
+});
+
+test('validate: a transferred cell of this workspace, never another workspace; false alarms pause it', () => {
+  const codex = (d: DatabaseSync, input: unknown) =>
+    decide(d, input, { now: NOW, probe: () => 'present', runtime: 'codex' });
+  // A claude-code cell, tentative: a codex session of the same workspace validates from it.
+  const d = db();
+  lesson(d, [{ state: 'tentative', units: 1 }]);
+  const x = codex(d, pre('s-codex'));
+  assert.equal(hookOf(x).permissionDecision, 'deny');
+  assert.equal(x.events[0]?.runtime, 'codex');
+  // ...a post-failure hint from it still needs a verified source (ARCHITECTURE invariant 3)
+  assert.deepEqual(codex(d, fail('s-codex-2')), { events: [] });
+  // another workspace's lesson never probes here
+  const o = db();
+  lesson(o, [{ state: 'active', workspace: '/elsewhere' }]);
+  assert.deepEqual(codex(o, pre('s-other')), { events: [] });
+  // the last word on this failure here was a false alarm (any runtime, any sibling): paused
+  const f = db();
+  lesson(f, [{ state: 'active' }]);
+  lesson(f, [], { id: 'l-sib', resolution_key: 'docker compose up -d --build' });
+  const ev = (object_id: string, dimension: string, lts: string, runtime = 'codex') =>
+    insert(f, 'evidence', {
+      object_id,
+      cell_key: JSON.stringify([WS, runtime]),
+      dimension,
+      event_id: `e-${dimension}-${lts}`,
+      unit_id: 'u',
+      runtime,
+      lts,
+    });
+  ev('l-pg', 'resolution', '2026-09-10T10:00:00.000Z', 'claude-code');
+  ev('l-sib', 'probe_false_alarm', '2026-09-12T10:00:00.000Z');
+  assert.deepEqual(
+    run(f, pre('s-fa'), () => 'present'),
+    { events: [] },
+    'paused',
+  );
+  ev('l-pg', 'resolution', '2026-09-14T10:00:00.000Z', 'claude-code');
+  assert.equal(
+    hookOf(run(f, pre('s-fa2'), () => 'present')).permissionDecision,
+    'deny',
+    'R seen working again: resumed',
+  );
+});
+
+test('realProbe env: the environment, then a key with a value in .env or .env.local', () => {
+  const ws = join(tmp, 'env');
+  mkdirSync(ws, { recursive: true });
+  const name = 'TWICE_TEST_PROBE_TOKEN';
+  delete process.env[name];
+  assert.equal(realProbe({ kind: 'env', name, cwd: ws }), 'present');
+  writeFileSync(join(ws, '.env'), `OTHER=1\n${name}=\n`);
+  assert.equal(realProbe({ kind: 'env', name, cwd: ws }), 'present', 'empty value');
+  writeFileSync(join(ws, '.env.local'), `export ${name}=abc\n`);
+  assert.equal(realProbe({ kind: 'env', name, cwd: ws }), 'absent');
+  rmSync(join(ws, '.env.local'));
+  process.env[name] = 'x';
+  assert.equal(realProbe({ kind: 'env', name, cwd: ws }), 'absent');
+  delete process.env[name];
+  assert.equal(realProbe({ kind: 'env', name: 'bad name; rm', cwd: ws }), undefined);
 });
 
 test('rewrite: read-only tools and the approved read-unique-basename template only', () => {

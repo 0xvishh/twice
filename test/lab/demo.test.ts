@@ -13,13 +13,14 @@ test('demo: the same seed prints the same run, and the story beats happen', asyn
   assert.ok(lesson, 'day 1 forms a tentative lesson');
   for (const beat of [
     'R = `docker compose up -d` (prerequisite)',
-    '-> verified: lift',
-    "Known issue in other agents' sessions (not yet seen here)",
+    'Nothing is listening on :5432 (postgresql) right now (probe: TCP connect to 127.0.0.1:5432)',
+    'probe-confirmed deny before the call -> followed, success',
+    "bo's cell (app · codex) had no evidence of its own",
+    'probe_false_alarm: nothing listens on :5432 any more',
     'is unsafe: a download piped into a shell',
     'never delivered (delivered 0 times)',
     'Twice: noted — From now on, always run the auth tests with `--runInBand`',
     'twice at session start: [twice:p-',
-    '-> revalidating',
     `━━ twice why ${lesson}`,
   ]) {
     assert.ok(a.includes(beat), beat);

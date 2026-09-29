@@ -385,7 +385,8 @@ export function derive(db: DatabaseSync): Out {
     const p = isObj(payload) ? payload : {};
     if (kind === 'intervention') {
       if (typeof p.objectId !== 'string') continue;
-      const mode = p.mode === 'shadow' || p.mode === 'holdout' ? p.mode : 'live';
+      const mode =
+        p.mode === 'shadow' || p.mode === 'holdout' || p.mode === 'probe-absent' ? p.mode : 'live';
       interventions.push({
         eventId: s(r.id),
         lts: s(r.lts),
@@ -702,6 +703,7 @@ function cellsWhere(
   where: string,
   params: SQLInputValue[],
   now: string,
+  probed = false,
 ): CellView[] {
   db.exec(LEARN_SCHEMA);
   const lessons = db.prepare(`SELECT * FROM lessons WHERE ${where} ORDER BY id`).all(...params);
@@ -719,10 +721,14 @@ function cellsWhere(
       if (DELIVERABLE.has(effective)) out.push({ ...own, lesson, effective, transferred: false });
       continue;
     }
-    // Another agent's verified experience: a capped prior and a post-failure hint, no more.
+    // Another agent's verified experience: a capped prior and a post-failure hint, no more. For a
+    // probe-gated validate (`probed`) the probe is the evidence and the lesson only names which
+    // probe and which fix, so any deliverable cell of this workspace in another runtime will do;
+    // never another workspace, where the same action key may mean another project entirely.
     if (!TRANSFERS.has(lesson.toolClass)) continue;
     const src = all.filter((c) => {
       const e = effectiveState(c, now);
+      if (probed) return c.workspace === workspace && DELIVERABLE.has(e);
       return e === 'verified' || e === 'active';
     });
     if (!src.length) continue;
@@ -783,6 +789,18 @@ export function cellsForAction(
   return cellsWhere(db, workspace, runtime, 'action_key = ?', [actionKey], now).filter(
     (c) => !c.transferred,
   );
+}
+
+/** pre_action validate: deliverable cells of lessons about this action, plus virtual transferred
+ * cells from any deliverable cell of this workspace in another runtime (LEARNING_MODEL §7). */
+export function cellsForProbe(
+  db: DatabaseSync,
+  workspace: string,
+  runtime: string,
+  actionKey: string,
+  now: string,
+): CellView[] {
+  return cellsWhere(db, workspace, runtime, 'action_key = ?', [actionKey], now, true);
 }
 
 /** post_failure: exact (action key, cause class, cause detail) lookup, transfers included. */
@@ -915,7 +933,6 @@ const ALWAYS_INVALIDATES = [
   '2 followed failures in a row',
   'a followed failure or R failing after delivery (revalidating)',
   'untreated successes in 2 of the last 5 holdout sessions (revalidating)',
-  'a probe reporting the condition absent in 3 of the last 5 matches (revalidating)',
   'untreated first attempts succeeding in a row, under 5% likely at its base rate (revalidating; under 1%: degraded)',
   'degraded for 30 days (retired)',
   'twice off / twice forget / twice correct',

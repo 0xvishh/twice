@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { type Arm, callOf, type HookEvent, type HookInput } from './arms.ts';
+import { type Arm, callOf, type HookEvent, type HookInput, type WorldPort } from './arms.ts';
 import {
   type Advice,
   adviceIn,
@@ -16,6 +16,8 @@ import {
   conditionById,
   type Fix,
   type Follow,
+  observe,
+  PROBE_ERROR,
   prng,
   probeOutput,
   type SessionSpec,
@@ -72,6 +74,9 @@ export interface SessionRecord {
   harmful: number;
   steers: number;
   steerOk: number;
+  /** Denies of an attempt at the task, and those where the attempt would have worked. */
+  attemptDenies: number;
+  falseDenies: number;
   rewrites: number;
   rewriteOk: number;
   /** Hook calls that threw (the simulator failed open). */
@@ -86,6 +91,8 @@ export interface RunEnv {
   /** Compliance preset for every agent; default: the agent's own profile. */
   follow?: Follow;
   clock: { now: string };
+  /** Set to this session's world for arms that probe it (the ArmContext's `world`). */
+  world?: WorldPort;
 }
 
 const MAX_CALLS = 30;
@@ -167,6 +174,8 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     harmful: 0,
     steers: 0,
     steerOk: 0,
+    attemptDenies: 0,
+    falseDenies: 0,
     rewrites: 0,
     rewriteOk: 0,
     hookErrors: 0,
@@ -296,20 +305,20 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   const defaultA = task.action(agent, day, d, uniform(seed, idx, 'action'));
   let A = defaultA;
 
+  /** Whether `cond` makes `c` fail now; `consume` takes a per-run draw (else it only peeks). */
+  const fires = (cond: Condition, c: Call, consume: boolean): boolean => {
+    if (!cond.trigger(c)) return false;
+    if (!cond.perRun) return active.has(cond.id);
+    const n = runs.get(cond.id) ?? 0;
+    if (consume) runs.set(cond.id, n + 1);
+    const forced = spec.force?.[cond.id];
+    return forced === undefined
+      ? uniform(seed, idx, 'run', cond.id, n) < cond.onset
+      : forced && n === 0;
+  };
   const run = (c: Call): Result => {
     for (const cond of conds) {
-      if (!cond.trigger(c)) continue;
-      let fire = active.has(cond.id);
-      if (cond.perRun) {
-        const n = runs.get(cond.id) ?? 0;
-        runs.set(cond.id, n + 1);
-        const forced = spec.force?.[cond.id];
-        fire =
-          forced === undefined
-            ? uniform(seed, idx, 'run', cond.id, n) < cond.onset
-            : forced && n === 0;
-      }
-      if (fire) return { ok: false, text: cond.signature(c, d), cond, cost: 1 };
+      if (fires(cond, c, true)) return { ok: false, text: cond.signature(c, d), cond, cost: 1 };
     }
     const fix = allFixes.find(
       (f) => f.kind === 'prereq' && f.make(A, '').some((x) => sameCall(x, c)),
@@ -331,6 +340,20 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     if (task.isAttempt(c, d)) return { ok: true, text: task.ok(c, d), cost: 1 };
     return { ok: true, text: probeOutput(c, d, active.has('moved-file')), cost: 1 };
   };
+
+  // What a real probe would see now, wrong PROBE_ERROR of the time (a draw per probe and use).
+  const probed = new Map<string, number>();
+  if (env.world) {
+    env.world.probe = (p) => {
+      const truth = observe(p, task.workspace, { active, day, details: d });
+      if (truth === undefined) return undefined;
+      const key = JSON.stringify(p);
+      const n = probed.get(key) ?? 0;
+      probed.set(key, n + 1);
+      if (uniform(seed, idx, 'probe', key, n) >= PROBE_ERROR) return truth;
+      return truth === 'present' ? 'absent' : 'present';
+    };
+  }
 
   // ---- one tool call, with hooks ------------------------------------------------------------
   const wrap = (c: Call): Json =>
@@ -399,7 +422,12 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       result(reason, true);
       rec.steers++;
       // a denied attempt of A after a failure is still a retry the agent made
-      if (failed > 0 && task.isAttempt(step.call, d)) rec.retries++;
+      if (task.isAttempt(step.call, d)) {
+        if (failed > 0) rec.retries++;
+        rec.attemptDenies++;
+        // a false alarm: nothing would have made this attempt fail right now
+        if (!conds.some((cond) => fires(cond, step.call, false))) rec.falseDenies++;
+      }
       pendingSteer = true;
       deliver(reason, 'steer', 'PreToolUse');
       return 'denied';
