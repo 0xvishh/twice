@@ -1,5 +1,6 @@
 // The rebuild guarantee (docs/GRAPH_SCHEMA.md): incremental derivation over any arrival order and
-// chunking equals a fresh rebuild, byte for byte, also after a purge. Synthetic data only.
+// chunking equals a fresh rebuild, byte for byte, also after a purge. L1 and L2-L5 (lessons, cells,
+// evidence, interventions, policies, facts, relations, changes, fts). Synthetic data only.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -8,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseTranscript } from '../../src/adapters/claude-code.ts';
-import { type Event, FEAT_VER } from '../../src/events.ts';
+import { type Event, FEAT_VER, type Kind } from '../../src/events.ts';
+import { h } from '../../src/experience/index.ts';
 import { deriveIncremental, dump, rebuild, stats } from '../../src/knowledge/index.ts';
 import { type Ledger, openLedger } from '../../src/ledger/index.ts';
 import { session } from '../experience/build.ts';
@@ -33,9 +35,9 @@ function prng(seed: number): () => number {
 }
 
 /** A hook-written event (Twice's own intervention), live before its transcript is backfilled. */
-function intervention(sessionId: string, ts: string, refCallId: string): Event {
+function intervention(sessionId: string, ts: string, refCallId: string, objectId = 'l-1'): Event {
   return {
-    id: `twice:${sessionId}:${refCallId.split(':').at(-1)}:l-1:PostToolUse`,
+    id: `twice:${sessionId}:${refCallId.split(':').at(-1)}:${objectId}:PostToolUse`,
     ts,
     sessionId,
     stream: 'main',
@@ -48,9 +50,34 @@ function intervention(sessionId: string, ts: string, refCallId: string): Event {
     refCallId,
     features: {},
     featVer: FEAT_VER,
-    payload: { objectId: 'l-1', level: 'context', at: 'post_failure', mode: 'live', message: 'x' },
+    payload: { objectId, level: 'context', at: 'post_failure', mode: 'live', message: 'x' },
   };
 }
+
+/** Human governance or teaching from the CLI on a TTY. */
+function cli(kind: Kind, ts: string, payload: Record<string, unknown>, workspace: string): Event {
+  return {
+    id: `cli:${kind}:${ts}`,
+    ts,
+    sessionId: 'cli',
+    stream: 'main',
+    runtime: 'cli',
+    channel: 'cli-tty',
+    workspace,
+    actor: 'user',
+    kind,
+    provenance: 'user-said',
+    sidechain: false,
+    features: {},
+    featVer: FEAT_VER,
+    payload,
+  };
+}
+
+/** The lesson session a of every corpus forms (GRAPH_SCHEMA rule 4). */
+const LESSON = h('l-', 'shell', 'shell:pnpm test', 'service-unavailable', null, 'prerequisite', [
+  'docker compose up -d',
+]);
 
 interface Corpus {
   /** Hook events that arrive before any transcript line. */
@@ -72,7 +99,7 @@ function corpus(k: number): Corpus {
   // Two parallel sessions in one workspace and 30-minute unit, one with a subagent stream.
   const a = session(`k${k}-a`, { workspace: ws, start: at(0) });
   const purgeId = a.user('run the tests please');
-  a.sh('pnpm test', 'fail', REFUSED);
+  const aFail = a.sh('pnpm test', 'fail', REFUSED);
   a.call('Read', 'read', '/app/docker-compose.yml', 'ok', { stream: 'agent-1' });
   a.sh('docker ps', 'ok', { stream: 'agent-1' });
   a.usage('m1', 1200, 'agent-1');
@@ -113,7 +140,49 @@ function corpus(k: number): Corpus {
   d.sh('make build');
   for (let i = 0; i < k; i++) d.sh(`echo step ${i}`); // vary shape across corpora
 
-  const sessions = [a, b, c, d].map((s) => s.events);
+  // L2-L5. The next day: Twice delivers the lesson after the same failure and the agent follows it.
+  const e = session(`k${k}-e`, { workspace: ws, start: at(24 * 60) });
+  e.user('run the tests again');
+  const eFail = e.sh('pnpm test', 'fail', REFUSED);
+  e.sh('docker compose up -d');
+  e.sh('pnpm test');
+  live.push(intervention(`k${k}-e`, at(24 * 60 + 2), eFail, LESSON));
+  // Conversation: an instruction, a fact, a soft correction.
+  const f = session(`k${k}-f`, { workspace: ws, start: at(25 * 60) });
+  const teach = f.user('from now on always use pnpm, not npm');
+  f.user('our database moved to sqlite');
+  f.user('no, run the auth tests with --runInBand');
+  // Governance anchored to event ids, arriving whenever the CLI ran.
+  const gov = [
+    cli(
+      'approve',
+      at(26 * 60),
+      { target: { kind: 'lesson', anchorEventId: aFail, key: [], keyVer: 1 } },
+      ws,
+    ),
+    cli(
+      'correct',
+      at(26 * 60 + 1),
+      {
+        target: { kind: 'policy', anchorEventId: teach, key: [], keyVer: 1 },
+        text: 'use yarn, not pnpm',
+      },
+      ws,
+    ),
+    cli('teach', at(26 * 60 + 2), { text: 'run the linter with --max-warnings=0' }, ws),
+  ];
+  if (k === 2)
+    gov.push(
+      cli(
+        'forget',
+        at(27 * 60),
+        { target: { kind: 'lesson', anchorEventId: aFail, key: [], keyVer: 1 } },
+        ws,
+      ),
+    );
+
+  const sessions = [a, b, c, d, e, f].map((s) => s.events);
+  sessions.push(gov);
   const dups = sessions.flat().filter((e) => e.id === dupUsage || e.kind === 'tool_result');
   return { live, sessions, dups: dups.slice(0, 3 + k), purgeId };
 }
@@ -356,7 +425,9 @@ test('the corpus exercises what the property test claims', () => {
   assert.equal(sub.length, 2);
   assert.equal(sub[0]?.episode_id, main[0]?.episode_id);
   // parallel sessions k1-a and k1-b fail in the same independence unit
-  const units = q("SELECT DISTINCT unit_id FROM incidents WHERE action_key = 'shell:pnpm test'");
+  const units = q(
+    "SELECT DISTINCT unit_id FROM incidents WHERE action_key = 'shell:pnpm test' AND episode_id IN (SELECT id FROM episodes WHERE session_id IN ('k1-a', 'k1-b'))",
+  );
   assert.equal(units.length, 1);
   // censored call: excluded, never learnable
   const cen = q(
@@ -376,10 +447,41 @@ test('the corpus exercises what the property test claims', () => {
   deriveIncremental(ledger);
   assert.equal(q("SELECT 1 FROM episodes WHERE session_id = 'cli'").length, 0);
   const s = stats(ledger);
-  assert.equal(s.sessions, 4);
-  assert.equal(s.byResolution.prerequisite, 1);
+  assert.equal(s.sessions, 6);
+  assert.equal(s.byResolution.prerequisite, 1, 'the delivered chain is not a new discovery');
   assert.equal(s.byResolution['human-instructed'], 1);
   assert.equal(s.bySafety.safe, s.incidents - (s.bySafety.unsafe ?? 0));
+
+  // L2-L5: a lesson with its cell, Twice's delivery and its compliance, conversation, governance.
+  const one = (sql: string, ...p: string[]) => Object.values(q(sql, ...p)[0] ?? {}).join(' ');
+  assert.deepEqual(
+    q('SELECT resolution_kind FROM lessons ORDER BY resolution_kind').map((r) => r.resolution_kind),
+    ['human-instructed', 'prerequisite', 'variant'],
+  );
+  const cellOf = 'SELECT state, approved, followed_success FROM lesson_cells WHERE lesson_id = ?';
+  assert.equal(one(cellOf, LESSON), 'candidate 1 1', 'day 0 incident + day 1 followed delivery');
+  assert.equal(
+    one('SELECT compliance, outcome FROM interventions WHERE object_id = ?', LESSON),
+    'followed success',
+  );
+  assert.deepEqual(
+    q('SELECT dimension FROM evidence WHERE object_id = ? ORDER BY dimension', LESSON).map(
+      (r) => r.dimension,
+    ),
+    ['delivered_followed_success', 'human_confirmed', 'resolution'],
+  );
+  assert.deepEqual(
+    q('SELECT text, state FROM policies ORDER BY text').map((r) => `${r.text}: ${r.state}`),
+    [
+      'from now on always use pnpm, not npm: degraded',
+      'no, run the auth tests with --runInBand: candidate',
+      'run the linter with --max-warnings=0: active',
+      'use yarn, not pnpm: active',
+    ],
+  );
+  assert.equal(one('SELECT subject_key, value, state FROM facts'), 'database sqlite active');
+  assert.equal(one('SELECT type FROM relations'), 'contradicts');
+  assert.equal(q('SELECT 1 FROM fts').length, 3 + 4 + 1);
   ledger.close();
 });
 
@@ -405,7 +507,7 @@ test('only dirty sessions are re-derived', () => {
   ledger.close();
 });
 
-test('schema: L1 tables with the GRAPH_SCHEMA columns and indexes, nothing from Phase 2', () => {
+test('schema: the GRAPH_SCHEMA tables, columns and indexes', () => {
   const ledger = openLedger(':memory:');
   deriveIncremental(ledger);
   const cols = (t: string) =>
@@ -440,11 +542,35 @@ test('schema: L1 tables with the GRAPH_SCHEMA columns and indexes, nothing from 
     .map((r) => r.name);
   assert.deepEqual(tables, [
     'actions',
+    'changes',
     'derived_sessions',
     'episodes',
     'events',
+    'evidence',
+    'facts',
+    'fts',
+    'fts_config',
+    'fts_content',
+    'fts_data',
+    'fts_docsize',
+    'fts_idx',
     'incidents',
+    'interventions',
+    'lesson_cells',
+    'lessons',
+    'policies',
+    'relations',
     'sqlite_sequence',
+  ]);
+  assert.equal(cols('lesson_cells').length, 28);
+  assert.deepEqual(cols('evidence'), [
+    'object_id',
+    'cell_key',
+    'dimension',
+    'event_id',
+    'unit_id',
+    'runtime',
+    'lts',
   ]);
   ledger.close();
 });

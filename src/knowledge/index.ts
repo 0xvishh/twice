@@ -1,10 +1,11 @@
-// Derived tables and the rebuild guarantee (docs/GRAPH_SCHEMA.md). L1 only in this phase: actions,
-// episodes and incidents, written next to the ledger in the same db file. Everything here can be
-// dropped and re-derived from the ledger; incremental derivation must equal a fresh rebuild.
+// Derived tables and the rebuild guarantee (docs/GRAPH_SCHEMA.md): L1 (actions, episodes,
+// incidents) here, L2-L5 in src/learn, written next to the ledger in the same db file. Everything
+// can be dropped and re-derived from the ledger; incremental derivation must equal a fresh rebuild.
 
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { Event, Kind } from '../events.ts';
 import { deriveSession, type Experience } from '../experience/index.ts';
+import { dropLearn, fold, LEARN_SCHEMA, learnDump } from '../learn/index.ts';
 import type { Ledger } from '../ledger/index.ts';
 
 const TABLES = {
@@ -162,15 +163,45 @@ function transaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
+/** Cursor of the L2-L5 fold: a derived_sessions row under '' (the ledger refuses empty session
+ * ids), holding the ledger's max seq and purged count the fold last saw. */
+const LEARN_CURSOR = '';
+
 /**
  * Re-derive every session whose events changed since it was last derived: new events (seq above
  * its cursor) or a purge (purged count changed: only free text such as the intent can change). Each
  * session's rows are deleted and reinserted with deterministic ids in one transaction, together
- * with its cursor, so a crash leaves every session either old or new. Returns sessions derived.
+ * with its cursor, so a crash leaves every session either old or new. Then, if the ledger changed
+ * at all, L2-L5 are re-folded in one transaction with their own cursor. Returns sessions derived.
  */
 export function deriveIncremental(ledger: Ledger): number {
   const { db } = ledger;
   db.exec(SCHEMA);
+  db.exec(LEARN_SCHEMA);
+  const dirty = deriveSessions(ledger);
+  // ponytail: L2-L5 are re-folded whole on any change. The pooled blind-retry rate and transfers
+  // make every cell depend on the whole ledger; refold only affected lessons once this is slow.
+  transaction(db, () => {
+    const now = db
+      .prepare(
+        'SELECT coalesce(max(seq), 0) AS seq, coalesce(sum(purged), 0) AS purged FROM events',
+      )
+      .get();
+    const last = db
+      .prepare('SELECT seq, purged FROM derived_sessions WHERE session_id = ?')
+      .get(LEARN_CURSOR);
+    if (last && last.seq === now?.seq && last.purged === now?.purged) return;
+    fold(db);
+    db.prepare(
+      `INSERT INTO derived_sessions (session_id, seq, purged) VALUES (?, ?, ?)
+       ON CONFLICT(session_id) DO UPDATE SET seq = excluded.seq, purged = excluded.purged`,
+    ).run(LEARN_CURSOR, now?.seq ?? 0, now?.purged ?? 0);
+  });
+  return dirty;
+}
+
+function deriveSessions(ledger: Ledger): number {
+  const { db } = ledger;
   // ponytail: scans a covering index over all events; past a few million, add a global seq watermark.
   const dirty = db
     .prepare(
@@ -224,6 +255,7 @@ export function deriveIncremental(ledger: Ledger): number {
  */
 export function rebuild(ledger: Ledger): number {
   transaction(ledger.db, () => {
+    dropLearn(ledger.db);
     for (const t of [...NAMES, 'derived_sessions']) ledger.db.exec(`DROP TABLE IF EXISTS ${t}`);
   });
   return deriveIncremental(ledger);
@@ -242,6 +274,7 @@ export function dump(db: DatabaseSync): string {
       lines.push(`${t}\t${JSON.stringify(cols.map((c) => r[c]))}`);
     }
   }
+  lines.push(...learnDump(db));
   return lines.join('\n');
 }
 
