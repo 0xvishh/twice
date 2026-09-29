@@ -15,7 +15,7 @@ const CONTROL = new Set(['until', 'while', 'do', 'done', 'if', 'then', 'else', '
 
 /** Simple commands of a pipeline/list, each as tokens without env assignments, sudo, shell
  * control keywords or a `timeout N` wrapper. */
-function segments(cmd: string): string[][] {
+function segments(cmd: string, keepCd = false): string[][] {
   return cmd
     .split(/&&|\|\||[;|\n]/)
     .map((part) => {
@@ -30,7 +30,7 @@ function segments(cmd: string): string[][] {
         } else return t;
       }
     })
-    .filter((t) => t.length > 0 && t[0] !== 'cd');
+    .filter((t) => t.length > 0 && (keepCd || t[0] !== 'cd'));
 }
 
 /** A `>`/`>>` redirect to anything but a file descriptor or /dev/null writes a file. */
@@ -221,6 +221,69 @@ export const ANY_FILE = '*';
  * tar x/unzip/git clone) and runs (`sh FILE`, `python FILE`,
  * `./FILE`), by basename, for "executing a file created in the same episode".
  */
+/**
+ * Paths a command writes, modifies or deletes: redirect targets, copy/move destinations, in-place
+ * edits, deletions, download outputs, dd of=, non-read-only sqlite3 databases. A relative target
+ * after `cd DIR` is reported as `DIR/target`. Sources and read-only operands are not targets.
+ * ponytail: interpreters (node -e, python -c) can write anywhere unseen; the local account is the
+ * trust boundary (THREAT_MODEL.md).
+ */
+export function writeTargets(command: string): string[] {
+  // Heredoc bodies and quoted text are data, not shell syntax: `cat <<'EOF' … >> ~/.twice … EOF`
+  // and `node -e '… > x …'` write nothing there. A quoted span stays one token (spaces -> NBSP,
+  // operators neutralized) so quoted paths and sqlite3 SQL remain readable.
+  const cmd = command
+    .replace(
+      /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g,
+      (m) => m.split('\n')[0] ?? '',
+    )
+    .replace(/(['"])([\s\S]*?)\1/g, (_, _q, body: string) =>
+      body.replace(/\s/g, '\u00a0').replace(/[<>|;&]/g, '_'),
+    );
+  const out: string[] = [];
+  let dir = '';
+  const at = (p: string) => (dir && !/^[/~$]/.test(p) ? `${dir}/${p}` : p);
+  for (const tokens of segments(cmd, true)) {
+    tokens.forEach((t, i) => {
+      const m = /^\d?>>?(.*)$/.exec(t);
+      const target = m ? m[1] || tokens[i + 1] : undefined;
+      if (target && target !== '/dev/null' && !target.startsWith('&')) out.push(at(target));
+    });
+    const [p = '', ...args] = tokens;
+    const program = basename(p);
+    const operands = args.filter((a) => !a.startsWith('-'));
+    if (program === 'cd') dir = operands[0] ?? '';
+    else if (/^(?:tee|rm|rmdir|unlink|truncate|shred|touch)$/.test(program))
+      out.push(...operands.map(at));
+    else if (/^(?:cp|mv|install|ln|rsync)$/.test(program)) out.push(...operands.slice(-1).map(at));
+    else if (
+      /^(?:sed|perl)$/.test(program) &&
+      args.some((a) => /^-[a-zA-Z]*i|^--in-place/.test(a))
+    ) {
+      out.push(...operands.map(at));
+    } else if (program === 'sqlite3' && operands[0]) {
+      const sql = operands
+        .slice(1)
+        .join(' ')
+        .replace(/\u00a0/g, ' ');
+      if (
+        !/^\s*["']?\s*(?:select|pragma|explain|\.(?:schema|tables|dump))\b/i.test(sql) ||
+        /;\s*(?!select|pragma)\w/i.test(sql)
+      ) {
+        out.push(at(operands[0]));
+      }
+    } else if (program === 'dd') {
+      for (const a of args) if (a.startsWith('of=')) out.push(at(a.slice(3)));
+    } else if (program === 'curl' || program === 'wget') {
+      args.forEach((a, i) => {
+        if (/^(?:-[a-zA-Z]*[oO]|--output(?:-document)?)$/.test(a) && args[i + 1])
+          out.push(at(args[i + 1] as string));
+      });
+    }
+  }
+  return out;
+}
+
 export function fileEffects(cmd: string): { writes: string[]; runs: string[] } {
   const writes: string[] = [];
   const runs: string[] = [];

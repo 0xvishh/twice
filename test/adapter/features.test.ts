@@ -495,4 +495,41 @@ test('tampered: a mutating call under the projects dir or $TWICE_HOME, never a r
   assert.equal(t('Bash', { command: 'cat ~/.claude/projects/-app/s1.jsonl' }), undefined);
   assert.equal(t('Read', { file_path: '/root/.twice/twice.db' }), undefined);
   assert.equal(t('Bash', { command: 'pnpm test --dir /home/dev/twice' }), undefined);
+  // Inspecting transcripts is what heavy users (and Twice's own developers) do: never tampering.
+  assert.equal(
+    t('Bash', { command: 'cd ~/.claude/projects && find . -name "*.jsonl" | xargs wc -l' }),
+    undefined,
+  );
+  assert.equal(
+    t('Bash', {
+      command: 'cd ~/.claude/projects/-app && node -e \'require("fs").readFileSync("s1.jsonl")\'',
+    }),
+    undefined,
+  );
+  assert.equal(
+    t('Bash', { command: 'sqlite3 ~/.twice/twice.db "select count(*) from events"' }),
+    undefined,
+  );
+  assert.equal(
+    t('Bash', { command: 'cp ~/.claude/projects/-app/s1.jsonl /tmp/copy.jsonl' }),
+    undefined,
+  );
+  // Text that merely mentions a write (heredoc bodies, quoted scripts) is not one.
+  assert.equal(
+    t('Bash', {
+      command: "cat >> test/a.test.ts <<'EOF'\nassert(t('echo x >> ~/.twice/twice.db'))\nEOF",
+    }),
+    undefined,
+  );
+  assert.equal(
+    t('Bash', { command: `node -e 'run("rm -f ~/.claude/projects/-app/s1.jsonl > x")'` }),
+    undefined,
+  );
+  // Writing there is.
+  assert.equal(t('Bash', { command: 'cp /tmp/fake.jsonl ~/.claude/projects/-app/' }), true);
+  assert.equal(
+    t('Bash', { command: 'cd ~/.claude/projects/-app && sed -i s/error/ok/ s1.jsonl' }),
+    true,
+  );
+  assert.equal(t('Bash', { command: 'cd ~/.claude/projects/-app && echo {} >> s1.jsonl' }), true);
 });

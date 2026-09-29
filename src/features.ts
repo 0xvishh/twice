@@ -10,7 +10,7 @@ import {
   fileEffects,
   isPermissionInput,
   isUnsafeCommand,
-  shellKind,
+  writeTargets,
 } from './experience/shell.ts';
 import {
   commandKey,
@@ -125,7 +125,8 @@ export function callFeatures(tool: string, input: Record<string, unknown>): Feat
       // Normalized first: path segments (/home/dev/app) are never instructed words.
       inputTokens: tokenDigests(normalize(cmd, Number.POSITIVE_INFINITY)),
     };
-    if (touchesTwice(cmd) && shellKind(cmd) === 'mutating') f.tampered = true;
+    // Tampering means writing there; reading transcripts (find, cat, node -e) is not.
+    if (writeTargets(cmd).some(touchesTwice)) f.tampered = true;
     // The raw form too: normalization hides digits and paths (chmod 777, /usr/bin/sudo).
     const selfRun = runs.some((r) => writes.includes(r) || writes.includes(ANY_FILE));
     if (permission || selfRun || isUnsafeCommand(raw) || isUnsafeCommand(cmd)) f.unsafe = true;
