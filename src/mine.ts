@@ -17,7 +17,9 @@ export interface FailureCluster {
 
 export interface Rediscovery {
   signature: string;
+  /** The fix used in the most sessions, then the others. */
   fix: string;
+  alternatives: { fix: string; sessions: number }[];
   sessions: number;
   occurrences: number;
   tokens: number;
@@ -73,6 +75,7 @@ export interface ScanResult {
 
 const byTime = (a: { ts: string }, b: { ts: string }) => a.ts.localeCompare(b.ts);
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
+const sessionsOf = (xs: { sessionId: string }[]) => new Set(xs.map((x) => x.sessionId)).size;
 const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 8);
 const LESSON_KINDS = new Set(['variant', 'prerequisite', 'other-tool']);
 const MIN_CORRECTION_WORDS = 3;
@@ -103,7 +106,7 @@ export function mine(all: Signals[], minSessions: number): ScanResult {
   const failures: FailureCluster[] = [...bySignature]
     .map(([signature, eps]) => ({
       signature,
-      sessions: new Set(eps.map((e) => e.sessionId)).size,
+      sessions: sessionsOf(eps),
       occurrences: eps.length,
       recovered: eps.filter((e) => e.recovery && e.recovery.kind !== 'retry').length,
       tokens: eps.reduce((n, e) => n + e.tokens, 0),
@@ -115,17 +118,21 @@ export function mine(all: Signals[], minSessions: number): ScanResult {
     .sort((a, b) => b.sessions - a.sessions || b.tokens - a.tokens);
 
   const withFix = episodes.filter((e) => e.recovery && LESSON_KINDS.has(e.recovery.kind));
-  const rediscoveries: Rediscovery[] = [
-    ...group(withFix, (e) => `${e.signature}\n${e.recovery?.fix}`),
-  ]
-    .map(([, eps]) => ({
-      signature: eps[0]?.signature ?? '',
-      fix: eps[0]?.recovery?.fix ?? '',
-      sessions: new Set(eps.map((e) => e.sessionId)).size,
-      occurrences: eps.length,
-      tokens: eps.reduce((n, e) => n + e.tokens, 0),
-      episodes: eps,
-    }))
+  const rediscoveries: Rediscovery[] = [...group(withFix, (e) => e.signature)]
+    .map(([signature, eps]) => {
+      const fixes = [...group(eps, (e) => e.recovery?.fix ?? '')]
+        .map(([fix, xs]) => ({ fix, sessions: sessionsOf(xs) }))
+        .sort((a, b) => b.sessions - a.sessions);
+      return {
+        signature,
+        fix: fixes[0]?.fix ?? '',
+        alternatives: fixes.slice(1),
+        sessions: sessionsOf(eps),
+        occurrences: eps.length,
+        tokens: eps.reduce((n, e) => n + e.tokens, 0),
+        episodes: eps,
+      };
+    })
     .filter((r) => r.sessions >= minSessions)
     .sort((a, b) => b.sessions - a.sessions || b.tokens - a.tokens);
 
@@ -156,7 +163,11 @@ function group<T>(xs: T[], key: (x: T) => string): Map<string, T[]> {
 // ponytail: greedy O(n²) clustering against each cluster's first correction; fine for thousands, embeddings if it isn't.
 function clusterCorrections(corrections: Correction[]): SaidTwice[] {
   const clusters: { words: Set<string>; items: Correction[] }[] = [];
+  const copies = new Set<string>();
   for (const c of corrections) {
+    const key = `${c.ts}\n${c.text.trim()}`; // the same message copied into a forked session
+    if (copies.has(key)) continue;
+    copies.add(key);
     const w = words(c.text.slice(0, 300));
     if (w.size < MIN_CORRECTION_WORDS) continue;
     const home = clusters.find((k) => jaccard(k.words, w) >= SAME_CORRECTION);
@@ -176,7 +187,7 @@ const firstLine = (s: string) => (s.trim().split('\n')[0] ?? '').slice(0, 160);
 function recoveryLesson(r: Rediscovery): Lesson {
   const eps = r.episodes;
   return {
-    id: `rd-${hash(`${r.signature}\n${r.fix}`)}`,
+    id: `rd-${hash(r.signature)}`, // stable when a better fix replaces the old one
     status: 'proposed',
     provenance: 'observed-outcome',
     hypothesis: { trigger: r.signature.split(':')[0] ?? r.signature, expectedFailure: r.signature },

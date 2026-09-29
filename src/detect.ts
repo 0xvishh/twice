@@ -1,10 +1,17 @@
 // Per-stream detection: failure episodes (and how the agent recovered), corrections, waste counters.
 
+import { basename } from 'node:path';
 import type { Stream, ToolCall, ToolResult } from './events.ts';
 import { commandKey, commandTokens, errorLine, jaccard, normalize, tokenDiff } from './text.ts';
 
-// retry and code-change recoveries are task-specific, not reusable lessons.
-export type RecoveryKind = 'variant' | 'prerequisite' | 'other-tool' | 'retry' | 'code-change';
+// path-fix, retry and code-change recoveries are task-specific, not reusable lessons.
+export type RecoveryKind =
+  | 'variant'
+  | 'prerequisite'
+  | 'other-tool'
+  | 'path-fix'
+  | 'retry'
+  | 'code-change';
 
 export interface Episode {
   sessionId: string;
@@ -15,7 +22,7 @@ export interface Episode {
   /** Normalized failure signature, e.g. "Bash(git checkout): fatal: ...". */
   signature: string;
   recovery?: { kind: RecoveryKind; fix: string };
-  /** Cost-weighted tokens from the failure until recovery (max 5 responses). An upper bound. */
+  /** Cost-weighted tokens of the responses spent on this failure. An upper bound. */
   tokens: number;
   testRun: boolean;
   /** Ids of the failing call, its result, and the recovering call. */
@@ -77,8 +84,22 @@ function related(a: ToolCall, b: ToolCall): boolean {
     const tb = commandTokens(cb);
     return ta[0] === tb[0] && jaccard(new Set(ta), new Set(tb)) >= 0.5;
   }
-  return targetOf(a) === targetOf(b);
+  const ta = targetOf(a);
+  const tb = targetOf(b);
+  // Same file found at another path counts: the agent guessed the path wrong.
+  return ta === tb || (ta !== undefined && tb !== undefined && basename(ta) === basename(tb));
 }
+
+const READ_ONLY = /^(?:cat|head|tail|less|grep|rg|ls|find|wc|nl|stat|tree|sed|awk)$/;
+
+/** Name a helping call by what it did: shell commands that only read count as Read. */
+const actionOf = (c: ToolCall): string => {
+  const cmd = commandOf(c);
+  if (cmd === undefined) return c.tool;
+  const tokens = commandTokens(cmd);
+  const program = basename(tokens[0] ?? '');
+  return READ_ONLY.test(program) && !tokens.includes('-i') ? 'Read' : c.tool;
+};
 
 export function signatureOf(call: ToolCall, result: ToolResult): string {
   const cmd = commandOf(call);
@@ -95,10 +116,10 @@ export function detect(stream: Stream): Signals {
     if (e.kind === 'tool_result') results.set(e.callId, e);
   });
   const calls = events.filter((e): e is ToolCall => e.kind === 'tool_call');
-  const usageAfter = (from: number, to: number) => {
+  const usageAfter = (from: number, to: number, max: number) => {
     let sum = 0;
     let n = 0;
-    for (let i = from; i < events.length && i <= to && n < COST_WINDOW; i++) {
+    for (let i = from; i < events.length && i <= to && n < max; i++) {
       const e = events[i];
       if (e?.kind === 'usage') {
         sum += e.tokens;
@@ -168,7 +189,8 @@ export function detect(stream: Stream): Signals {
       sidechain: call.sidechain,
       tool: call.tool,
       signature,
-      tokens: usageAfter(position.get(call.id) ?? 0, end),
+      // Recovered: the responses until the fix (max 5). Not recovered: only the response to the error.
+      tokens: usageAfter(position.get(call.id) ?? 0, end, recovery ? COST_WINDOW : 1),
       testRun: cmd !== undefined && TEST_RUNNER.test(cmd) && TEST_FAILED.test(result.text),
       eventIds: ids,
     };
@@ -202,7 +224,10 @@ function recoveryOf(
       ? { kind: 'prerequisite', fix: `run first: ${normalize(setup, 80)}` }
       : { kind: 'retry', fix: 'retry' };
   }
+  const ta = targetOf(failed);
+  const tb = targetOf(succeeded);
+  if (ta !== undefined && tb !== undefined && ta !== tb) return { kind: 'path-fix', fix: 'path' };
   if (!helped.length) return { kind: 'retry', fix: 'retry' };
-  const tools = [...new Set(helped.map((c) => c.tool))].slice(-3);
+  const tools = [...new Set(helped.map(actionOf))].slice(-3);
   return { kind: 'other-tool', fix: `${tools.join(' → ')} first` };
 }

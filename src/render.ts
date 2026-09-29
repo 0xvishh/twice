@@ -29,7 +29,8 @@ export function renderText(r: ScanResult, opts: { share: boolean; top: number })
   if (!r.rediscoveries.length) say(dim('  none yet'));
   r.rediscoveries.slice(0, opts.top).forEach((x, i) => {
     say(`  ${i + 1}. ${bold(plural(x.sessions, 'session'))}  ${m(x.signature)}`);
-    say(`     fix it found each time: ${m(x.fix)}`);
+    const also = x.alternatives.map((a) => `${m(a.fix)} (${a.sessions})`).join(', ');
+    say(`     fix it found: ${m(x.fix)}${also ? dim(`   also: ${also}`) : ''}`);
     say(dim(`     ~${k(x.tokens)} tokens spent getting there (upper bound)`));
   });
 
@@ -60,7 +61,7 @@ export function renderText(r: ScanResult, opts: { share: boolean; top: number })
   say(`  ~${k(t.failureTokens)} of ${k(t.tokens)} tokens* were spent inside failure episodes`);
   say(
     dim(
-      '  * cost-weighted upper bound: cache reads at 10%, max 5 responses per episode, useful work in those turns counts too',
+      '  * cost-weighted upper bound: cache reads at 10%; 1 response per unrecovered failure, up to 5 until a fix; useful work in those turns counts too',
     ),
   );
 

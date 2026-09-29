@@ -170,3 +170,62 @@ test('cli: scan --json and --share run end to end', () => {
   assert.match(shared, /REDISCOVERED FIXES/);
   assert.ok(!shared.includes('/home/dev'));
 });
+
+test('detect: a wrong path guess is recovered but is not a lesson; cost is one response', () => {
+  const s = detect(
+    parseTranscript(
+      'f',
+      transcript('s1', [
+        {
+          tool: 'Read',
+          input: { file_path: '/home/dev/app/src/util.ts' },
+          fails: 'File does not exist.',
+        },
+        { tool: 'Read', input: { file_path: '/home/dev/app/lib/util.ts' } },
+        {
+          tool: 'Read',
+          input: { file_path: '/home/dev/app/nope.ts' },
+          fails: 'File does not exist.',
+        },
+        { bash: 'ls' },
+        { bash: 'ls' },
+      ]),
+      new Set(),
+    ),
+  );
+  assert.equal(s.episodes[0]?.recovery?.kind, 'path-fix');
+  assert.equal(s.episodes[1]?.recovery, undefined);
+  assert.equal(s.episodes[1]?.tokens, 200); // only the response that reacted to the error
+});
+
+test('scan: fixes for one failure are grouped; read-only shell counts as Read', async () => {
+  const file = '/home/dev/app/src/a.ts';
+  const stale = (session: string, look: { bash: string } | { tool: string; input: object }) =>
+    transcript(session, [
+      { tool: 'Edit', input: { file_path: file }, fails: 'String to replace not found in file.' },
+      'bash' in look ? look : { tool: look.tool, input: { file_path: file } },
+      { tool: 'Edit', input: { file_path: file } },
+    ]);
+  const root = mkdtempSync(join(tmpdir(), 'twice-'));
+  writeProject(root, {
+    s1: stale('s1', { bash: `cat ${file}` }),
+    s2: stale('s2', { tool: 'Read', input: {} }),
+    s3: stale('s3', { bash: `sed -n 1,40p ${file}` }),
+    s4: stale('s4', { tool: 'Grep', input: {} }),
+  });
+  const r = await scan({ root, minSessions: 3 });
+  assert.equal(r.rediscoveries.length, 1);
+  assert.equal(r.rediscoveries[0]?.fix, 'Read first');
+  assert.deepEqual(r.rediscoveries[0]?.alternatives, [{ fix: 'Grep first', sessions: 1 }]);
+  assert.equal(r.rediscoveries[0]?.sessions, 4);
+});
+
+test('scan: a message copied into a forked session is said once', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'twice-'));
+  const said = 'never use em dashes in replies please';
+  writeProject(root, {
+    s1: transcript('s1', [{ user: said }]),
+    s2: transcript('s2', [{ user: said }]), // same timestamp: a copy, not a repeat
+  });
+  assert.equal((await scan({ root, minSessions: 3 })).saidTwice.length, 0);
+});
