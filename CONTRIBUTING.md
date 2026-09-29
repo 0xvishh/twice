@@ -30,6 +30,7 @@ src/adapters/claude-code.ts  Claude Code adapter: find + normalize transcripts
 src/features.ts              feature extraction shared by adapters, frozen at ingest
 src/ledger/                  append-only event ledger (node:sqlite)
 src/experience/              L1 derivation: episodes, actions, incidents
+src/knowledge/               derived tables in the ledger db, incremental derivation, rebuild
 src/detect.ts                per-transcript detection: failure episodes, recoveries, corrections
 src/mine.ts                  cross-session mining: clusters, rediscoveries, said-twice, candidate lessons
 src/scan.ts                  pipeline
