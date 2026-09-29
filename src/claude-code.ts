@@ -5,7 +5,7 @@
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Env, Event, Outcome, Stream } from './events.ts';
+import type { Env, Event, Outcome, Stream } from './scan-events.ts';
 
 export function defaultRoot(): string {
   return join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');

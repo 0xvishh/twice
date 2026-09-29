@@ -1,54 +1,124 @@
-// Canonical, agent-neutral event. Every adapter normalizes into this shape;
-// nothing downstream knows which agent produced an event.
+// Canonical, runtime-neutral event (L0). Adapters normalize into this; nothing downstream reads a
+// vendor format. See docs/GRAPH_SCHEMA.md for ids, ordering and the ledger rules.
 
-export type Source = 'claude-code';
+export type Runtime = 'claude-code' | 'codex' | 'lab' | 'mcp' | 'sdk' | 'cli';
 
-// Where an event came from decides what it may ever become:
-// only user-said and observed-outcome events can create lessons.
-export type Provenance = 'user-said' | 'agent-action' | 'observed-outcome';
+/** How the event reached Twice. Decides authority: only attested channels carry user authority. */
+export type Channel =
+  | 'cli-tty'
+  | 'hook-user-prompt'
+  | 'hook-tool'
+  | 'transcript-backfill'
+  | 'mcp'
+  | 'sdk'
+  | 'lab';
 
-export type Outcome = 'ok' | 'error' | 'rejected';
+export type Actor = 'user' | 'agent' | 'tool' | 'environment' | 'twice';
 
-export interface Env {
-  cwd?: string;
-  gitBranch?: string;
-  agentVersion?: string;
+export type Provenance =
+  | 'user-said' // attested channel
+  | 'user-said-unattested' // e.g. backfilled transcript text the agent could have written
+  | 'agent-action'
+  | 'observed-outcome'
+  | 'read-content' // text the agent read; never creates knowledge
+  | 'twice'
+  | 'agent-relayed' // MCP/SDK teach calls made by an agent
+  | 'llm-proposed';
+
+export type Kind =
+  | 'user_message'
+  | 'tool_call'
+  | 'tool_result'
+  | 'usage'
+  | 'interrupt'
+  | 'intervention'
+  | 'env_snapshot'
+  | 'teach'
+  | 'correct'
+  | 'forget'
+  | 'approve'
+  | 'off'
+  | 'purge';
+
+export type ToolClass =
+  | 'shell'
+  | 'read'
+  | 'edit'
+  | 'write'
+  | 'search'
+  | 'fetch'
+  | 'mcp'
+  | 'agent_internal';
+
+/** censored = Twice's own intervention (carries the [twice:…] marker); never evidence. */
+export type Outcome = 'ok' | 'fail' | 'denied' | 'rejected' | 'censored';
+
+export type CauseClass =
+  | 'service-unavailable'
+  | 'stated-precondition'
+  | 'wrong-location'
+  | 'missing-dependency'
+  | 'stale-state'
+  | 'flag-or-syntax'
+  | 'auth'
+  | 'policy-denial'
+  | 'unknown';
+
+/** Frozen at ingest from the full redacted text; derivation reads these, not payloads. */
+export interface Features {
+  tool?: string;
+  toolClass?: ToolClass;
+  /** e.g. "shell:pnpm test", "mcp:browser/navigate", "read:Read". */
+  actionKey?: string;
+  /** Normalized command (shell) or tool + normalized primary input. */
+  cmdNorm?: string;
+  outcome?: Outcome;
+  exitCode?: number;
+  errNorm?: string;
+  causeClass?: CauseClass;
+  /** e.g. ":5432 postgresql", a package name, a path. */
+  causeDetail?: string;
+  testFailed?: boolean;
+  messageId?: string;
+  tokens?: number;
+  /** Normalized commands suggested by this text (backticks, `$ ` lines); for read-suggested checks. */
+  suggestedCmds?: string[];
+  /** Content tokens (>= 3 chars) of a user message; for human-instructed resolution checks. */
+  userTokens?: string[];
 }
 
-interface Base {
+export interface Event {
+  /** Canonical id shared by every ingestion path (docs/GRAPH_SCHEMA.md). */
   id: string;
   ts: string;
-  source: Source;
+  /** Logical ts: set by the ledger (clamped, monotonic per stream). */
+  lts?: string;
   sessionId: string;
-  parentId?: string;
-  /** Came from a subagent transcript. */
-  sidechain: boolean;
+  /** Main transcript or a subagent stream id. */
+  stream: string;
+  runtime: Runtime;
+  channel: Channel;
+  agent?: string;
+  model?: string;
+  /** Workspace key: git remote / root commit when known, else the project path. */
+  workspace?: string;
+  actor: Actor;
+  kind: Kind;
   provenance: Provenance;
-  env: Env;
+  sidechain: boolean;
+  /** tool_result / intervention -> the call it belongs to. */
+  refCallId?: string;
+  features: Features;
+  featVer: number;
+  /**
+   * Kind-specific content. user_message: {text}; tool_call: {input}; tool_result: {text};
+   * intervention: {objectId, level, at, mode, message, probe?}; governance kinds:
+   * {target: {kind, anchorEventId, key, keyVer}, ...}.
+   */
+  payload: Record<string, unknown>;
 }
 
-export type UserText = Base & { kind: 'user_text'; text: string };
-export type Interrupt = Base & { kind: 'interrupt' };
-export type ToolCall = Base & {
-  kind: 'tool_call';
-  callId: string;
-  tool: string;
-  input: Record<string, unknown>;
-};
-export type ToolResult = Base & {
-  kind: 'tool_result';
-  callId: string;
-  outcome: Outcome;
-  exitCode?: number;
-  text: string;
-};
-/** Cost-weighted tokens of one model response (cache reads at 10%). */
-export type Usage = Base & { kind: 'usage'; tokens: number };
+export const FEAT_VER = 1;
 
-export type Event = UserText | Interrupt | ToolCall | ToolResult | Usage;
-
-/** One transcript file: a main session or one of its subagents. */
-export interface Stream {
-  file: string;
-  events: Event[];
-}
+/** Every Twice hook output starts with this marker so ingest can censor Twice's own interventions. */
+export const TWICE_MARKER = /\[twice:[\w.-]+(?::[\w.-]+)?\]/;

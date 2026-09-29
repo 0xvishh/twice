@@ -1,7 +1,7 @@
 // Per-stream detection: failure episodes (and how the agent recovered), corrections, waste counters.
 
 import { basename } from 'node:path';
-import type { Stream, ToolCall, ToolResult } from './events.ts';
+import type { Stream, ToolCall, ToolResult } from './scan-events.ts';
 import { commandKey, commandTokens, errorLine, jaccard, normalize, tokenDiff } from './text.ts';
 
 // Only variant, prerequisite and other-tool recoveries can become lessons; the rest are task-specific.
