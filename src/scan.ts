@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { findTranscripts, parseTranscript } from './claude-code.ts';
+import { findTranscripts, parseTranscript } from './adapters/claude-code.ts';
 import { detect, type Signals } from './detect.ts';
 import { mine, type ScanResult } from './mine.ts';
 

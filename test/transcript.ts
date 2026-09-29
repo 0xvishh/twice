@@ -11,7 +11,11 @@ type Step =
 let counter = 0;
 const id = (p: string) => `${p}-${++counter}`;
 
-export function transcript(sessionId: string, steps: Step[], opts: { sidechain?: boolean } = {}) {
+export function transcript(
+  sessionId: string,
+  steps: Step[],
+  opts: { sidechain?: boolean; cwd?: string } = {},
+) {
   const lines: object[] = [];
   let parentUuid: string | null = null;
   let minute = 0;
@@ -19,7 +23,7 @@ export function transcript(sessionId: string, steps: Step[], opts: { sidechain?:
     parentUuid,
     isSidechain: opts.sidechain ?? false,
     userType: 'external',
-    cwd: '/home/dev/app',
+    cwd: opts.cwd ?? '/home/dev/app',
     sessionId,
     version: '2.1.284',
     gitBranch: 'main',

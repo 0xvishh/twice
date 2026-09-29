@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parseTranscript } from '../src/claude-code.ts';
+import { parseTranscript } from '../src/adapters/claude-code.ts';
 import { detect } from '../src/detect.ts';
 import { scan } from '../src/scan.ts';
 import { transcript, writeProject } from './transcript.ts';
@@ -47,7 +47,7 @@ test('parser: pairs results, dedupes usage per message, skips injected lines', (
   const kinds = events.map((e) => e.kind);
   assert.deepEqual(kinds, ['usage', 'tool_call', 'tool_result', 'interrupt']);
   const usage = events[0];
-  assert.equal(usage?.kind === 'usage' && usage.tokens, 200); // 10 + 90 + 10% of 1000, counted once
+  assert.equal(usage?.kind === 'usage' && usage.features.tokens, 200); // 10 + 90 + 10% of 1000, counted once
 });
 
 test('parser: lines already seen in another file are skipped', () => {

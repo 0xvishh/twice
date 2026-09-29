@@ -1,0 +1,348 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { type Features, TWICE_MARKER } from '../../src/events.ts';
+import {
+  callFeatures,
+  extractFeatures,
+  resultFeatures,
+  suggestedCmds,
+  toolClassOf,
+  unwrapShell,
+  userTokens,
+} from '../../src/features.ts';
+
+test('toolClassOf maps every tool family; unknown tools are agent_internal', () => {
+  const table: [string, string][] = [
+    ['Bash', 'shell'],
+    ['Read', 'read'],
+    ['NotebookRead', 'read'],
+    ['Edit', 'edit'],
+    ['MultiEdit', 'edit'],
+    ['NotebookEdit', 'edit'],
+    ['Write', 'write'],
+    ['Grep', 'search'],
+    ['Glob', 'search'],
+    ['LS', 'search'],
+    ['WebFetch', 'fetch'],
+    ['WebSearch', 'fetch'],
+    ['mcp__browser__navigate', 'mcp'],
+    ['mcp__claude-in-chrome__computer', 'mcp'],
+    ['Task', 'agent_internal'],
+    ['TodoWrite', 'agent_internal'],
+    ['mcp__', 'agent_internal'], // not a server/tool pair
+    ['toString', 'agent_internal'], // prototype keys are not tools
+    ['bash', 'agent_internal'], // case matters
+  ];
+  for (const [tool, cls] of table) assert.equal(toolClassOf(tool), cls, tool);
+});
+
+test('unwrapShell peels bash -lc / sh -c wrappers and nothing else', () => {
+  const table: [string, string][] = [
+    ["bash -lc 'pnpm test'", 'pnpm test'],
+    ['sh -c "npm run build"', 'npm run build'],
+    ["/bin/bash -c 'echo '\\''hi'\\'''", "echo 'hi'"],
+    ['bash -l -c "pnpm test --run"', 'pnpm test --run'],
+    ['zsh -c "say \\"hi\\""', 'say "hi"'],
+    ['bash -lc "sh -c \'ls -la\'"', 'ls -la'],
+    // negatives
+    ['bash script.sh', 'bash script.sh'],
+    ["bash -x 'foo'", "bash -x 'foo'"],
+    ["echo bash -c 'x'", "echo bash -c 'x'"],
+    ["bash -lc 'a' && b", "bash -lc 'a' && b"],
+    ['pnpm test', 'pnpm test'],
+  ];
+  for (const [cmd, want] of table) assert.equal(unwrapShell(cmd), want, cmd);
+});
+
+test('callFeatures: action keys and normalized commands', () => {
+  const table: [string, Record<string, unknown>, Partial<Features>][] = [
+    [
+      'Bash',
+      { command: "bash -lc 'cd /x && NODE_ENV=test pnpm test --run'" },
+      {
+        toolClass: 'shell',
+        actionKey: 'shell:pnpm test',
+        cmdNorm: 'cd <path> && NODE_ENV=test pnpm test --run',
+      },
+    ],
+    ['Bash', { command: 'sudo /usr/bin/git status' }, { actionKey: 'shell:git status' }],
+    ['Bash', {}, { actionKey: 'shell:', cmdNorm: '' }],
+    [
+      'mcp__browser__navigate',
+      { url: 'x' },
+      { toolClass: 'mcp', actionKey: 'mcp:browser/navigate' },
+    ],
+    ['mcp__claude-in-chrome__navigate', {}, { actionKey: 'mcp:claude-in-chrome/navigate' }],
+    ['Read', { file_path: '/home/dev/a.ts' }, { actionKey: 'read:Read', cmdNorm: 'Read <path>' }],
+    ['Grep', { pattern: 'foo' }, { actionKey: 'search:Grep', cmdNorm: 'Grep foo' }],
+    ['Task', { prompt: 'do it' }, { actionKey: 'agent_internal:Task', cmdNorm: 'Task' }],
+  ];
+  for (const [tool, input, want] of table) {
+    const f = callFeatures(tool, input);
+    assert.equal(f.tool, tool);
+    for (const [k, v] of Object.entries(want))
+      assert.equal(f[k as keyof Features], v, `${tool} ${k}`);
+  }
+  const secret = callFeatures('Bash', { command: 'curl -H "token: abcdefgh12345678" x' });
+  assert.ok(!secret.cmdNorm?.includes('abcdefgh12345678'));
+});
+
+const result = (tool: string, text: string, isError = true, cwd?: string, input = {}) =>
+  resultFeatures(callFeatures(tool, input), text, isError, cwd);
+
+test('outcome: censored, denied, rejected, fail, ok', () => {
+  const table: [string, string, boolean, string | undefined, string][] = [
+    [
+      'Bash',
+      'PreToolUse:Bash hook error: [twice:l-1a2b] Known issue here',
+      true,
+      undefined,
+      'censored',
+    ],
+    ['Read', '[twice:p-9:ctx] hint', false, undefined, 'censored'],
+    ['Bash', 'PreToolUse:Bash hook error: blocked by policy', true, undefined, 'denied'],
+    ['Bash', 'Hook denied this tool call', true, undefined, 'denied'],
+    [
+      'Bash',
+      'Permission to use Bash with command rm x has been denied.',
+      true,
+      undefined,
+      'denied',
+    ],
+    [
+      'Bash',
+      'Permission for this action was denied by the Claude Code auto mode classifier.',
+      true,
+      undefined,
+      'denied',
+    ],
+    ['Bash', 'Exit code 1\nbash: /etc/hosts: Operation not permitted', true, undefined, 'denied'],
+    [
+      'Bash',
+      "Error: EPERM: operation not permitted, open '/etc/x'",
+      true,
+      '/home/dev/app',
+      'denied',
+    ],
+    ['Bash', 'EACCES: permission denied, mkdir /usr/lib/x', true, undefined, 'denied'],
+    [
+      'Bash',
+      'curl: (56) Received HTTP code 403 from proxy after CONNECT',
+      true,
+      undefined,
+      'denied',
+    ],
+    ['WebFetch', '407 Proxy Authentication Required', true, undefined, 'denied'],
+    ['Bash', "The user doesn't want to proceed with this tool use.", true, undefined, 'rejected'],
+    ['Bash', '[Request interrupted by user for tool use]', true, undefined, 'rejected'],
+    ['Bash', 'Exit code 1\nboom', true, undefined, 'fail'],
+    ['Bash', 'all good', false, undefined, 'ok'],
+    // negatives
+    [
+      'Bash',
+      "Error: EPERM: operation not permitted, unlink '/home/dev/app/node_modules/x'",
+      true,
+      '/home/dev/app',
+      'fail',
+    ],
+    [
+      'Bash',
+      "Error: EPERM: operation not permitted, open '/home/dev/app2/x'",
+      true,
+      '/home/dev/app',
+      'denied',
+    ],
+    ['Bash', 'Operation not permitted', false, undefined, 'ok'], // denials need an error
+    ['WebFetch', 'HTTP 403 Forbidden', true, undefined, 'fail'], // not the proxy
+    ['Bash', 'husky - pre-commit hook exited with code 1', true, undefined, 'fail'],
+  ];
+  for (const [tool, text, isError, cwd, want] of table) {
+    assert.equal(result(tool, text, isError, cwd).outcome, want, text);
+  }
+});
+
+test('exit code, error line, test failures', () => {
+  const f = result(
+    'Bash',
+    'Exit code 7\nError: connect ECONNREFUSED 127.0.0.1:5432',
+    true,
+    undefined,
+    {
+      command: 'pnpm test',
+    },
+  );
+  assert.equal(f.exitCode, 7);
+  assert.equal(f.errNorm, 'Error: connect ECONNREFUSED <n>.<n>.<n>.<n>:<n>');
+  assert.equal(f.testFailed, false);
+  assert.equal(f.actionKey, 'shell:pnpm test'); // call features ride on the result
+  const t = result('Bash', 'Exit code 1\nFAIL src/a.test.ts\n1 failed', true, undefined, {
+    command: "bash -lc 'pnpm test'",
+  });
+  assert.equal(t.testFailed, true);
+  assert.equal(
+    result('Bash', 'Exit code 1\n1 failed', true, undefined, { command: 'ls' }).testFailed,
+    undefined,
+  );
+  assert.equal(result('Bash', 'ok', false).errNorm, undefined);
+  assert.equal(result('Bash', 'x'.repeat(500)).errNorm?.length, 200);
+});
+
+test('cause classes, each rule and its negatives', () => {
+  const table: [string, string, string, string?][] = [
+    [
+      'Bash',
+      'Error: connect ECONNREFUSED 127.0.0.1:5432',
+      'service-unavailable',
+      ':5432 postgresql',
+    ],
+    ['Bash', 'connect ECONNREFUSED ::1:6379', 'service-unavailable', ':6379 redis'],
+    [
+      'Bash',
+      'psql: error: connection to server at "localhost" (127.0.0.1), port 5432 failed: Connection refused',
+      'service-unavailable',
+      ':5432 postgresql',
+    ],
+    [
+      'Bash',
+      "ERROR 2003: Can't connect to MySQL server on 'db:3306' (111)",
+      'service-unavailable',
+      ':3306 mysql',
+    ],
+    [
+      'Bash',
+      'curl: (7) Failed to connect to localhost port 5173: Connection refused',
+      'service-unavailable',
+      ':5173 dev-server',
+    ],
+    [
+      'mcp__browser__navigate',
+      'net::ERR_CONNECTION_REFUSED at http://localhost:3000/',
+      'service-unavailable',
+      ':3000 dev-server',
+    ],
+    [
+      'mcp__browser__navigate',
+      'could not connect to http://localhost:8080',
+      'service-unavailable',
+      ':8080 dev-server',
+    ],
+    [
+      'Bash',
+      'MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27017',
+      'service-unavailable',
+      ':27017 mongodb',
+    ],
+    ['Bash', 'connect ECONNREFUSED 10.0.0.5:4444', 'service-unavailable', ':4444'],
+    ['Bash', 'ECONNREFUSED\n    at TCPConnectWrap.afterConnect (node:net:1555:16)', 'unknown'],
+    [
+      'Edit',
+      'File has not been read yet. Read it first before writing to it.',
+      'stated-precondition',
+      'Read',
+    ],
+    [
+      'computer',
+      '<tool_use_error>No page is open. Use `navigate` first.</tool_use_error>',
+      'stated-precondition',
+      'navigate',
+    ],
+    ['Bash', 'Exit code 1\nError: Read it first', 'unknown'], // shell text never states preconditions
+    ['mcp__auth__query', 'call `login` first', 'unknown'],
+    ['WebFetch', 'Please use `setup` first', 'unknown'],
+    [
+      'Bash',
+      'fatal: not a git repository (or any of the parent directories): .git',
+      'wrong-location',
+    ],
+    ['Bash', 'fatal: this operation must be run in a work tree', 'wrong-location'],
+    ['Bash', 'cd: no such file or directory: /x/y', 'wrong-location'],
+    [
+      'Bash',
+      "npm error enoent Could not read package.json: Error: ENOENT: no such file or directory, open '/x/package.json'",
+      'wrong-location',
+    ],
+    ['Bash', 'cat: foo.txt: No such file or directory', 'unknown'],
+    ['Bash', 'bash: line 1: pnpx: command not found', 'missing-dependency', 'pnpx'],
+    ['Bash', 'zsh: command not found: rg', 'missing-dependency', 'rg'],
+    ['Bash', 'sh: 1: tsc: not found', 'missing-dependency', 'tsc'],
+    ['Bash', "Error: Cannot find module 'left-pad'", 'missing-dependency', 'left-pad'],
+    [
+      'Bash',
+      "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from /x",
+      'missing-dependency',
+      'zod',
+    ],
+    ['Bash', "ModuleNotFoundError: No module named 'requests'", 'missing-dependency', 'requests'],
+    [
+      'Bash',
+      "Error: Cannot find module 'sk-abcdefghijklmnop1234'",
+      'missing-dependency',
+      '<secret>',
+    ],
+    [
+      'Edit',
+      'File has been modified since read, either by the user or by a linter.',
+      'stale-state',
+    ],
+    ['Edit', 'String to replace not found in file.', 'stale-state'],
+    ['Bash', 'Error: listen EADDRINUSE: address already in use :::3000', 'stale-state'],
+    ['Bash', "fatal: Unable to create '/x/.git/index.lock': File exists.", 'stale-state'],
+    ['Bash', "error: unknown option '--frozen'", 'flag-or-syntax'],
+    ['Bash', 'grep: unrecognized option --foo', 'flag-or-syntax'],
+    ['Bash', 'tar: invalid argument', 'flag-or-syntax'],
+    ['Bash', '(eval):1: == not found', 'flag-or-syntax'],
+    ['Bash', '(eval):1: foo not found', 'unknown'],
+    ['Bash', 'HTTP 401 Unauthorized', 'auth'],
+    ['Bash', 'error: invalid token', 'auth'],
+    ['Bash', 'src/a.ts:401:5 TypeError: x is undefined', 'unknown'],
+    [
+      'Bash',
+      'Permission for this action was denied by the Claude Code auto mode classifier.',
+      'policy-denial',
+    ],
+    ['Bash', 'Exit code 1\nsomething odd', 'unknown'],
+  ];
+  for (const [tool, text, cls, detail] of table) {
+    const f = result(tool, text);
+    assert.equal(f.causeClass, cls, text);
+    assert.equal(f.causeDetail, detail, text);
+  }
+  assert.equal(result('Bash', 'ECONNREFUSED 127.0.0.1:5432', false).causeClass, undefined);
+  assert.equal(result('Bash', '[twice:l-1] ECONNREFUSED 127.0.0.1:5432').causeClass, undefined);
+});
+
+test('suggested commands come from backticks and $ lines, normalized, capped', () => {
+  assert.deepEqual(suggestedCmds('Run `docker compose up -d` then\n  $ pnpm test --filter 3'), [
+    'docker compose up -d',
+    'pnpm test --filter <n>',
+  ]);
+  assert.deepEqual(suggestedCmds("fix: `bash -lc 'pnpm i'`"), ['pnpm i']);
+  assert.deepEqual(suggestedCmds('no commands here, $5 only'), []);
+  const many = Array.from({ length: 12 }, (_, i) => `\`cmd${'x'.repeat(i)}\``).join(' ');
+  assert.equal(suggestedCmds(many).length, 10);
+  assert.deepEqual(result('Bash', 'Hint: `npm ci`').suggestedCmds, ['npm ci']);
+  assert.equal(result('Bash', '[twice:l-1] run `npm ci`').suggestedCmds, undefined);
+});
+
+test('user tokens: lowercase content words of 3+ chars, max 60, secrets redacted', () => {
+  assert.deepEqual(userTokens('Please use PNPM, not npm! Run `docker compose`'), [
+    'please',
+    'use',
+    'pnpm',
+    'not',
+    'npm',
+    'run',
+    'docker',
+    'compose',
+  ]);
+  assert.deepEqual(userTokens('is it ok?'), []);
+  assert.equal(userTokens(Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ')).length, 60);
+  assert.ok(
+    !userTokens('my key is sk-abcdefghijklmnop1234').some((t) => t.includes('abcdefghijklmnop')),
+  );
+  assert.deepEqual(extractFeatures({ kind: 'user_message', text: 'ok' }), {});
+});
+
+test('the ledger elision marker can never look like a Twice marker', () => {
+  assert.ok(!TWICE_MARKER.test('…[123 chars elided]…'));
+});
