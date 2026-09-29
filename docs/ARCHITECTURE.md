@@ -50,41 +50,98 @@ A fact is not a lesson, a lesson is not a procedure, a procedure is not a policy
 
 ## Canonical model (portability)
 
-Runtimes are adapters. Each one normalizes its native trace into canonical `Event`s: `runtime` (claude-code, codex, lab, mcp, sdk), `agent` and `model`, `workspace`, `actor` (user, agent, tool, environment, twice), `kind`, and `provenance`. Nothing downstream of the adapter reads a vendor format.
+Runtimes are adapters. Each one normalizes its native trace into canonical `Event`s. An event carries:
+- `runtime` (claude-code, codex, lab, mcp, sdk) and `channel` (how the event reached Twice, which decides authority)
+- `agent` and `model`
+- the `workspace` key
+- `actor` (user, agent, tool, environment, twice), `kind` and `provenance`
+
+Tool events carry frozen features:
+- `tool_class`: shell, read, edit, write, search, fetch, mcp or agent_internal
+- `action_key` such as `shell:pnpm test` or `mcp:browser/navigate`, with commands unwrapped from `bash -lc`
+- `outcome`, `exit_code`
+- normalized error, `cause_class` and `cause_detail`
+
+A lesson learned in Claude Code therefore matches the same situation in Codex. Only shell and MCP lessons transfer across runtimes; harness-internal tools stay runtime-scoped. Nothing downstream of the adapter reads a vendor format.
 
 Delivery is the reverse: a **policy IR** (situation matcher + level + message + optional rewrite) compiled per target: Claude Code hooks at runtime, MCP tools for on-demand experience, and static exports (Agent Skills, AGENTS.md, Cursor rules) for runtimes without interception. The IR carries the evidence summary and basis so every target can explain itself.
 
 ## Retrieval: situational, smallest useful set
 
-A `Situation` is what the agent is about to do or just saw: workspace, runtime, agent, tool, action pattern (normalized command / tool + primary input), current error signature, intent text, files, entities, time.
+A `Situation` is what the agent is about to do, or just saw. It includes:
+- workspace key (git remote / root commit, so worktrees and re-clones share experience)
+- runtime, agent and model
+- tool class and action key, plus the current error signature and cause
+- intent text
+- a timestamp
 
-1. **Candidate generation** (bounded, indexed): exact trigger match on (tool, action key); error-signature match; FTS5/BM25 over policy and fact text for intent; one-hop graph expansion from the workspace and touched entities.
-2. **Filtering**: lifecycle state (only `active`, or `shadow` for observation), scope (workspace/runtime/agent), temporal validity (`validTo` unset, not tombstoned).
-3. **Reranking**: `applicability × belief × freshness × specificity`, then a token budget. Default at most 3 items, 600 characters of injected context per event, 1,500 at session start.
+Retrieval depends on **when** it runs:
 
-No embeddings in the core: the lab measures whether lexical + causal + graph retrieval meets the precision bar. The retrieval interface accepts a pluggable semantic scorer if measurement shows it's needed.
+| moment | candidates | never |
+|---|---|---|
+| `post_failure` | exact (action key, cause class, cause detail) lookup | FTS, graph walks |
+| `pre_action` | compiled snapshot keyed by (tool class, action key); decisions only (deny / rewrite) | context (it would arrive after the call ran) |
+| `prompt` | FTS5 over user policies and facts, with a relevance floor (≥ 2 query terms matched, bm25 below a lab-calibrated cutoff); active proactive lessons for the workspace | anything below the floor |
+| `session_start` | active user policies, current facts, proactive lessons (`base_rate ≥ 0.3`) for this workspace and runtime | lessons without proactive evidence |
 
-## Intervention levels (weakest that works)
+Results are filtered by lifecycle state, scope and validity, and ranked by `value × belief × freshness × applicability`. They are capped at 3 items and 600 characters per event (1,500 at session start).
 
-`observe` (shadow: record would-have-fired) → `explain` (only via `twice why`) → `context` (inject a short lesson) → `steer` (deny with the verified resolution; agent retries) → `rewrite` (change the action in transit; read-only tools or approved templates only) → `validate` (check a precondition, deny if unmet) → `block` (irreversible danger only).
+No embeddings in the core. The lab measures whether exact situational keys plus FTS meet the precision bar. The retrieval interface accepts a semantic scorer if measurement says it's needed.
 
-Levels **escalate on evidence**: a lesson delivered as context that the agent ignored and then failed on is escalated to steer. They never escalate on frequency alone. Rewrite and block need human approval unless they are shipped safety templates the user enabled.
+## Intervention levels and timing (weakest that works)
+
+Levels, weakest first:
+- `observe`: shadow; record would-have-fired
+- `explain`: only via `twice why`
+- `context`: inject a short lesson
+- `steer`: deny with the verified resolution; the agent retries
+- `rewrite`: change the action in transit; read-only tools only
+- `validate`: probe a precondition, deny only if unmet
+- `block`: irreversible danger templates only
+
+Rewrite and block require approval.
+
+**Timing is part of the policy.** The default is **post_failure**: "known issue here; resolved N times by R". It needs no prediction, because the failure was observed. Proactive delivery (session start, prompt, pre_action) requires evidence that the failure is common (`base_rate`) or a live probe that confirms the condition. Levels **escalate on evidence**: an actionable context delivery that the agent ignored and then failed on becomes a steer. They never escalate on frequency.
+
+**Closing the loop honestly.** Every hook output carries a `[twice:<id>]` marker. When the transcript is ingested, results carrying that marker are **censored**: they are Twice's own interventions, not observations of the world, and never count as evidence. A deterministic 10% holdout and environment probes keep the "what happens without Twice" side of the comparison alive, so lessons can still go stale.
+
+## Hooks (Claude Code)
+
+- **Entry point:** one bundled `dist/hook.mjs`, no TypeScript at runtime, run with `node --disable-warning=ExperimentalWarning`.
+- **Pre-action reads only a compiled snapshot** (`$TWICE_HOME/hook-index.json`, written atomically on lifecycle changes) plus a per-session spool. It performs no SQLite writes.
+- **Matchers:** settings.json hook matchers are generated from the snapshot, so tools with no policies never spawn a process.
+- **Writes:** the transcript is the only writer of observed events. Hooks append intervention and env_snapshot events. Ingest runs at Stop.
+- **Budgets:** pre-action p95 ≤ 80 ms end to end; post-failure ≤ 120 ms. Timeout 2 s, fail open.
+
+## Learning Lab and the three-arm benchmark
+
+The lab simulates multi-domain environments with hidden conditions: coding, databases, APIs, filesystems, deployment, support workflows and generic tools. Simulated agents (different models, strategies and mistake rates, on different runtimes) work tasks across simulated days, with environment changes, transient errors, wrong fixes, expensive workarounds and injected malicious text.
+
+Lab and reality share the pipeline. The simulator writes Claude Code-format transcripts that the **real adapter** ingests at Stop, and it calls **the same decision function the hook wraps**, with the same JSON in and out. It honors real timing: pre-action context is visible only after the call, a deny costs a model turn, and learning happens at Stop. Compliance per level is a parameter, reported at several settings.
+
+The same task seeds run under three arms:
+1. **no memory**
+2. **conventional memory**: text extracted from the conversation and from observed fixes, top-k by similarity to the prompt, injected at session start and on each prompt, with no verification or decay
+3. **Twice**
+
+Twice has to beat arm 2 on behavior (BENCHMARK.md).
 
 ## Trust invariants
 
-1. **Provenance tiers are hard.** Only `user` statements and `environment`/`tool` outcomes create knowledge. Text the agent *read* (web pages, files, tool output prose) never creates a policy. An LLM may propose; only evidence promotes.
-2. **Learned policies only narrow.** No policy grants permissions, auto-approves a risky call, or encodes a way around a denial.
-3. **Other agents' experience is a prior, not an authority.** A lesson from agent A starts at `candidate` for agent B's runtime until B's own outcomes confirm it (or it's scoped universal by evidence across runtimes).
-4. **Frequency is not truth.** Promotion requires contrastive evidence (failure without the resolution, success with it), not repetition.
-5. **The ledger is immutable.** Forget/correct append invalidation events; derived state is rebuilt. `--purge` redacts raw payloads (for secrets) and records that it did.
-6. **Fail open.** Any hook error, timeout or missing store leaves the agent's action unchanged.
-7. **Local only by default.** No telemetry. Secrets are redacted before storage.
+1. **Provenance tiers are hard, and authority needs a channel.** Every event records its `channel`. User authority requires an attested channel: the live prompt hook or the CLI on a TTY. Backfilled transcript text is `user-said-unattested`, and MCP/SDK teaching is `agent-relayed`: both are candidates only. Text the agent *read* never creates knowledge. An LLM may propose; only evidence promotes.
+2. **Learned policies only narrow.** Resolutions are safety-classified: bypass flags, privilege escalation, destructive commands, remote-code execution and weakened security settings are capped at `explain` forever and never exported. Getting past any denial (permission, classifier, sandbox, proxy, hook) is never a lesson. A rewrite never auto-approves a non-read-only tool.
+3. **Other agents' experience is a prior, not an authority.** It gives a capped prior in a new (workspace, runtime) cell and may produce a post-failure hint immediately. Stronger levels need that cell's own outcomes.
+4. **Frequency is not truth.** Promotion requires held-out, independent, contrastive evidence on recovery attempts.
+5. **The ledger is immutable.** Forget, correct and approve are appended events anchored to immutable event ids; derived state is rebuilt from the ledger. Purge redacts content but keeps a derivation skeleton.
+6. **Twice never learns from itself.** Its own interventions are censored from evidence.
+7. **Fail open.** Any hook error, timeout or missing store leaves the agent's action unchanged.
+8. **Local only by default.** No telemetry. Secrets are redacted before storage.
 
 ## Storage
 
 One SQLite file (`node:sqlite`, WAL, FTS5), `$TWICE_HOME/twice.db`. The ledger table is append-only; all other tables are derived and can be dropped and rebuilt (`twice rebuild`), which a property test checks for equivalence. Graph traversal is adjacency tables + recursive CTEs with bounded depth. No server, no runtime dependencies. The `Store` interface isolates SQL so a server backend can replace it for teams.
 
-Performance budgets: pre-action decision p95 < 150 ms including process start; retrieval < 10 ms at 10k objects; incremental ingest of a session tail < 100 ms; no LLM call on any hook path.
+Performance budgets: pre-action p95 ≤ 80 ms including process start, with no database opened (snapshot); post-failure ≤ 120 ms; retrieval < 10 ms at 10k objects; incremental ingest of a session tail < 100 ms; no LLM call on any hook path.
 
 ## Code layout
 
@@ -106,4 +163,4 @@ src/cli.ts, src/commands/
 - LEARNING_MODEL.md: how candidates are formed, verified, scored, promoted, decayed.
 - GRAPH_SCHEMA.md: tables, edge semantics, rebuild guarantees.
 - VERIFICATION.md, BENCHMARK.md (Phase 2): the lab and the three-arm benchmark.
-- THREAT_MODEL.md (Phase 3): adversarial model and defenses.
+- THREAT_MODEL.md: adversaries, attack surfaces and the defenses that are enforced in code.

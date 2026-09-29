@@ -1,95 +1,128 @@
 # Graph schema
 
-One SQLite database. **The ledger is the only source of truth.** Everything else is derived and can be dropped and rebuilt, and a test proves the rebuild is equivalent.
+One SQLite database (`node:sqlite`, WAL, FTS5). **The ledger is the only source of truth.** Everything else is derived, can be dropped and rebuilt, and a property test proves the rebuild is equivalent.
 
-## Design rules
+The experience graph is a **typed property graph over typed tables**. Most relationships are foreign-key columns, which have one writer and no sync problem. A separate `relations` table exists only for relationships that can't be a column. Every relationship names its reader. Nothing is stored because graphs are fashionable.
 
-1. **Everything that changes state is an event.** That covers agent actions and tool results, user messages, *and* Twice's own interventions and every human governance action: teach, correct, forget, approve, off. Rebuild replays governance too.
-2. **Logical time.** Learning computations use the timestamp of the latest event processed, never the wall clock. Same ledger ⇒ same derived state.
-3. **Deterministic ids.** Derived ids are hashes of their natural keys (`l-` + sha256(key)), so they're stable across rebuilds and machines.
-4. **No edge without a reader.** Every edge type below names the code path that consumes it. If nothing reads an edge, it isn't stored.
+## Rules
+
+1. **Everything that changes state is an event.** That covers agent actions, tool results, user messages, Twice's interventions, environment snapshots and human governance (teach, correct, forget, approve, off, purge).
+2. **Derivation order is a function of content:** `(lts, session_id, event_id)`. `seq` is append order, used only for dedupe and audit. `lts` = the event ts clamped to be non-decreasing within its stream and ≤ ingest time + 5 min, so a future-dated event can't warp logical time.
+3. **Nothing derived depends on "now".** Stored state carries event timestamps (`state_since_lts`, `last_evidence_lts`). Freshness and time-based transitions (degraded for 30 days → retired) are computed at read time. The rebuild dump compares **every** column.
+4. **Deterministic ids:** `prefix + first 16 hex of sha256(key_ver ‖ JSON(key tuple))`. Episode id = h(session, first event id). Incident id = h(failing call id).
+5. **Governance targets immutable anchors**, never derived ids. A governance event names the ledger event that evidences the object (the failing call for a lesson, the user message for a policy or fact), plus the key and `key_ver`. Rebuild re-resolves the target under current code. Unresolvable governance is reported by `twice doctor`, never dropped silently.
+6. **Features are frozen at ingest.** Derivation reads ledger feature columns, not raw payloads, so capping, redaction and purge can't change what a rebuild sees.
 
 ## L0: ledger
 
 ```sql
 events(
-  seq        INTEGER PRIMARY KEY AUTOINCREMENT,  -- total order
-  id         TEXT UNIQUE NOT NULL,               -- adapter id; dedupes re-ingest
-  ts         TEXT NOT NULL,                      -- event time (ISO)
-  session_id TEXT NOT NULL,
-  runtime    TEXT NOT NULL,   -- claude-code | codex | lab | mcp | sdk | cli
-  agent      TEXT,            -- e.g. claude-code, lab:agent-b
-  model      TEXT,
-  workspace  TEXT,            -- project root
-  actor      TEXT NOT NULL,   -- user | agent | tool | environment | twice
-  kind       TEXT NOT NULL,   -- user_message | tool_call | tool_result | usage | interrupt
-                              -- | intervention | outcome_report | teach | correct | forget
-                              -- | approve | off | purge
-  provenance TEXT NOT NULL,   -- user-said | agent-action | observed-outcome | read-content
-                              -- | twice | llm-proposed
-  sidechain  INTEGER NOT NULL DEFAULT 0,
-  payload    TEXT NOT NULL,   -- JSON; secrets redacted before insert; tool output capped at 4 KB
-  purged     INTEGER NOT NULL DEFAULT 0
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT UNIQUE NOT NULL,          -- canonical id shared by hook and transcript paths (below)
+  ts TEXT NOT NULL, lts TEXT NOT NULL,
+  session_id TEXT NOT NULL, stream TEXT NOT NULL,   -- stream: main or subagent file
+  runtime TEXT NOT NULL,            -- claude-code | codex | lab | mcp | sdk | cli
+  channel TEXT NOT NULL,            -- cli-tty | hook-user-prompt | hook-tool | transcript-backfill | mcp | sdk | lab
+  agent TEXT, model TEXT, workspace TEXT,
+  actor TEXT NOT NULL,              -- user | agent | tool | environment | twice
+  kind TEXT NOT NULL,               -- user_message | tool_call | tool_result | usage | interrupt | intervention
+                                    -- | env_snapshot | teach | correct | forget | approve | off | purge
+  provenance TEXT NOT NULL,         -- user-said | user-said-unattested | agent-action | observed-outcome
+                                    -- | read-content | twice | agent-relayed | llm-proposed
+  sidechain INTEGER NOT NULL DEFAULT 0,
+  ref_call_id TEXT,                 -- tool_result/intervention -> its call
+  -- frozen features (NULL when not applicable)
+  tool TEXT, tool_class TEXT, action_key TEXT, cmd_norm TEXT, outcome TEXT, exit_code INTEGER,
+  err_norm TEXT, cause_class TEXT, cause_detail TEXT, test_failed INTEGER, message_id TEXT, tokens REAL,
+  feat_ver INTEGER NOT NULL,
+  payload TEXT NOT NULL,            -- JSON, secrets redacted; tool output capped to first 1 KB + last 3 KB
+  purged INTEGER NOT NULL DEFAULT 0
 )
 ```
 
-SQLite triggers make it append-only: `DELETE` is forbidden, and `UPDATE` is only allowed as `purge`, which sets `payload = '{"purged":true}'`, `purged = 1` and nothing else. The purge itself is appended as a `purge` event naming the redacted ids.
+**Canonical ids.** Both the transcript adapter and the hooks derive them from native ids:
+
+| event | id |
+|---|---|
+| tool call | `{rt}:{session}:call:{tool_use_id}` |
+| tool result | `{rt}:{session}:result:{tool_use_id}` |
+| user message | `{rt}:{session}:user:{uuid}:{i}` |
+| usage | `{rt}:{session}:usage:{message_id}` |
+| intervention | `twice:{session}:{tool_use_id or prompt id}:{lesson/policy id}:{hook event}` |
+
+For runtimes with transcripts, the **transcript is the only writer** of user, tool and usage events. Hooks append only intervention and env_snapshot events. Inserts use `ON CONFLICT(id) DO NOTHING`.
+
+**Append-only, enforced by triggers.** Set `PRAGMA recursive_triggers = ON`, otherwise REPLACE bypasses the triggers.
+- `BEFORE DELETE` → abort.
+- `BEFORE UPDATE` → abort, unless it's a purge. A purge flips `purged` 0 → 1 and replaces `payload` with a content-free skeleton, leaves every other column unchanged, and requires a `purge` event naming this id to exist.
+- governance, intervention and env_snapshot events are not purgeable.
+- The triggers guard against bugs; they are not tamper-proofing (see THREAT_MODEL.md).
 
 ## L1: experience
 
 ```sql
-episodes(id, session_id, runtime, agent, model, workspace, intent, started_at, ended_at,
-         outcome, outcome_signals JSON, cost JSON, first_seq, last_seq)
-incidents(id, episode_id, tool, action_key, signature, cause_class, cause_detail,
-          resolution_kind, resolution_key, resolution_detail, failed_attempts, denied,
-          interventions JSON, cost JSON, event_ids JSON, ts)
+actions(event_id PK, session_id, stream, episode_id, ord, lts, workspace, runtime, channel, agent,
+        tool, tool_class, action_key, cmd_norm, outcome, cause_class, cause_detail, err_norm,
+        unit_id, censored)
+  -- idx (workspace, action_key, lts), (session_id, ord), (unit_id)
+episodes(id, session_id, runtime, agent, model, workspace, intent, started_lts, ended_lts, closed,
+         outcome, outcome_signals JSON, cost JSON)
+incidents(id, episode_id, fail_event_id, action_key, cause_class, cause_detail, err_norm,
+          resolution_kind, resolution_steps JSON, resolution_key, resolved_event_id,
+          safety /* safe | unsafe | read-suggested */, unit_id, failed_attempts, cost JSON, lts)
 ```
 
-## L2–L5: knowledge (separate tables, not one memory table)
+`actions.episode_id → episodes.id` and `incidents.episode_id → episodes.id` are the `occurred_in` edges. `unit_id` = h(workspace, floor(lts / 30 min)) is the independence edge.
+
+## L2–L5: knowledge
 
 ```sql
-entities(id, kind, name, UNIQUE(kind, name))          -- workspace, tool, service, file, person
-facts(id, kind /* fact | preference */, subject, value, workspace, authority, confidence,
-      valid_from, valid_to, recorded_at, state)
-lessons(id, key UNIQUE, workspace, runtime, tool, action_key, cause_class, cause_detail,
-        signature, resolution_kind, resolution_key, resolution_text,
-        state, level, approved, belief, necessity, freshness, value,
-        counts JSON /* a,b,c,d, hits, misses, followed_*, ignored_*, sessions, agents */,
-        formed_at, last_evidence_at)
-policies(id, basis /* user | lesson */, basis_id, text, level, trigger JSON, scope JSON,
-         state, authority, verification)
-procedures(id, name, steps JSON, preconditions JSON, cost JSON, state)   -- Phase 3
-hypotheses(id, statement, cause_class, workspace, support JSON, state)    -- Phase 3
-evidence(object_id, dimension, event_id, episode_id, session_id, agent, runtime, weight, ts,
-         UNIQUE(object_id, dimension, event_id))
-interventions(id, policy_id, event_id, session_id, level, mode /* live | shadow */, outcome)
-changes(seq, ts, object_id, action, from_state, to_state, reason)      -- audit, rebuildable
-tombstones(object_key, event_id)                                         -- from forget events
-fts(object_id, text)                                                     -- FTS5 over lessons, policies, facts
+facts(id, kind /* fact | preference */, workspace, subject_key, subject_text, value, authority,
+      source_event_id, valid_from_lts, valid_to_lts, superseded_by, state)
+policies(id, workspace, subject_key, polarity, text, level, at, authority, verification,
+         source_event_id, state, state_since_lts)                 -- user-taught and correction-derived only
+lessons(id, key_ver, tool_class, action_key, cause_class, cause_detail, resolution_kind,
+        resolution_key, resolution_steps JSON, safety, text)         -- identity, no scope, no state
+lesson_cells(lesson_id, workspace, runtime, state, level, at, approved,
+             a, b, c, d, heldout_a, heldout_b, heldout_c, heldout_d,
+             alpha, beta, base_rate_hits, base_rate_n,
+             followed_success, followed_failure, ignored_success, ignored_failure,
+             units, formed_lts, state_since_lts, last_evidence_lts, evidence_cutoff_lts,
+             PRIMARY KEY (lesson_id, workspace, runtime))
+evidence(object_id, cell_key, dimension, event_id, unit_id, runtime, lts,
+         UNIQUE(object_id, cell_key, dimension, event_id))       -- discrete dimensions only
+interventions(event_id PK, object_id, session_id, ref_call_id, level, at, mode /* live | shadow | holdout */,
+              probe, compliance /* followed | ignored | pre_treated | unobserved | unactionable */, outcome)
+relations(src, type, dst, lts, event_id, PRIMARY KEY (src, type, dst))
+changes(object_id, cell_key, lts, action, from_state, to_state, reason, event_id)
+fts USING fts5(text, kind UNINDEXED, object_id UNINDEXED, tokenize='porter unicode61')
 ```
 
-## Edges
+Lesson-derived policies are **not stored**. They are compiled at retrieval time from the lesson and its cell (text template by cause class, level and timing from the cell). That keeps one source of truth.
 
-`edges(src, type, dst, weight, valid_from, valid_to, event_seq, PRIMARY KEY(src, type, dst))`
+## Relationships and their readers
 
-| type | from → to | meaning | read by |
-|---|---|---|---|
-| `occurred_in` | incident → episode | the incident happened during this episode | `why` (session list), episode cost roll-ups |
-| `learned_from` | lesson/policy/fact → incident or event | where the knowledge came from | `why`, provenance checks, forget cascades |
-| `derived_from` | policy → lesson, hypothesis → lesson | a behavior directive and its evidence basis | lifecycle (policy follows lesson state), `why` |
-| `applies_to` | lesson/policy/fact → entity (workspace, tool, file) | scope anchor | retrieval candidate generation |
-| `caused_by` | lesson → entity (service, dependency) | the condition behind the failure | retrieval ("what depends on postgres"), invalidation when the entity changes |
-| `resolved_by` | lesson → procedure | a multi-step resolution | procedural retrieval (Phase 3) |
-| `verified_by` | lesson → episode | an episode whose outcome confirmed it after delivery | `why` ("worked 4 times"), belief |
-| `invalidated_by` | lesson/fact → event | a correct/forget/env-change event that undercut it | lifecycle, `why` |
-| `supersedes` | fact → fact, lesson → lesson | the newer replaces the older (older gets `valid_to`) | temporal filtering in retrieval |
-| `contradicts` | lesson ↔ lesson, fact ↔ fact | incompatible claims, both kept | consolidation, `why`, belief |
-| `alternative_to` | lesson ↔ lesson | same condition, different resolution | cost-aware choice (value) |
-| `depends_on` | policy/lesson → fact | relies on this fact; a fact change triggers revalidation | lifecycle |
-| `about` | fact → entity | subject anchor | retrieval |
+| relationship | stored as | read by |
+|---|---|---|
+| occurred_in (action/incident → episode) | `episode_id` columns | `why` session list, cost roll-ups |
+| learned_from (lesson → incidents) | `incidents` matched on lesson key | `why` evidence chain |
+| verified_by (cell → delivered episodes) | `evidence` rows (`delivered_followed_success`, `shadow_hit`) | `why` ("worked 4 times"), belief |
+| scope (applies_to) | `lesson_cells.workspace/runtime`, `facts.workspace`, `policies.workspace` | retrieval filter |
+| supersedes (fact → fact, policy → policy) | `superseded_by` / `valid_to_lts` | temporal filtering, `why` |
+| alternative_to (sibling lessons) | view `lesson_siblings` (same tool, action key, cause, detail) | value-based choice |
+| contradicts (policy ↔ policy, fact ↔ fact, lesson ↔ lesson with inverse variants or a user "never R") | `relations` | delivery picks the newest; `why` shows both |
+| confounded_by (lesson → lesson), Phase 3 | `relations` | candidate selection, `why` |
+| depends_on (cell → env files) | `evidence` of kind `env_dependency` + env_snapshot events | revalidation |
+| invalidated_by (object → governance/env event) | `changes.event_id` | lifecycle audit, `why` |
 
-Traversal is bounded: depth ≤ 2 on hook paths, ≤ 3 in `why`/consolidation, using indexed recursive CTEs.
+## Forget, correct, purge
+
+- **forget** sets `evidence_cutoff_lts` on the object. All evidence at or before the cutoff is ignored, and the object can re-form only from strictly later evidence under normal thresholds. The ledger keeps the history.
+- **correct** appends a user-taught policy or fact that `contradicts` the object, and sets the object's cell to degraded.
+- **purge** is for secrets: it redacts raw content and keeps the derivation skeleton, so a rebuild stays equivalent.
 
 ## Rebuild guarantee
 
-`rebuild()` drops every derived table and replays `events` in `seq` order through the same pipeline: segmentation, incidents, learning, governance, lifecycle. The canonical dump of derived state (sorted rows, computed timestamps excluded) must equal the dump before the rebuild. This is property-tested on the Learning Lab's generated ledgers.
+`rebuild()` drops every derived table and derives from the ledger in derivation order. **Incremental derivation must equal batch.** New events mark their sessions dirty; dirty sessions are re-segmented, and their deterministic-id rows are deleted and reinserted. Affected lesson cells (those whose action keys or resolution keys appear) are re-folded from `actions` with indexed queries.
+
+The property test ingests each lab ledger in 20 random session orders and chunkings, including a backfill arriving after live events, and requires a byte-equal dump against a fresh rebuild.

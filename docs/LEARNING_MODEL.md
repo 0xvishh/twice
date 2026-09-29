@@ -1,170 +1,230 @@
 # Learning model
 
-How Twice turns raw events into verified experience, and how that experience gains or loses belief. Everything here is deterministic and testable; thresholds are named constants in `src/learn/` and every one is exercised by the Learning Lab.
+How Twice turns raw events into verified experience, and how that experience gains or loses belief. Everything here is deterministic and testable. Thresholds are named constants in `src/learn/`, and every one is exercised by the Learning Lab.
+
+Revision 2 incorporates the architecture red team, which changed the trial population, the delivery timing, the gates and the trust model.
+
+## 0. What Twice must beat
+
+A conventional memory system extracts text from conversations, retrieves it by similarity to the prompt, and injects it. It can help at the second occurrence of a problem if the prompt happens to resemble the stored text. It never verifies anything, it forgets nothing, and it cannot act at the moment a failure happens.
+
+Twice's edges, and the design choices that exploit them:
+
+1. **Situational triggering.** The error signature itself is the retrieval key, so help arrives right after the failure, whatever the prompt said (§7).
+2. **Verification.** Contrastive evidence on recovery attempts, held-out gates, and independence units (§4). Fewer false lessons.
+3. **Decay by evidence.** When the condition disappears, belief and state follow (§6). Fewer stale lessons.
+4. **Enforcement.** Steer and rewrite get higher compliance than context, used only where evidence warrants it (§7).
+5. **Cost-awareness.** The cheaper of two working fixes wins (§5).
 
 ## 1. Episodes (L1)
 
-**Segmentation.** In each session, a human user message starts a new episode; it ends at the next human message or session end. Subagent (sidechain) streams attach to the parent episode that was open when they started. Injected text (system reminders, command output, task notifications) never starts an episode.
+**Derivation order** is `(lts, session_id, event_id)`. `lts` is the event timestamp, clamped to be non-decreasing within a stream and at most 5 minutes after ingest time. Derivation never depends on ingest order.
 
-**Episode fields.** `intent` (first 200 chars of the user message), `workspace`, `runtime`, `agent`, `model`, event range, `attempts` (tool calls grouped by action key), `incidents`, `interventions`, `outcome`, `cost`.
+**Segmentation.** Within a session, a human user message (attested or unattested, never injected text or subagent prompts) opens an episode, which lasts until the next one. Subagent streams attach to the episode open when they started. The last episode of a session stays `open` until the next user message or a session end.
 
-**Outcome** is classified from signals, not guessed:
+**Episode fields.** `intent` (first 200 chars), `workspace` key, `runtime`, `agent`, `model`, `outcome`, `cost`, `closed`.
 
-| success signals | failure signals |
-|---|---|
-| last incident resolved; a test run passes after a failure; `git commit` succeeds; next user message is an acknowledgement ("thanks", "works", "perfect") | user interrupt; next user message is a correction; a revert (`git revert/reset/restore/checkout --`); episode ends on an unresolved failure |
+**Outcome.**
+- **Success signals:** the last incident resolved; tests pass after a failure; `git commit` succeeds; the next user message is a short acknowledgement (≤ 8 words, no negation or correction tokens such as but/still/not/again).
+- **Failure signals:** an interrupt; the next message is a correction; a revert; the episode ends unresolved.
+- Values: `success | failure | abandoned | unknown`, with the deciding signals. Outcome and cost are consumed only once the episode is closed.
 
-`outcome ∈ {success, failure, abandoned, unknown}` with the list of signals that decided it.
+**Cost** = weighted tokens (cache reads 10%, max per `message_id`), tool calls, retries, wall-clock time, human interventions, diff size.
 
-**Cost.** Weighted tokens (cache reads at 10%), tool calls, retries (re-attempts of an action key after it failed), wall-clock time, human interventions (corrections, interrupts, rejections), diff size (characters written by edit tools).
+## 2. Actions and incidents
 
-## 2. Incidents
+Every tool call becomes an **action**:
+- `tool_class` ∈ shell · read · edit · write · search · fetch · mcp · agent_internal
+- `action_key`, e.g. `shell:pnpm test`, `mcp:browser/navigate`, `read:Read`. Commands are unwrapped from `bash -lc`/`sh -c`.
+- `outcome` ∈ ok · fail · denied · rejected · **censored**. Censored means Twice blocked it; recognized by the `[twice:…]` marker.
+- `cause_class`, `cause_detail`, and the normalized error `err_norm`.
 
-An incident is the failure → … → resolution chain inside an episode:
+Features are extracted **once at ingest** from full redacted text and frozen on the ledger row.
 
-- **Trigger action** `A`: tool + normalized action key + input pattern (e.g. `Bash · pnpm test`).
-- **Failure** `S`: normalized error signature and its **cause class** (below).
-- **Failed attempts**: related actions that failed with the same class before resolution.
-- **Interventions** between failure and resolution, by actor: `human` (a user message), `twice` (a delivered policy), `agent` (its own exploration), `environment`.
-- **Resolution** `R`, one of:
-  - `prerequisite`: another action ran successfully, then the *same* `A` succeeded.
-  - `variant`: a small change to `A` (≤ 4 tokens) succeeded.
-  - `human-instructed`: a user message between failure and success contained the instruction the agent then followed.
-  - `path-fix`, `code-change`, `retry`: recorded, but **never** a learning candidate (task-specific or transient).
-  - `unresolved`.
-- **Denied** incidents (permission / classifier denials) are recorded and never produce a candidate: getting past a denial is not a lesson.
+An **incident** is `fail_S(A)` → … → resolution, inside one episode:
 
-**Cause classes** (deterministic rules on `S` and `R`): `service-unavailable` (connection refused + port; well-known ports named), `stated-precondition` (the error names the fix: "use `navigate` first", "Read it first"), `wrong-location`, `missing-dependency`, `stale-state` (modified since read, lock held, address in use), `flag-or-syntax`, `auth`, `policy-denial` (excluded), `unknown`. The class drives the explanation template and the invalidation conditions.
+- **Probes are never resolutions.** These are read-only commands, status checks, `--version`/`--help`, echo, which, env, `git status/log/diff`, `docker ps/logs`, `pg_isready`, `ps`, `lsof` and similar. `sleep`/`wait` may be a suffix of R but never all of R.
+- **Resolution kinds:**
+  - `prerequisite`: an ordered list of 1–3 successful mutating actions, then the *same* A succeeds.
+  - `variant`: a change of ≤ 4 tokens to A, and it succeeds.
+  - `human-instructed`: a user message arrives between the failure and the success, and the successful action contains a token of ≥ 3 characters that appears in the message but not in A.
+  - `path-fix`, `code-change`, `retry`, `unresolved`, `exploration` (more than 3 mutating steps): recorded, never learned from.
+- **Excluded.** Incidents whose failure is `denied` (permission, classifier, sandbox EPERM/"Operation not permitted", proxy 403/407, any hook block) or `censored` never form candidates.
 
-## 3. Candidates (L4 hypotheses)
+**Cause classes** (deterministic rules):
+- `service-unavailable`: connection refused plus host:port. `cause_detail` names the port, and well-known ports name the service.
+- `stated-precondition`: only from built-in harness tool errors such as "Read it first" or "use navigate first". Never from shell, MCP or web text.
+- `wrong-location`, `missing-dependency`, `stale-state`, `flag-or-syntax`, `auth`, `policy-denial` (excluded), `unknown`.
 
-From every `prerequisite`, `variant` or `human-instructed` incident, Twice forms a **causal candidate**:
+**Safety of R.** R is classed `unsafe` if it contains any of:
+- privilege escalation: sudo, doas, su
+- remote execution: `curl|wget … | sh`, eval, `bash -c "$(…)"`, npx/dlx of a package that isn't in the lockfile, or executing a file created in the same episode
+- destructive commands: `rm -rf`, `git reset --hard`, `git clean -f`, `git push --force`, `git checkout -- .`
+- check bypasses: `--no-verify`, `--force`, `-k/--insecure`, `--unsafe-perm`, `--break-system-packages`, `--dangerously-*`, `--skip-*`, `--ignore-*`, `--allow-*`, `--passWithNoTests`, `|| true`
+- weakened security settings: `chmod 777`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `GIT_SSL_NO_VERIFY`
+- a change to a permission-bearing input field
 
-```
-condition   workspace W, runtime, tool, action key A
-cause       class + detail            e.g. service-unavailable :5432 (PostgreSQL)
-failed      A → S
-resolution  R                          e.g. prerequisite: docker compose up -d
-outcome     A succeeds after R
-scope       W (widened only by evidence from other workspaces)
-invalidate  e.g. "A succeeds without R" (condition gone), "R done, A still fails with S"
-```
+Unsafe lessons are capped at `explain` for life and are never exported. R is `read-suggested` if its normalized command appeared verbatim in a tool result or fetched text earlier in the episode. That caps it at context and is shown in `why`.
 
-Its key is `(scope, A, cause class, R)`. Repeated incidents add evidence to the same candidate; they don't create new ones.
+**Independence unit** = (workspace key, 30-minute window of the failure). Incidents in one unit (parallel sessions, worktrees, orchestrated agents) collapse to a single observation using the majority outcome. "Distinct sessions" everywhere means distinct units at least 6 hours apart.
 
-## 4. Contrastive verification (frequency is not truth)
+## 3. Candidates
 
-For a candidate, Twice looks at **every occurrence of `A` in scope** across the ledger (all episodes, all agents) and asks whether `R` changes the outcome:
+A clean `prerequisite`/`variant`/`human-instructed` incident forms or updates a **lesson**. Its identity has no scope in it: `(tool_class, action_key, cause_class, cause_detail, resolution_kind, R normalized set)`. R's command key plus flag set, ignoring positional service names.
 
-- **treated**: `R` happened earlier in the same episode (after the previous failure of `A`, or within the previous 10 actions). For variants: `A`'s input contains the variant change.
-- **outcome**: `ok`, `fail_S` (same cause class), `fail_other`.
+State lives in **lesson cells**: one per `(lesson, workspace, runtime)`. The same lesson can be active in one runtime or workspace and shadow in another.
 
-| | ok | fail_S |
+## 4. Verification: contrastive, on recovery attempts, held out
+
+**Trial population.** For a lesson cell, a trial is the **next attempt of A after a `fail_S(A)`** in the same episode.
+- `treated`: at least one step of R succeeded between that failure and the attempt. No action-count window.
+- `untreated`: no R in between.
+- `fail_other` attempts and censored attempts are dropped.
+- An untreated retry counts only if the time between failure and retry is at least half the median time of the treated chains. A 1-second blind retry says little about a slow-starting service.
+
+| | attempt ok | attempt fail_S |
 |---|---|---|
 | treated | a | b |
 | untreated | c | d |
 
-`p_t = (a+1)/(a+b+2)`, `p_u = (c+1)/(c+d+2)`, lift `= p_t − p_u`, with Beta variances `v = p(1−p)/(n+3)`. Evidence is **contrastive** when:
+**Pooled prior.** Good agents rarely retry blind, so `c + d` is often 0–1. When `c + d < 2`, `p_u` uses `Beta(1 + 2p̄, 1 + 2(1 − p̄))`, where `p̄` is this cause class's blind-retry success rate over the whole ledger. Defaults, refit in the lab:
 
-- `lift ≥ 0.3`
-- `z = lift / √(v_t + v_u) ≥ 1.64` (one-sided 95%)
-- `a ≥ 2` and `d ≥ 2`
-- the failure → `R` → success chain appears in **≥ 2 distinct sessions**
+| cause class | p̄ |
+|---|---|
+| service-unavailable | 0.15 |
+| stated-precondition | 0.05 |
+| flag-or-syntax | 0.05 |
+| missing-dependency | 0.05 |
+| stale-state | 0.40 |
+| unknown | 0.30 |
 
-What this rejects:
-- **Accidental correlation.** `ls` often precedes success, but it precedes failures just as often, so its lift is about 0.
-- **Transient errors.** Untreated retries succeed, so `p_u` is high.
-- **Wrong fixes.** The treated case still fails, so `b` is high.
-- **Repetition.** Twenty identical runs of the same action are one kind of evidence, not twenty.
+**Held-out gate.** The formation set `F` (the first 2 independent units that created the lesson) counts as *support only*. The contrastive test runs on units outside `F`. It requires held-out `a + b ≥ 2`, plus:
+- `lift = p_t − p_u ≥ 0.3`, and
+- `z = lift / √(v_t + v_u) ≥ 2.04` (one-sided α = 0.05, corrected for about 5 repeated looks).
 
-**Temporal holdout.** Only occurrences **after** the candidate formed count toward *verification*. Earlier ones count toward *support*. This is how backfilled history gets a retrospective shadow period without circular reasoning.
+**What this rejects:**
+- transient errors: blind retries succeed, so `p_u` is high
+- wrong fixes: `b` is high
+- coincidences on rare commands: nothing is held out yet
+- a single outage seen by 5 parallel sessions: one unit
+- probes credited as fixes: probes are never R
 
-## 5. Evidence dimensions
+**Confounding.** Deferred to Phase 3: when another mutating action F co-occurs with R in ≥ 80% of treated trials, compare lift(R) against lift(F-only) and keep the minimal sufficient set.
 
-Evidence rows are typed and point at ledger events:
+**Base rate (proactivity).** `base_rate` = the fraction of the last 20 units whose **first** A (with R not already done in that session, uncensored) failed with S. It decides *when* a verified lesson may act (§7), not whether it's true.
 
-| dimension | meaning | effect |
-|---|---|---|
-| `failure` | untreated `A` failed with `S` | support (d) |
-| `resolution` | failure → `R` → success chain | support; independent per session |
-| `treated_success` / `treated_failure` | `R` done, then `A` ok / still failed | a / b |
-| `untreated_success` | `A` ok without `R` | necessity ↓ (c) |
-| `shadow_hit` / `shadow_miss` | while shadow: would have fired, then failed / succeeded | verification |
-| `delivered_followed_success` | Twice intervened, agent complied, `A` ok | strong verification |
-| `delivered_followed_failure` | complied, still failed | strong counterevidence |
-| `delivered_ignored_failure` | agent ignored it and failed | support + escalation signal |
-| `delivered_ignored_success` | ignored it and succeeded | necessity ↓ |
-| `human_confirmed` / `human_rejected` | `twice approve` / `off` / `correct` | authority |
-| `cross_agent` | confirmation from a different agent or runtime | transfer weight |
+## 5. Evidence and scores
 
-**Derived scores.** All in [0,1], explicit and unit-tested.
+Discrete evidence rows point at ledger events:
+- `resolution`: an independent failure → R → success chain
+- `shadow_hit` / `shadow_miss`
+- `delivered_*`: followed/ignored × success/failure, plus `unactionable` and `pre_treated`
+- `human_confirmed` / `human_rejected`
+- `cross_agent`
+
+The 2×2 counts are counters on the cell.
+
+**Scores:**
 
 - **belief** = mean of `Beta(α, β)`:
-  - `α = α₀ + a + 2·followed_success + 3·human_confirmed`
-  - `β = β₀ + b + 2·followed_failure + 3·human_rejected`
-  - Priors by source: observed (1, 1), user-taught (4, 1), transferred from another agent (1 + ½·(α_src − 1), 1), llm-proposed (0.5, 1).
-- **necessity** = failure rate of untreated `A` over the last 20 occurrences (or 30 days). A drop means the condition went away.
-- **freshness** = `exp(−Δt / halfLife)`. `Δt` is time since the last supporting evidence. `halfLife` is 7 days for candidate, 30 for shadow, 60 for verified, 90 for active with a recent delivered success.
-- **applicability(situation)** = product of scope matches: workspace (1, else 0 unless scope widened), runtime (1 same, 0.8 other), agent/model (1 same, 0.9 other).
-- **value** = `belief × E[cost of the failure episode] − E[cost of R]`. Used to choose between alternative resolutions: the cheaper one wins when both work.
+  - `α = α₀ + a + w_f · followed_success + 3 · human_confirmed`
+  - `β = β₀ + b + 2 · followed_failure + 3 · human_rejected`
+  - `w_f = 2` when the delivery was post-failure (S observed, so the counterfactual failure was real); `2 · base_rate` for proactive deliveries; `0` when a probe said the condition was absent.
+  - Priors: observed (1, 1); attested user-taught (4, 1); transferred `(1 + min(2, ½(α_src − 1)), 1)`, at most 0.75; llm-proposed or agent-relayed (0.5, 1).
+- **lift** on the held-out table. `verified` requires `belief ≥ 0.75` **and** `lift ≥ 0.3`.
+- **necessity** = `d / (c + d)` over the last 10 untreated recovery trials (reactive lessons), or `base_rate` (proactive lessons). Only sessions with no delivery and no R feed it. The 10% holdout arm keeps it measurable.
+- **freshness** (ranking only, computed at read time, never stored) = `2^(−k/10) · 2^(−Δt/180d)`. `k` counts trigger opportunities since the last supporting evidence, so rare-but-valid lessons don't rot on the calendar.
+- **value** = `belief × E[failure episode cost] − E[cost of R]`. It picks between sibling lessons (same condition, different R).
 
-Invariant: counterevidence can never increase belief. Property-tested.
+**Invariants** (property-tested):
+- Counterevidence never increases belief.
+- Uninformative outcomes (probe says absent, pre-treated, unactionable) add nothing.
+- No evidence row may reference a censored result.
 
-## 6. Lifecycle
+## 6. Lifecycle (per cell)
 
 ```
-observed → candidate → shadow → verified → active
-                                    ↑         ↓
-                              revalidating ← (env change, necessity drop, followed_failure)
-                                    ↓
-                                degraded → retired
+observed → tentative → candidate → shadow → verified → active
+                                               ↑          ↓
+                                         revalidating ←───┘
+                                               ↓
+                                           degraded → retired
 ```
 
-| state | enters when | delivers |
+| state | enters when | may deliver |
 |---|---|---|
-| observed | one incident | nothing |
-| candidate | chain seen in ≥ 2 distinct sessions | nothing |
-| shadow | contrastive test passes | records shadow_hit/miss only |
-| verified | ≥ 3 post-formation predictions with hit rate ≥ 0.7 and belief ≥ 0.75 | context (if not yet approved for stronger levels) |
-| active | verified, and level ∈ {context, steer}; rewrite/validate/block need `twice approve` | at its level |
-| revalidating | runtime/model change, ≥ 2 recent `untreated_success`, or any `delivered_followed_failure` | context only |
-| degraded | belief < 0.5, necessity < 0.3 over the last 5 untreated runs, or 2 `delivered_followed_failure` | nothing (visible in `why`) |
-| retired | degraded for 30 days, superseded, `twice off`, or forgotten | nothing |
+| observed | one incident that isn't clean (e.g. unknown cause) | nothing |
+| **tentative** | first **clean** incident: prerequisite/variant, R ok, same A then ok, no edits in between, cause ≠ unknown, R safe | **post-failure hint** only, context level, once per S per episode, worded "seen once, unverified" |
+| candidate | ≥ 2 independent units | post-failure hint |
+| shadow | held-out `a + b ≥ 2` reached (testing starts) | post-failure hint; records shadow hit/miss on its own trigger |
+| verified | contrastive gate passes and `belief ≥ 0.75` | post-failure at its level; proactive only if `base_rate ≥ 0.3` |
+| active | verified, level ≤ steer and reactive (or probe-gated); rewrite, validate, block and proactive steer need `twice approve` | at its level and timing |
+| revalidating | see below | post-failure context, prefixed "may be outdated" |
+| degraded | `belief < 0.5`, necessity < 0.3 over the last 5 untreated trials, or 2 followed_failure | nothing (visible in `why`) |
+| retired | degraded for 30 days (evaluated at read time from `state_since_lts`), `twice off`, or forgotten | nothing |
 
-`revalidating` returns to `active` after 2 fresh supporting outcomes; `degraded` can return to `revalidating` on new supporting evidence.
+Revalidating is entered on any of:
+- a followed_failure
+- R itself failing after delivery
+- ≥ 2 untreated successes in the last 5 holdout sessions
+- a probe reporting the condition absent in 3 of the last 5 matches
+- a change to a file the lesson depends on (env snapshot)
+- for harness-tool lessons only, a major.minor runtime change
 
-**User-taught knowledge** ("in this repo we use pnpm", `twice teach`) has **authority** without **verification**. It goes straight to active at context level with `verification = unverified`. Outcomes can mark it `contradicted` (shown in `why`, flagged for review) but never silently retire it. If it was delivered and the user had to correct the same thing again, it escalates to steer.
+Tentative retracts to observed on its first followed_failure. Revalidating returns to active after 2 fresh supporting outcomes.
 
-## 7. Intervention level selection
+**Deterministic holdout.** For proactive context lessons, when `sha256(session ‖ lesson) mod 10 = 0`, the lesson runs as shadow for that session.
 
-- **Start:** context for lessons; steer when the cause class is `stated-precondition` and the precondition is checkable in session state.
-- **Escalate:** context → steer after 2 `delivered_ignored_failure`.
-- **Never escalate on frequency alone.** Rewrite only for read-only tools or shipped templates; block only for irreversible templates, and both need approval.
-- **De-escalate:** one step on `delivered_followed_failure`.
+**Stale steers.** If a lesson at steer or above has had no uncensored untreated trial in its last 20 deliveries, the next delivery goes out as context, so the world gets observed again.
+
+## 7. Delivery timing and levels
+
+Timing is part of the policy: `at ∈ {session_start, prompt, pre_action, post_failure}`.
+
+- **post_failure** is the default and the highest-precision moment. The signature was observed, not predicted. Example: "[twice:l-…] Known issue here: `pnpm test` fails with connection refused on :5432 (PostgreSQL not running). Resolved in 4 sessions by: `docker compose up -d`. Then retry." If the agent then blind-retries A in the same session, the next PreToolUse on A in that session is a steer. That escalation is session-local and not persisted.
+- **pre_action** emits only a decision:
+  - deny (steer/validate/block) or rewrite; never context, which would arrive too late
+  - steer only for verified lessons whose probe confirms the condition, or whose `base_rate ≥ 0.9` with a recent failure
+  - rewrite only for read-only tools
+- **session_start / prompt** carry context: user-taught policies, facts, and proactive lessons with `base_rate ≥ 0.3`. Budgets are 1,500 and 600 characters.
+
+**Compliance** is observed in the same stream within the next 5 tool calls:
+- `followed` = R succeeds before A is re-attempted
+- `ignored` = A is re-attempted first
+- `pre_treated` = R had already succeeded
+- `unobserved` = neither
+- `unactionable` = delivered after A was already chosen
+
+Only followed and ignored count. Escalation: context → steer after 2 *actionable* ignored_failure. De-escalation: one level per followed_failure.
 
 ## 8. Learning from conversation
 
-Deterministic extraction on each human message (conservative; questions, pleasantries, quoted and pasted text are ignored):
+Extraction runs on each human message. Rejected before extraction:
+- questions
+- pleasantries ("never mind", "no worries", "no problem")
+- third-person habit statements ("it always fails")
+- quoted or fenced text
+- anything beyond the first 3 sentences
 
-- **Explicit instruction** ("from now on", "always", "never", "don't", "use X not Y", `twice teach`) → user-taught `Policy` (or `Preference`), authority user, scope = workspace unless "everywhere/globally".
-- **Correction** ("no, …", "that's wrong, …") → candidate policy; the same correction in a second session makes it active ("never say it twice").
-- **Fact** ("our staging db is X", "X moved to Y", "I already sent the 200") → `Fact` with subject; a new value for the same subject supersedes the old (`validTo`, `supersedes` edge). History is kept.
+Recognized:
+- **Strong explicit instruction** on an **attested channel** (live prompt hook, `twice teach`, `/twice`): markers are "from now on", "always", "never", "remember", "don't … again", "use X not Y". Becomes an **active user-taught policy**: context level, `verification = unverified`, workspace scope unless "everywhere/globally". Twice echoes it ("Twice: noted …") so it can be undone.
+- **Softer correction** ("no, …", "that's wrong, …"): candidate policy. It becomes active when the same instruction (polarity-aware clustering: equal polarity, Jaccard ≥ 0.5, ≥ 1 shared content token of ≥ 4 chars) recurs in a second independent unit. Opposite polarity on the same subject gives `contradicts`, and the newer one wins.
+- **Fact** ("our X is Y", "X moved to Y", "I already …"): `Fact(subject_key, value)`. A new value for the same subject supersedes the old (`valid_to`, `superseded_by`).
+- **Unattested text** (transcript backfill of text the agent could have written) and **agent-relayed teaching** (MCP/SDK `teach`): candidate only. Agent-relayed text becomes user authority only if it overlaps (Jaccard ≥ 0.5) a user prompt in the same session.
+- **Subject keys** (the program, tool and file entities mentioned) let a newer policy supersede an older one on the same subject.
+- **User-taught with ≥ 2 followed_failure:** capped at explain, and asked once at session start: "You told me X; it failed N times with S. Keep? (twice approve / off)".
 
-## 9. Consolidation and decay (Phase 3 detail)
+## 9. Consolidation and decay
 
-A periodic job, which never rewrites the ledger and always emits a reviewable diff:
-- merges equivalent candidates (same key after normalization)
-- marks contradictions (same condition, incompatible resolutions)
-- selects the best alternative by value
-- recomputes scores
-- applies the lifecycle and decays freshness
-- proposes **hypotheses**: abstractions over ≥ 3 active lessons sharing a cause class in one workspace. These are session-start context only, and never replace the concrete lessons.
+The Phase 3 job:
+- merges equivalent lessons (e.g. after a `key_ver` change)
+- marks contradictions
+- picks sibling winners by value
+- applies read-time lifecycle
+- emits a reviewable diff
+
+It never rewrites the ledger. Abstraction hypotheses are **cut** until the lab shows they reduce repeat failures.
 
 ## 10. Where an LLM may help
 
-Optional, off the hot path, and every output is stored as `llm-proposed`:
-- phrasing a cause for the `unknown` class
-- naming an abstraction
-- summarizing an episode for `why`
-
-It never changes a state, a score or a level.
+Optional, off every hook path. It may phrase an `unknown` cause or summarize an episode for `why`. Its output is stored as `llm-proposed` and never changes a state, a score or a level.
