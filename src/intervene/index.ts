@@ -51,10 +51,10 @@ export interface DecideOptions {
   now: string;
   /** Environment probes (default: real TCP/filesystem checks). undefined: unknown. */
   probe?: (p: Probe) => ProbeResult;
+  /** The runtime whose hook this is (default claude-code): its lesson cells are the local ones. */
+  runtime?: 'claude-code' | 'codex';
 }
 
-// ponytail: decide() serves the Claude Code hook; another runtime gets its own entry point.
-const RUNTIME = 'claude-code';
 const BRIEF_CHARS = 1500;
 const PROMPT_CHARS = 600;
 const PROMPT_ITEMS = 3;
@@ -98,6 +98,7 @@ interface Ctx {
   now: string;
   sid: string;
   ws: string;
+  runtime: 'claude-code' | 'codex';
   input: Json;
   probe: (p: Probe) => ProbeResult;
   events: Event[];
@@ -142,6 +143,7 @@ export function decide(db: DatabaseSync, hookInput: unknown, opts: DecideOptions
       now: new Date(opts.now).toISOString(),
       sid,
       ws: workspaceOf(cwd),
+      runtime: opts.runtime ?? 'claude-code',
       input: hookInput,
       probe: opts.probe ?? realProbe,
       events: [],
@@ -199,7 +201,7 @@ function intervention(
     ts: c.now,
     sessionId: c.sid,
     stream: 'main',
-    runtime: RUNTIME,
+    runtime: c.runtime,
     channel: 'hook-tool',
     workspace: c.ws,
     actor: 'twice',
@@ -307,10 +309,10 @@ function proactiveLessons(c: Ctx): CellView[] {
       `SELECT DISTINCT l.action_key AS k FROM lesson_cells c JOIN lessons l ON l.id = c.lesson_id
        WHERE c.workspace = ? AND c.runtime = ? AND c.state IN ('verified', 'active') ORDER BY k`,
     )
-    .all(c.ws, RUNTIME)
+    .all(c.ws, c.runtime)
     .map((r) => str(r.k));
   return keys
-    .flatMap((k) => cellsForAction(c.db, c.ws, RUNTIME, k, c.now))
+    .flatMap((k) => cellsForAction(c.db, c.ws, c.runtime, k, c.now))
     .filter((x) => firm(x) && SPEAKS.has(x.level) && rateOf(x) >= PROACTIVE_BASE_RATE)
     .sort((x, y) => rateOf(y) - rateOf(x) || (x.lessonId < y.lessonId ? -1 : 1));
 }
@@ -444,7 +446,7 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
     ts: c.now,
     sessionId: c.sid,
     stream: 'main',
-    runtime: RUNTIME,
+    runtime: c.runtime,
     channel: 'hook-user-prompt',
     workspace: c.ws,
     actor: 'user',
@@ -530,7 +532,7 @@ function callOf(c: Ctx): Call | undefined {
       ord: 0,
       lts: c.now,
       workspace: c.ws,
-      runtime: RUNTIME,
+      runtime: c.runtime,
       toolClass: f.toolClass ?? null,
       actionKey: f.actionKey,
       cmdNorm: f.cmdNorm ?? null,
@@ -611,7 +613,7 @@ function postFailure(c: Ctx): HookOutput | undefined {
   const best = cellsForFailure(
     c.db,
     c.ws,
-    RUNTIME,
+    c.runtime,
     call.row.actionKey,
     call.row.causeClass,
     call.row.causeDetail,
@@ -723,7 +725,7 @@ function preToolUse(c: Ctx): HookOutput | undefined {
   // 2. Verified lessons about this action: a probe that confirms the condition, or a common
   //    failure (base rate >= 0.9, recent, approved: a proactive steer needs `twice approve`).
   const done = spooled(c, 'call').map((r) => r.data as unknown as ActionRow);
-  for (const cell of cellsForAction(c.db, c.ws, RUNTIME, call.row.actionKey, c.now)) {
+  for (const cell of cellsForAction(c.db, c.ws, c.runtime, call.row.actionKey, c.now)) {
     const l = cell.lesson;
     if (!firm(cell) || l.safety !== 'safe' || !SPEAKS.has(cell.level) || steered.has(l.id)) {
       continue;
@@ -779,7 +781,7 @@ function preToolUse(c: Ctx): HookOutput | undefined {
 function rewrite(c: Ctx, call: Call, ref: string): HookOutput | undefined {
   const path = str(call.toolInput.file_path);
   if (call.tool !== 'Read' || !path || existsSync(path)) return undefined;
-  const cell = cellsForAction(c.db, c.ws, RUNTIME, call.row.actionKey ?? '', c.now).find(
+  const cell = cellsForAction(c.db, c.ws, c.runtime, call.row.actionKey ?? '', c.now).find(
     (x) =>
       firm(x) &&
       x.approved === 1 &&

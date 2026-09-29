@@ -26,6 +26,10 @@ export const NECESSITY_MIN = 0.3;
 export const DEGRADE_FOLLOWED_FAILURES = 2;
 export const ESCALATE_IGNORED_FAILURES = 2;
 export const REVALIDATE_RECOVERIES = 2;
+/** A lesson that speaks up front revalidates when a run of untreated first attempts that all
+ * succeeded had less than this chance under its base rate, and degrades below GONE_P (§6). */
+export const ABSENT_P = 0.05;
+export const GONE_P = 0.01;
 export const COMPLIANCE_WINDOW = 5;
 export const RETIRE_AFTER_MS = 30 * 86_400_000;
 /** User-taught policies are capped at explain after this many followed failures. */

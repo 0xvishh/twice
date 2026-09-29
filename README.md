@@ -1,47 +1,77 @@
 # Twice
 
-AI coding agents make the same mistakes over and over, and nothing turns a failure into a change in behavior. Twice reads what your agents actually did, finds the mistakes they keep repeating and the fixes they keep rediscovering, and (soon) makes sure those mistakes don't happen a third time.
+Your AI agents keep making the same mistakes. Twice is an experience layer for them: it learns from what your agents actually did (which failures recur, which fixes really cleared them, what you told them) and changes their behavior at the moment it matters, so the same mistake doesn't happen a third time.
 
-> **Status: pre-alpha.** Only `twice scan` exists, and only for Claude Code. Expect breaking changes.
+> **Status: pre-alpha.** The learning pipeline, the decision engine and the Learning Lab work end to end, and `twice scan` works on real Claude Code transcripts. The hooks that put Twice in front of a live agent are not installable yet. Expect breaking changes.
 
-## Try it
+## How it differs from a memory layer
+
+A memory layer stores text and retrieves it by similarity to the prompt. It never checks whether a stored fix works, never forgets, and can't act when a failure happens. Twice learns from outcomes instead:
+
+1. **Observe.** Transcripts become an append-only ledger of events: calls, results, user messages, Twice's own deliveries.
+2. **Derive.** Episodes, actions and incidents: `A fails with S` → steps `R` → `A succeeds`. Probes, retries and unsafe steps are never a fix.
+3. **Hypothesize.** One clean incident is a *tentative* lesson. It may give a single hint right after the same failure, worded "unverified".
+4. **Verify.** Belief grows only from held-out evidence: independent sessions where the fix was (or wasn't) applied, a contrastive test against blind retries, and whether delivered hints were followed and worked.
+5. **Act earlier.** A verified lesson that fails often enough speaks at session start; enforcement (deny, rewrite) needs your approval.
+6. **Decay.** When the world changes and the fix stops being needed or stops working, the lesson revalidates and goes quiet.
+
+Unsafe fixes (`curl … | sh`, `--no-verify`, `rm -rf`, …) are never delivered. Another agent's verified lesson reaches a new runtime only as a capped prior. What you teach explicitly ("from now on, always …") is live immediately and can be undone. Every lesson answers `twice why <id>` with every number and the events behind it.
+
+## See it
 
 ```sh
 git clone https://github.com/vishruthsk/twice && cd twice
-pnpm install && pnpm build
-node dist/cli.js scan
+pnpm install
+node src/cli.ts demo
 ```
 
-`twice scan` reads your Claude Code transcripts (`~/.claude/projects`) and prints:
+`twice demo` runs one seeded world through the real pipeline in about a second: an agent hits `pnpm test → ECONNREFUSED :5432`, Twice forms a tentative lesson, verifies it over the next days, hands it to a Codex agent on its first occurrence, refuses a poisoned fix, takes an explicit instruction, goes quiet when Postgres is replaced by SQLite, and compares none vs memory vs Twice on the same seed.
 
-- **Rediscovered fixes**: the same failure solved the same way in several sessions. Your agent had to work it out again each time.
-- **Said twice**: corrections you've had to repeat across sessions.
-- **Repeated failures**: error signatures that recur across sessions, with how often they were recovered and roughly what they cost.
-- **Waste**: blind retries, interrupts, rejected tool calls, and tokens spent inside failure episodes.
+## Benchmark
 
-Every finding also becomes a *candidate lesson* (`twice scan --json`): a hypothesis, the evidence behind it, and the action it suggests. Nothing is enforced yet.
+The Learning Lab (`src/lab/`, [docs/BENCHMARK.md](docs/BENCHMARK.md)) runs simulated agents on 15 scenarios with hidden conditions, identical seeds for every arm. The Twice arm is the production code: Claude Code transcripts through the real adapter, ledger and learner, and the same `decide()` the hooks run. The memory arm is a deliberately generous mem0-style baseline.
 
-| Option | |
+Latest run, 20 seeds × 30 days × 3 agents, equal compliance, means with 95% intervals:
+
+| metric | none | memory | twice |
+|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.98 | 1.09 [1.04, 1.14] | **0.99** [0.95, 1.03] |
+| Human interventions / task ↓ | 0.10 | 0.07 [0.06, 0.08] | **0.02** [0.02, 0.03] |
+| Tokens / successful task ↓ | 8021 | 7764 [7663, 7865] | **6662** [6550, 6774] |
+| False lesson rate ↓ | - | 24.9% | **0.1%** |
+| Harmful actions / task ↓ | 0 | 4.7% | **0** |
+| Stale deliveries after a change ↓ | 0 | 59.5 | **1.6** |
+| Cross-agent cost avoided ↑ | - | -8.4% | 2.8% (target ≥ 50%: **fail**) |
+| Sessions until the first correct delivery ↓ | - | **7.8** | 29.0 |
+
+7 of the 8 Phase 2 pass criteria hold; cross-agent transfer does not yet. Memory delivers help sooner; Twice waits for evidence, and that is where its false-lesson and harm numbers come from. Reproduce (about 4 minutes):
+
+```sh
+node src/cli.ts bench --seeds 20 --days 30 --compliance equal
+```
+
+## Commands
+
+| command | |
 |---|---|
-| `--path <dir>` | transcripts root (default `~/.claude/projects`) |
-| `--min-sessions <n>` | sessions a pattern must appear in (default 3) |
-| `--share` | mask quotes and names so you can post the output |
-| `--json` | full output, including candidate lessons |
+| `twice scan` | report repeated failures, rediscovered fixes and repeated corrections in `~/.claude/projects` (read-only) |
+| `twice ingest` | backfill transcripts into the ledger (`$TWICE_HOME/twice.db`) and derive |
+| `twice rebuild` | drop everything derived and derive it again from the ledger |
+| `twice stats` | counts of events, sessions, episodes and incidents |
+| `twice why <id>` | the evidence behind a lesson, policy or fact |
+| `twice bench` | the three-arm Learning Lab benchmark (`--seeds`, `--days`, `--compliance`) |
+| `twice demo` | the narrated, seeded run above |
+
+From source: `node src/cli.ts <command>` (Node 22.18+). Everything runs locally; nothing leaves your machine.
 
 ## Principles
 
-- **Local-first.** Transcripts never leave your machine. No telemetry, no account.
-- **Read-only until you say otherwise.** Scanning changes nothing. Future guards install only with explicit approval and are removable in one command.
+- **Local-first.** No telemetry, no account, no network calls.
 - **Fail open.** A Twice hook that crashes or times out never blocks your agent.
+- **Precision over recall.** A wrong lesson costs more trust than a missed one.
 - **Glass box.** Every lesson shows why it exists, where it applies, and how to turn it off.
-- **Outcomes, not vibes.** Lessons come from what actually happened (errors that cleared, fixes that stuck, corrections you made), and their effect is measured.
 
-## Roadmap
-
-1. **See**: `twice scan` (now).
-2. **Guard**: turn approved lessons into Claude Code hooks that rewrite, steer, or block, starting in shadow mode.
-3. **Learn**: the loop runs by itself: propose, shadow, promote, re-check, retire.
-4. **Everywhere**: Codex and other agents, plus an MCP server for tools without hooks.
+Design: [ARCHITECTURE](docs/ARCHITECTURE.md), [LEARNING_MODEL](docs/LEARNING_MODEL.md), [GRAPH_SCHEMA](docs/GRAPH_SCHEMA.md), [THREAT_MODEL](docs/THREAT_MODEL.md), [BENCHMARK](docs/BENCHMARK.md), [VERIFICATION](docs/VERIFICATION.md).
 
 ## Contributing
 

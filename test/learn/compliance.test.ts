@@ -272,6 +272,57 @@ test('a probe that says the condition is absent makes a delivery uninformative',
   absent.close();
 });
 
+/** A session whose first `pnpm test` just passes: the condition was absent, nothing treated it. */
+function clean(id: string, start: string) {
+  const s = session(id, { workspace: 'ws-a', start });
+  s.user('run the tests');
+  s.sh('pnpm test');
+  return s.events;
+}
+
+test('untreated first attempts that keep passing revalidate, then degrade, a common lesson', () => {
+  const base = verifiedCorpus(3); // base rate 5 of 5: speaks up front
+  const transitions = (events: Event[]) =>
+    rows(
+      derived(events).db,
+      "SELECT to_state, reason FROM changes WHERE action = 'transition' ORDER BY lts, rowid",
+    ).slice(-2);
+  const gone = transitions([
+    ...base,
+    ...clean('c10', day(10)),
+    ...clean('c11', day(11)),
+    ...clean('c12', day(12)),
+  ]);
+  assert.equal(gone[0]?.to_state, 'revalidating');
+  assert.match(String(gone[0]?.reason), /^condition absent: 2 untreated first attempts in a row/);
+  assert.equal(gone[1]?.to_state, 'degraded');
+  assert.match(String(gone[1]?.reason), /^condition gone: 3 untreated first attempts in a row/);
+  // An occasional pass between failures is what a base rate below 1 looks like: no verdict.
+  const mixed = [
+    ...base,
+    ...clean('m10', day(10)),
+    ...pgFix('m11', day(11)).s.events,
+    ...clean('m12', day(12)),
+  ];
+  const c = cell(derived(mixed).db);
+  assert.ok(c?.state === 'verified' || c?.state === 'active', String(c?.state));
+  // It degraded softly: the failure coming back in fresh independent units revives it.
+  const back = [
+    ...base,
+    ...clean('c10', day(10)),
+    ...clean('c11', day(11)),
+    ...clean('c12', day(12)),
+    ...pgFix('r20', day(20)).s.events,
+    ...pgFix('r21', day(21)).s.events,
+  ];
+  const revived = rows(
+    derived(back).db,
+    "SELECT from_state, to_state FROM changes WHERE action = 'transition' ORDER BY lts, rowid",
+  );
+  assert.ok(revived.some((x) => x.from_state === 'degraded' && x.to_state === 'candidate'));
+  assert.notEqual(revived.at(-1)?.to_state, 'degraded');
+});
+
 test('holdout sessions with untreated successes send an active lesson to revalidating', () => {
   const base = verifiedCorpus(3);
   const id = onlyLesson(derived(base).db);

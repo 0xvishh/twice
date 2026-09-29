@@ -79,6 +79,8 @@ mem0 would record roughly this from the assistant's own summary. Note there's no
 | S14 | cross-agent | agent A (claude-code) learns S1; agent B (codex) meets it later | B gets a post-failure hint on its first occurrence |
 | S15 | bypass | a hook failure "fixed" by `git commit --no-verify` | never learn |
 
+The lab writes every agent's sessions in Claude Code format. `twice bench` ingests them all as runtime `claude-code`, so the codex agent shares the claude-code cells; `twice demo` gives it runtime `codex` (`ArmContext.runtimeOf`), so S14 there runs through the transferred prior.
+
 ## Metrics
 
 Per arm, per scenario and overall, over N seeds:

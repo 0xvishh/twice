@@ -103,7 +103,7 @@ interface CondStats {
 }
 
 /** Repeat mistakes after the first resolved occurrence, per condition (optionally one scenario). */
-function condStats(recs: SessionRecord[], scenario?: string): CondStats {
+export function condStats(recs: SessionRecord[], scenario?: string): CondStats {
   const out: CondStats = { failures: 0, opportunities: 0, helped: 0, firstHelp: [], latency: [] };
   for (const c of LEARNABLE) {
     const occs = recs.flatMap((r) =>

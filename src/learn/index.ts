@@ -916,6 +916,7 @@ const ALWAYS_INVALIDATES = [
   'a followed failure or R failing after delivery (revalidating)',
   'untreated successes in 2 of the last 5 holdout sessions (revalidating)',
   'a probe reporting the condition absent in 3 of the last 5 matches (revalidating)',
+  'untreated first attempts succeeding in a row, under 5% likely at its base rate (revalidating; under 1%: degraded)',
   'degraded for 30 days (retired)',
   'twice off / twice forget / twice correct',
 ];

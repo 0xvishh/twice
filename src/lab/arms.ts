@@ -9,7 +9,7 @@ import { parseTranscript } from '../adapters/claude-code.ts';
 import { unwrapShell } from '../features.ts';
 import { decide } from '../intervene/index.ts';
 import { deriveIncremental } from '../knowledge/index.ts';
-import { openLedger } from '../ledger/index.ts';
+import { type Ledger, openLedger } from '../ledger/index.ts';
 import { commandTokens, errorLine, jaccard, stem, words } from '../text.ts';
 import { type Call, CONDITIONS, describe, type Follow } from './world.ts';
 
@@ -42,6 +42,10 @@ export interface ArmContext {
   projectsRoot: string;
   /** Simulated clock (ISO), updated as the simulator runs: logical time for ingest. */
   clock: { now: string };
+  /** The runtime a session's agent runs on. Default: every session is claude-code (the bench
+   * keeps one runtime, so its codex agent shares the claude-code cells); `twice demo` separates
+   * them, so a codex session reads other agents' lessons as transferred priors. */
+  runtimeOf?: (sessionId: string) => 'claude-code' | 'codex';
 }
 
 export type ArmFactory = (ctx: ArmContext) => Arm;
@@ -297,24 +301,26 @@ export function oracleArm(): Arm {
 // session's transcript, the one the simulator wrote, goes through the real adapter into the ledger
 // and is derived: learning happens at Stop, as in production.
 
-export function twiceArm(ctx: ArmContext): Arm {
+/** The arm plus its ledger (for `twice demo` to read what was learned). */
+export function twiceArm(ctx: ArmContext): Arm & { ledger: Ledger } {
   // A fresh ledger per run: a kept `dir` must not carry the last run's interventions into this one.
   const path = join(ctx.dir, 'twice.db');
   for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
   const ledger = openLedger(path);
   return {
     name: 'twice',
+    ledger,
     hook(event, input) {
       const now = ctx.clock.now;
+      const runtime = ctx.runtimeOf?.(String(input.session_id)) ?? 'claude-code';
       // The lab has no real environment to probe (its conditions are simulated), so every probe
       // is unknown and no probe-gated steer fires.
-      const { output, events } = decide(ledger.db, input, { now, probe: () => undefined });
+      const { output, events } = decide(ledger.db, input, { now, probe: () => undefined, runtime });
       if (events.length) ledger.append(events, { now });
       if (event === 'Stop') {
         const file = String(input.transcript_path);
-        ledger.append(parseTranscript(file, readFileSync(file, 'utf8'), new Set()).events, {
-          now,
-        });
+        const text = readFileSync(file, 'utf8');
+        ledger.append(parseTranscript(file, text, new Set(), runtime).events, { now });
         deriveIncremental(ledger);
       }
       return output;

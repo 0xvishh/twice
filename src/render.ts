@@ -1,4 +1,5 @@
 import { styleText } from 'node:util';
+import type { Why } from './learn/index.ts';
 import type { ScanResult } from './mine.ts';
 import { maskFix, maskSignature } from './text.ts';
 
@@ -89,4 +90,94 @@ export function renderJson(r: ScanResult): string {
     null,
     2,
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// `twice why`: the glass box. Every section of learn.why, compact; every number names its events.
+
+function n2(x: number): string {
+  return Number.isInteger(x) ? String(x) : x.toFixed(2);
+}
+
+function kv(r: Record<string, unknown>, keys: string[]): string {
+  return keys
+    .filter((k) => r[k] !== null && r[k] !== undefined && r[k] !== '')
+    .map((k) => `${k} ${String(r[k])}`)
+    .join(' · ');
+}
+
+export function renderWhy(w: Why): string {
+  const out: string[] = [];
+  const MAX = 20;
+  const section = (title: string, lines: string[]) => {
+    const more = lines.length > MAX ? [`… ${lines.length - MAX} earlier (--json for all)`] : [];
+    out.push(
+      '',
+      `${title}${lines.length ? '' : ': none'}`,
+      ...[...more, ...lines.slice(-MAX)].map((l) => `  ${l}`),
+    );
+  };
+  if (w.lesson) {
+    const l = w.lesson;
+    out.push(
+      `lesson ${l.id} (${l.safety}${l.safety === 'unsafe' ? ': never delivered' : ''}, key_ver ${l.keyVer})`,
+      `  ${l.text}`,
+      `  when ${l.actionKey} fails with ${l.causeClass ?? 'unknown'}${l.causeDetail ? ` ${l.causeDetail}` : ''}; ${l.resolutionKind}: ${l.resolutionKey}`,
+    );
+    section(
+      'cells (workspace · runtime)',
+      w.cells.flatMap(({ cell: c, effective, heldOut: t, necessity, baseRate }) => [
+        `${c.workspace} · ${c.runtime}: ${effective}${effective !== c.state ? ` (stored ${c.state})` : ''} · ${c.level}@${c.at}${c.approved ? ' · approved' : ''}`,
+        `  held-out a/b/c/d ${t.a}/${t.b}/${t.c}/${t.d}: ${t.pass ? 'PASS' : `not yet (${t.reason})`} · lift ${n2(t.lift)} · z ${n2(t.z)} · p_t ${n2(t.pt)} · p_u ${n2(t.pu)}${t.pooled ? ' (pooled prior)' : ''}`,
+        `  all trials a/b/c/d ${c.a}/${c.b}/${c.c}/${c.d} · belief ${n2(c.alpha / (c.alpha + c.beta))} (alpha ${n2(c.alpha)}, beta ${n2(c.beta)}) · necessity ${necessity === null ? '-' : n2(necessity)} · base rate ${baseRate === null ? '-' : `${n2(baseRate)} (${c.baseRateHits}/${c.baseRateN})`} · units ${c.units}`,
+        `  delivered: followed ${c.followedSuccess} ok / ${c.followedFailure} failed · ignored ${c.ignoredSuccess} ok / ${c.ignoredFailure} failed`,
+        `  ${kv(c as unknown as Record<string, unknown>, ['formedLts', 'stateSinceLts', 'lastEvidenceLts', 'evidenceCutoffLts'])}`,
+      ]),
+    );
+    section(
+      'incidents (fail -> R -> success; the first independent ones formed it)',
+      w.incidents.map(
+        (i) =>
+          `${i.lts} ${i.failEventId} -> [${i.stepEventIds.join(', ')}] -> ${i.resolvedEventId ?? '-'} · unit ${i.unitId} · ${i.safety}`,
+      ),
+    );
+  } else if (w.policy) {
+    const p = w.policy;
+    out.push(
+      `policy ${p.id}: "${p.text}"`,
+      `  ${kv(p as unknown as Record<string, unknown>, ['state', 'level', 'at', 'polarity', 'authority', 'verification', 'workspace', 'subjectKey', 'sourceEventId', 'stateSinceLts'])}`,
+    );
+  } else if (w.fact) {
+    const f = w.fact;
+    out.push(
+      `fact ${f.id}: ${f.subjectText} = ${f.value}`,
+      `  ${kv(f as unknown as Record<string, unknown>, ['state', 'kind', 'authority', 'workspace', 'sourceEventId', 'validFromLts', 'validToLts', 'supersededBy'])}`,
+    );
+  }
+  section(
+    'deliveries (at · level · mode -> what the agent did)',
+    w.deliveries.map(
+      (d) =>
+        `${d.event_id}: ${d.at} · ${d.level} · ${d.mode}${d.probe ? ` · probe ${d.probe}` : ''} -> ${d.compliance ?? '-'}${d.outcome ? `, ${d.outcome}` : ''}`,
+    ),
+  );
+  section(
+    'evidence',
+    w.evidence.map(
+      (e) => `${e.lts} ${e.dimension} ${e.event_id}${e.unit_id ? ` · unit ${e.unit_id}` : ''}`,
+    ),
+  );
+  section(
+    'history',
+    w.history.map(
+      (x) =>
+        `${x.lts} ${x.action} ${x.from_state ?? '-'} -> ${x.to_state ?? '-'}: ${x.reason} (${x.event_id})`,
+    ),
+  );
+  section(
+    'relations',
+    w.relations.map((r) => `${r.src} ${r.type} ${r.dst} (${r.event_id})`),
+  );
+  section('would invalidate it', w.invalidation);
+  return out.join('\n');
 }

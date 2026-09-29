@@ -3,6 +3,7 @@
 // time-based transitions happen at read time (effectiveState).
 
 import {
+  ABSENT_P,
   BASE_RATE_UNITS,
   belief,
   DEGRADE_FOLLOWED_FAILURES,
@@ -10,6 +11,7 @@ import {
   ESCALATE_IGNORED_FAILURES,
   FORMATION_UNITS,
   type Gate,
+  GONE_P,
   gate,
   HELD_OUT_MIN,
   INDEPENDENT_MS,
@@ -149,6 +151,8 @@ export interface Acc {
   esc: number;
   escalated: boolean;
   recover: number;
+  /** Revalidating because the condition looked absent (untreated first attempts kept working). */
+  absent: boolean;
   /** Degraded by belief alone: fresh independent support can bring it back (§6). */
   soft: boolean;
   holdout: boolean[];
@@ -181,6 +185,7 @@ export const fresh = (x: { cell: string; workspace: string; runtime: string }): 
   esc: 0,
   escalated: false,
   recover: 0,
+  absent: false,
   soft: false,
   holdout: [],
   probes: [],
@@ -300,6 +305,23 @@ interface Signal {
   followedFailure?: boolean;
   supporting?: boolean;
   reval?: string;
+  /** The condition looks gone (degrade, recoverable: it may come back). */
+  gone?: string;
+}
+
+/**
+ * The run of untreated first attempts that succeeded, most recent last, and the chance of such a
+ * run if the condition still held at the base rate seen before it (Laplace-smoothed, so 5 of 5
+ * doesn't make one success impossible). Only for a lesson common enough to speak up front: a rare
+ * one costs nothing while it stays quiet.
+ */
+function absence(c: Acc): { run: number; p: number; chance: number } | undefined {
+  let run = 0;
+  while (run < c.base.length && !c.base[c.base.length - 1 - run]?.hit) run++;
+  const before = lastN(c.base.slice(0, c.base.length - run), BASE_RATE_UNITS);
+  const p = (before.filter((x) => x.hit).length + 1) / (before.length + 2);
+  if (!run || !before.length || p < PROACTIVE_BASE_RATE) return undefined;
+  return { run, p, chance: (1 - p) ** run };
 }
 
 /** A live delivery that was followed or ignored with an observed outcome, the condition present. */
@@ -479,19 +501,23 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
               ? `necessity < ${NECESSITY_MIN} over the last ${NECESSITY_WINDOW} untreated trials`
               : s.noLift
                 ? 'no lift: A untreated did as well as with R'
-                : '';
+                : c.state === 'revalidating' && c.absent && sig.gone
+                  ? sig.gone
+                  : '';
       const reval = sig.followedFailure ? 'followed failure' : sig.reval;
       if (sig.followedFailure && c.state === 'tentative') {
         move(c, it, 'observed', 'followed failure while tentative');
       } else if (RANK[c.state] >= RANK.tentative && degrade) {
-        c.soft = s.belief < DEGRADED_BELIEF;
+        c.soft = s.belief < DEGRADED_BELIEF || degrade === sig.gone;
         move(c, it, 'degraded', degrade);
       } else if (firm(c) && reval) {
         c.recover = 0;
+        c.absent = reval === sig.reval && sig.gone !== undefined;
         move(c, it, 'revalidating', reval);
       } else if (c.state === 'revalidating' && sig.supporting) {
         c.recover++;
         if (c.recover >= REVALIDATE_RECOVERIES) {
+          c.absent = false;
           move(c, it, 'active', `${c.recover} fresh supporting outcomes`);
         }
       }
@@ -645,6 +671,13 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
       }
     } else if (it.t === 'base') {
       c.base.push(it.obs);
+      const a = absence(c);
+      if (a && a.chance < ABSENT_P) {
+        const why = `${a.run} untreated first attempts in a row succeeded (base rate ${a.p.toFixed(2)}: chance ${a.chance.toFixed(3)})`;
+        sig.reval = `condition absent: ${why}`;
+        // flags the revalidation as absence-driven; degrades only once already revalidating
+        sig.gone = a.chance < GONE_P ? `condition gone: ${why}` : '';
+      }
     } else {
       // A delivery forms a transferred cell only when it observed something (§5 invariants).
       if (!c.formed && (!informative(it.d) || !transfer(c, it, it.d.unit))) continue;

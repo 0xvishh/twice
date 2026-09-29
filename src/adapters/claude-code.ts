@@ -74,6 +74,9 @@ export function parseTranscript(
   file: string,
   text: string,
   seen: Set<string>,
+  // ponytail: the Learning Lab writes its codex agents' sessions in this format; the real Codex
+  // adapter will have its own parser.
+  runtime: 'claude-code' | 'codex' = RT,
 ): { file: string; events: Event[] } {
   const events: Event[] = [];
   // ponytail: per file; a result whose call sits in another file gets no call features.
@@ -101,17 +104,17 @@ export function parseTranscript(
     const sidechain = inSubagentDir || line.isSidechain === true;
     const cwd = str(line.cwd);
     const version = str(line.version);
-    const prefix = `${RT}:${sessionId}`;
+    const prefix = `${runtime}:${sessionId}`;
     const base: Base = {
       ts: str(line.timestamp) ?? '',
       sessionId,
       stream: sidechain ? name : 'main',
-      runtime: RT,
+      runtime,
       channel: 'transcript-backfill',
       sidechain,
       featVer: FEAT_VER,
       ...(cwd ? { workspace: workspaceOf(cwd) } : {}),
-      ...(version ? { agent: `${RT}@${version}` } : {}),
+      ...(version ? { agent: `${runtime}@${version}` } : {}),
     };
 
     if (line.type === 'assistant') {

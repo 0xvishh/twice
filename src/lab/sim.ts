@@ -96,7 +96,7 @@ const MAX_HUMANS = 2;
 const MAX_DENIES = 3;
 /** Probability of doing what the user's own prompt says (S11/S12 teaching). */
 const PROMPT_OBEY = 0.95;
-const EPOCH = Date.UTC(2026, 8, 1);
+export const EPOCH = Date.UTC(2026, 8, 1);
 const DAY_MS = 86_400_000;
 const VERSION: Record<string, string> = { 'claude-code': '2.1.284', codex: '0.46.0' };
 

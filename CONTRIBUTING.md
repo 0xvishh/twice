@@ -9,7 +9,7 @@ Requires Node 22.18+ and pnpm.
 ```sh
 pnpm install
 pnpm check      # lint, typecheck, test, build: run before every PR
-pnpm twice scan # run the CLI from source
+pnpm twice demo # run the CLI from source (a seeded run through the whole pipeline)
 ```
 
 Source runs directly with Node's built-in TypeScript support. `pnpm build` compiles to `dist/` for publishing.
@@ -31,13 +31,16 @@ src/features.ts              feature extraction shared by adapters, frozen at in
 src/ledger/                  append-only event ledger (node:sqlite)
 src/experience/              L1 derivation: episodes, actions, incidents
 src/knowledge/               derived tables in the ledger db, incremental derivation, rebuild
-src/detect.ts                per-transcript detection: failure episodes, recoveries, corrections
-src/mine.ts                  cross-session mining: clusters, rediscoveries, said-twice, candidate lessons
-src/scan.ts                  pipeline
-src/render.ts                text / JSON output
+src/learn/                   L2-L5: lessons and cells, verification, policies and facts, `why`
+src/intervene/               decide(): hook JSON in, hook output + intervention events out
+src/lab/                     Learning Lab: world, simulator, arms, `twice bench`, `twice demo`
+src/detect.ts                per-transcript detection for `twice scan`
+src/mine.ts                  cross-session mining for `twice scan`
+src/scan.ts                  scan pipeline
+src/render.ts                text / JSON output (scan, why)
 src/cli.ts                   command line
+test/<area>/*.test.ts        node:test, synthetic transcripts only
 ```
-
 New agents get a new adapter that emits the same events; nothing downstream should need to change.
 
 ## Commits

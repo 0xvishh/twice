@@ -177,12 +177,13 @@ Revalidating is entered on any of:
 - R itself failing after delivery
 - ≥ 2 untreated successes in the last 5 holdout sessions
 - a probe reporting the condition absent in 3 of the last 5 matches
+- **the condition looks absent** (lessons common enough to speak up front, base rate ≥ 0.3): the last `k` base-rate observations (first A of a unit, untreated) all succeeded, and `(1 − p)^k < 0.05`, where `p` is the Laplace-smoothed base rate `(hits + 1) / (n + 2)` of the units before that run. An ignored session-start hint followed by a passing A is such an observation, so a stale brief stops after a few sessions even when nobody follows it. Still revalidating on absence, the same run under 1% degrades it: *condition gone*
 - a change to a file the lesson depends on (env snapshot)
 - for harness-tool lessons only, a major.minor runtime change
 
 Tentative retracts to observed on its first followed_failure. Revalidating returns to active after 2 fresh supporting outcomes.
 
-**Degraded by belief alone is not final.** At candidate, with `a = 2`, one unlucky followed failure of a 95% fix gives β = 1 + 1 + 2 and degrades it. A degraded lesson delivers nothing, so what it sees next are outcomes it did not cause. It returns to candidate, and goes through every gate again from there, when all of these hold: ≥ 2 fresh independent units of support since it degraded, belief ≥ 0.5 again, fewer than 2 followed failures in a row, necessity not low, no-lift false, and it has been degraded for less than the 30 days that retire it. A degrade for necessity, no lift, 2 followed failures in a row, or `twice correct` is final.
+**Degraded by belief alone is not final.** At candidate, with `a = 2`, one unlucky followed failure of a 95% fix gives β = 1 + 1 + 2 and degrades it. A degraded lesson delivers nothing, so what it sees next are outcomes it did not cause. It returns to candidate, and goes through every gate again from there, when all of these hold: ≥ 2 fresh independent units of support since it degraded, belief ≥ 0.5 again, fewer than 2 followed failures in a row, necessity not low, no-lift false, and it has been degraded for less than the 30 days that retire it. A *condition gone* degrade is not final either (the environment may change back), with the same way back. A degrade for necessity, no lift, 2 followed failures in a row, or `twice correct` is final.
 
 **Deterministic holdout.** For proactive context lessons, when `sha256(session ‖ lesson) mod 10 = 0`, the lesson runs as shadow for that session.
 
