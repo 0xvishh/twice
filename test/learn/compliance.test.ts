@@ -1,0 +1,488 @@
+// Twice's own deliveries (LEARNING_MODEL §5, §7): compliance, delivered evidence, escalation,
+// revalidation, and the evidence invariants as property tests.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Event } from '../../src/events.ts';
+import {
+  type ActionRow,
+  type Compliance,
+  type Delivery,
+  type Gov,
+  type IncidentRow,
+  type Intervention,
+  lessonOf,
+  matcher,
+  type Outcome,
+  observe,
+  type Trial,
+} from '../../src/learn/lessons.ts';
+import { type CellRow, replayLesson } from '../../src/learn/replay.ts';
+import { session } from '../experience/build.ts';
+import {
+  A,
+  cell,
+  day,
+  derived,
+  intervention,
+  onlyLesson,
+  PG,
+  pgBlind,
+  pgFix,
+  REFUSED,
+  rows,
+  verifiedCorpus,
+} from './build.ts';
+
+const incident = (over: Partial<IncidentRow> = {}): IncidentRow => ({
+  id: 'inc',
+  failEventId: 'f0',
+  actionKey: A,
+  causeClass: PG[0],
+  causeDetail: PG[1],
+  resolutionKind: 'prerequisite',
+  resolutionSteps: [
+    { eventId: 'r0', actionKey: 'shell:docker compose', cmdNorm: 'docker compose up -d' },
+  ],
+  resolutionKey: 'docker compose up -d',
+  resolvedEventId: 'ok0',
+  safety: 'safe',
+  unitId: 'u0',
+  lts: day(0),
+  toolClass: 'shell',
+  workspace: 'ws-a',
+  runtime: 'lab',
+  ...over,
+});
+const LESSON = lessonOf(incident());
+if (!LESSON) throw new Error('lesson');
+const M = matcher(LESSON);
+
+let n = 0;
+const act = (cmd: string, outcome: string | null, o: Partial<ActionRow> = {}): ActionRow => ({
+  eventId: `e${++n}`,
+  sessionId: 's',
+  stream: 'main',
+  episodeId: 'ep',
+  ord: n,
+  lts: day(0, 10, n),
+  workspace: 'ws-a',
+  runtime: 'lab',
+  toolClass: 'shell',
+  actionKey: cmd === 'pnpm test' ? A : `shell:${cmd.split(' ').slice(0, 2).join(' ')}`,
+  cmdNorm: cmd,
+  outcome,
+  causeClass: outcome === 'fail' ? PG[0] : null,
+  causeDetail: outcome === 'fail' ? PG[1] : null,
+  unitId: 'u',
+  censored: false,
+  ...o,
+});
+const FAIL = () => act('pnpm test', 'fail');
+const UP = (outcome = 'ok') =>
+  act('docker compose up -d', outcome, outcome === 'fail' ? { causeClass: 'unknown' } : {});
+const OK = () => act('pnpm test', 'ok');
+const PROBE = () => act('docker ps', 'ok');
+const hint = (o: Partial<Intervention> = {}): Intervention => ({
+  eventId: 'v',
+  lts: day(0),
+  sessionId: 's',
+  stream: 'main',
+  workspace: 'ws-a',
+  runtime: 'lab',
+  refCallId: null,
+  objectId: LESSON.id,
+  level: 'context',
+  at: 'post_failure',
+  mode: 'live',
+  probe: null,
+  ...o,
+});
+
+test('compliance table: followed / ignored / pre_treated / unobserved / unactionable', () => {
+  const cases: [string, ActionRow[], number, Partial<Intervention>, string, string | null][] = [
+    ['R then A ok', [FAIL(), UP(), OK()], 0, {}, 'followed', 'success'],
+    ['R then A fails again', [FAIL(), UP(), FAIL()], 0, {}, 'followed', 'failure'],
+    ['R, probes, A ok', [FAIL(), UP(), PROBE(), PROBE(), OK()], 0, {}, 'followed', 'success'],
+    ['A re-attempted first, fails', [FAIL(), FAIL()], 0, {}, 'ignored', 'failure'],
+    ['A re-attempted first, ok', [FAIL(), PROBE(), OK()], 0, {}, 'ignored', 'success'],
+    ['R already done before', [UP(), FAIL(), UP(), OK()], 1, {}, 'pre_treated', null],
+    [
+      'neither in 5 calls',
+      [FAIL(), PROBE(), PROBE(), PROBE(), PROBE(), PROBE(), UP(), OK()],
+      0,
+      {},
+      'unobserved',
+      null,
+    ],
+    [
+      'R in the window, A after it',
+      [FAIL(), UP(), PROBE(), PROBE(), PROBE(), PROBE(), PROBE(), OK()],
+      0,
+      {},
+      'followed',
+      'success',
+    ],
+    [
+      'context before a call it cannot change',
+      [OK(), FAIL()],
+      0,
+      { at: 'pre_action' },
+      'unactionable',
+      null,
+    ],
+    [
+      'a pre-action steer is actionable',
+      [act('pnpm test', 'censored', { censored: true }), UP(), OK()],
+      0,
+      { at: 'pre_action', level: 'steer' },
+      'followed',
+      'success',
+    ],
+    [
+      'fail_other is an unknown outcome',
+      [FAIL(), UP(), act('pnpm test', 'fail', { causeClass: 'unknown' })],
+      0,
+      {},
+      'followed',
+      'unknown',
+    ],
+    [
+      'a censored attempt is an unknown outcome',
+      [FAIL(), act('pnpm test', 'censored', { censored: true })],
+      0,
+      {},
+      'ignored',
+      'unknown',
+    ],
+    ['R failed, then A', [FAIL(), UP('fail'), FAIL()], 0, {}, 'ignored', 'failure'],
+    [
+      'session start: after the delivery',
+      [UP(), OK()],
+      -1,
+      { at: 'session_start' },
+      'followed',
+      'success',
+    ],
+  ];
+  for (const [name, arr, anchor, v, compliance, outcome] of cases) {
+    const o = observe(M, hint(v), arr, anchor);
+    assert.equal(o.compliance, compliance, name);
+    assert.equal(o.outcome, outcome, name);
+    if (outcome === null || outcome === 'unknown') assert.equal(o.attemptId, null, name);
+  }
+  assert.equal(observe(M, hint(), [FAIL(), UP('fail'), FAIL()], 0).rFailed, true);
+});
+
+test('shadow and holdout deliveries record whether the lesson would have been right', () => {
+  const sh = (arr: ActionRow[]) => observe(M, hint({ mode: 'shadow' }), arr, 0);
+  assert.equal(sh([FAIL(), UP(), OK()]).shadow, 'hit');
+  assert.equal(sh([FAIL(), FAIL()]).shadow, 'hit');
+  assert.equal(sh([FAIL(), OK()]).shadow, 'miss');
+  assert.equal(sh([FAIL(), OK()]).untreatedOk, true);
+  assert.equal(sh([FAIL(), UP(), FAIL()]).shadow, 'miss');
+  assert.equal(sh([FAIL(), UP(), FAIL()]).compliance, null, 'not delivered: no compliance');
+});
+
+/** A session: fail_S, Twice's hint right after it, then `then` (shell commands, ok unless 'FAIL'). */
+function delivered(
+  id: string,
+  start: string,
+  lessonId: string,
+  then: string[],
+  o: { ws?: string; probe?: string; mode?: string } = {},
+) {
+  const s = session(id, { workspace: o.ws ?? 'ws-a', start });
+  s.user('run the tests');
+  const fail = s.sh('pnpm test', 'fail', REFUSED);
+  intervention(s, fail, lessonId, {
+    ...(o.probe ? { probe: o.probe } : {}),
+    ...(o.mode ? { mode: o.mode } : {}),
+  });
+  for (const c of then) {
+    if (c === 'FAIL') s.sh('pnpm test', 'fail', REFUSED);
+    else s.sh(c);
+  }
+  return s.events;
+}
+
+test('escalation: 2 actionable ignored failures make a verified lesson a steer; a followed failure de-escalates and revalidates; a second degrades', () => {
+  const base = verifiedCorpus(3);
+  const id = onlyLesson(derived(base).db);
+  const ignored = [9, 10].flatMap((d) => delivered(`i${d}`, day(d), id, ['FAIL']));
+  const one = derived([...base, ...ignored]);
+  assert.deepEqual(
+    [cell(one.db)?.ignored_failure, cell(one.db)?.level, cell(one.db)?.at],
+    [2, 'steer', 'post_failure'],
+  );
+  one.close();
+
+  const ff1 = delivered('ff1', day(11), id, ['docker compose up -d', 'FAIL']);
+  const two = derived([...base, ...ignored, ...ff1]);
+  const c2 = cell(two.db);
+  assert.deepEqual([c2?.followed_failure, c2?.state, c2?.level], [1, 'revalidating', 'context']);
+  two.close();
+
+  const ff2 = delivered('ff2', day(12), id, ['docker compose up -d', 'FAIL']);
+  const three = derived([...base, ...ignored, ...ff1, ...ff2]);
+  assert.deepEqual([cell(three.db)?.state, cell(three.db)?.level], ['degraded', 'explain']);
+  three.close();
+});
+
+test('a tentative lesson retracts to observed on its first followed failure', () => {
+  const first = pgFix('a', day(0)).s.events;
+  const id = onlyLesson(derived(first).db);
+  const ledger = derived([
+    ...first,
+    ...delivered('b', day(1), id, ['docker compose up -d', 'FAIL']),
+  ]);
+  assert.equal(cell(ledger.db)?.state, 'observed');
+  assert.equal(cell(ledger.db)?.level, 'observe');
+  ledger.close();
+});
+
+test('a probe that says the condition is absent makes a delivery uninformative', () => {
+  const base = verifiedCorpus(3);
+  const id = onlyLesson(derived(base).db);
+  const fix = ['docker compose up -d', 'pnpm test'];
+  const present = derived([...base, ...delivered('p', day(9), id, fix, { probe: 'present' })]);
+  const absent = derived([...base, ...delivered('p', day(9), id, fix, { probe: 'absent' })]);
+  const cp = cell(present.db);
+  const ca = cell(absent.db);
+  assert.equal(cp?.followed_success, 1);
+  assert.equal(ca?.followed_success, 0);
+  assert.equal(Number(cp?.alpha) - Number(ca?.alpha), 2, 'only w_f differs');
+  present.close();
+  absent.close();
+});
+
+test('holdout sessions with untreated successes send an active lesson to revalidating', () => {
+  const base = verifiedCorpus(3);
+  const id = onlyLesson(derived(base).db);
+  const act = delivered('act', day(9), id, ['docker compose up -d', 'pnpm test']);
+  const holdout = [10, 11].flatMap((d) => {
+    const { s, fail } = pgBlind(`ho${d}`, day(d), true, { waitMs: 30_000 });
+    intervention(s, fail, id, { mode: 'holdout' });
+    return s.events;
+  });
+  // the holdout intervention must sit between the failure and the retry
+  for (const e of holdout)
+    if (e.kind === 'intervention') e.ts = e.ts.replace(/:3\d\.\d{3}Z$/, ':02.500Z');
+  const ledger = derived([...base, ...act, ...holdout]);
+  const history = rows(
+    ledger.db,
+    "SELECT to_state, reason FROM changes WHERE action = 'transition' ORDER BY lts, rowid",
+  );
+  assert.deepEqual(history.at(-2), {
+    to_state: 'active',
+    reason: 'a delivered fix was followed and succeeded',
+  });
+  assert.deepEqual(history.at(-1), {
+    to_state: 'revalidating',
+    reason: 'untreated successes in 2 of the last 5 holdout sessions',
+  });
+  assert.equal(rows(ledger.db, "SELECT 1 FROM evidence WHERE dimension = 'shadow_miss'").length, 2);
+  ledger.close();
+});
+
+// ---------------------------------------------------------------------------------------------
+// Invariants (LEARNING_MODEL §5), as property tests over random evidence.
+
+function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const WS = ['ws-a', 'ws-b'];
+function trial(rnd: () => number, i: number, over: Partial<Trial> = {}): Trial {
+  const d = 1 + Math.floor(rnd() * 40);
+  const ws = WS[Math.floor(rnd() * 2)] as string;
+  return {
+    cell: '',
+    workspace: ws,
+    runtime: 'lab',
+    unit: `u${d}-${ws}`,
+    failLts: day(d, 10, i % 50),
+    lts: day(d, 10, (i % 50) + 1),
+    failEventId: `f${i}`,
+    eventId: `t${i}`,
+    sessionId: `s${i}`,
+    treated: rnd() < 0.6,
+    ok: rnd() < 0.6,
+    elapsed: 1000 + Math.floor(rnd() * 90_000),
+    delivered: rnd() < 0.3,
+    ...over,
+  };
+}
+function delivery(
+  rnd: () => number,
+  i: number,
+  over: Partial<Delivery['o']> & { probe?: 'absent' | 'present' | null; at?: string } = {},
+): Delivery {
+  const d = 1 + Math.floor(rnd() * 40);
+  const ws = WS[Math.floor(rnd() * 2)] as string;
+  const comp = (['followed', 'ignored', 'unobserved', 'pre_treated', 'unactionable'] as const)[
+    Math.floor(rnd() * 5)
+  ] as Compliance;
+  const outcome = (['success', 'failure', 'unknown'] as const)[Math.floor(rnd() * 3)] as Outcome;
+  const { probe = null, at = rnd() < 0.7 ? 'post_failure' : 'session_start', ...o } = over;
+  return {
+    v: {
+      eventId: `v${i}`,
+      lts: day(d, 11, i % 50),
+      sessionId: `s${i}`,
+      stream: 'main',
+      workspace: ws,
+      runtime: 'lab',
+      refCallId: null,
+      objectId: 'l',
+      level: 'context',
+      at,
+      mode: 'live',
+      probe,
+    },
+    workspace: ws,
+    runtime: 'lab',
+    unit: `u${d}-${ws}`,
+    o: {
+      compliance: comp,
+      outcome: comp === 'followed' || comp === 'ignored' ? outcome : null,
+      attemptId: `a${i}`,
+      rFailed: false,
+      shadow: null,
+      untreatedOk: false,
+      ...o,
+    },
+  };
+}
+function randomInput(seed: number) {
+  const rnd = prng(seed);
+  return {
+    // every cell forms at day 0, so added evidence can never change how a cell formed
+    incidents: WS.map((ws, i) =>
+      incident({ failEventId: `inc${i}`, workspace: ws, unitId: `u0-${ws}`, lts: day(0, 9) }),
+    ),
+    trials: Array.from({ length: 5 + Math.floor(rnd() * 25) }, (_, i) => trial(rnd, i)),
+    base: Array.from({ length: 10 }, (_, i) => ({
+      cell: '',
+      workspace: WS[i % 2] as string,
+      runtime: 'lab',
+      unit: `b${i}`,
+      lts: day(1 + i, 8),
+      eventId: `b${i}`,
+      hit: rnd() < 0.5,
+    })),
+    deliveries: Array.from({ length: Math.floor(rnd() * 12) }, (_, i) => delivery(rnd, i)),
+    govs: [] as Gov[],
+  };
+}
+const beliefs = (cells: CellRow[]) =>
+  new Map(
+    cells.map((c) => [
+      c.workspace,
+      { belief: c.alpha / (c.alpha + c.beta), alpha: c.alpha, beta: c.beta },
+    ]),
+  );
+
+test('property: counterevidence never raises belief', () => {
+  for (let seed = 1; seed <= 150; seed++) {
+    const rnd = prng(seed * 7919);
+    const input = randomInput(seed);
+    const before = beliefs(replayLesson(LESSON, input, 0.15).cells);
+    const kind = Math.floor(rnd() * 4);
+    const more = {
+      ...input,
+      trials: [...input.trials],
+      deliveries: [...input.deliveries],
+      govs: [...input.govs],
+    };
+    if (kind === 0) more.trials.push(trial(rnd, 900, { treated: true, ok: false }));
+    else if (kind === 1)
+      more.deliveries.push(delivery(rnd, 900, { compliance: 'followed', outcome: 'failure' }));
+    else if (kind === 2)
+      more.deliveries.push(delivery(rnd, 900, { compliance: 'ignored', outcome: 'success' }));
+    else more.govs.push({ eventId: 'g', lts: day(Math.floor(rnd() * 40), 12), kind: 'correct' });
+    const after = beliefs(replayLesson(LESSON, more, 0.15).cells);
+    for (const [ws, b] of before) {
+      const a = after.get(ws);
+      assert.ok(a, `seed ${seed}: cell ${ws} disappeared`);
+      assert.ok(
+        a.belief <= b.belief + 1e-12,
+        `seed ${seed} kind ${kind} ${ws}: ${b.belief} -> ${a.belief}`,
+      );
+    }
+  }
+});
+
+test('property: uninformative outcomes add nothing', () => {
+  for (let seed = 1; seed <= 150; seed++) {
+    const rnd = prng(seed * 104729);
+    const input = randomInput(seed);
+    const before = beliefs(replayLesson(LESSON, input, 0.15).cells);
+    const extra: Delivery[] = [
+      delivery(rnd, 901, { compliance: 'unactionable', outcome: null }),
+      delivery(rnd, 902, { compliance: 'pre_treated', outcome: null }),
+      delivery(rnd, 903, { compliance: 'unobserved', outcome: null }),
+      delivery(rnd, 904, { compliance: 'followed', outcome: 'unknown', attemptId: null }),
+      delivery(rnd, 905, { compliance: 'followed', outcome: 'success', probe: 'absent' }),
+      delivery(rnd, 906, { compliance: 'ignored', outcome: 'failure', probe: 'absent' }),
+    ];
+    const pick = extra.filter(() => rnd() < 0.6);
+    const after = beliefs(
+      replayLesson(LESSON, { ...input, deliveries: [...input.deliveries, ...pick] }, 0.15).cells,
+    );
+    assert.deepEqual([...after.entries()], [...before.entries()], `seed ${seed}`);
+  }
+});
+
+test('property: no evidence row cites a censored result', () => {
+  const id = onlyLesson(derived(pgFix('seed', day(0)).s.events).db);
+  for (let seed = 1; seed <= 6; seed++) {
+    const rnd = prng(seed);
+    const events: Event[] = [...pgFix('f0', day(0)).s.events, ...pgFix('f1', day(1)).s.events];
+    for (let i = 0; i < 25; i++) {
+      const s = session(`r${seed}-${i}`, {
+        start: day(2 + Math.floor(rnd() * 30), 1 + Math.floor(rnd() * 20)),
+      });
+      s.user('run the tests');
+      const fail = s.sh('pnpm test', 'fail', REFUSED);
+      if (rnd() < 0.5)
+        intervention(s, fail, id, {
+          mode: rnd() < 0.7 ? 'live' : 'shadow',
+          at: rnd() < 0.8 ? 'post_failure' : 'pre_action',
+          level: rnd() < 0.5 ? 'steer' : 'context',
+        });
+      for (let k = 0; k < 4; k++) {
+        const r = rnd();
+        if (r < 0.25)
+          s.sh('pnpm test', 'fail', {
+            resultText: `[twice:${id}] blocked: run docker compose up -d first`,
+          });
+        else if (r < 0.5) s.sh('docker compose up -d');
+        else if (r < 0.7) s.sh('docker compose up -d', 'fail', { resultText: '[twice:x] no' });
+        else if (r < 0.85) s.sh('pnpm test');
+        else s.sh('pnpm test', 'fail', REFUSED);
+      }
+      events.push(...s.events);
+    }
+    const ledger = derived(events);
+    const censored = new Set(
+      rows(
+        ledger.db,
+        "SELECT event_id AS id FROM actions WHERE censored = 1 UNION SELECT id FROM events WHERE outcome = 'censored' UNION SELECT ref_call_id FROM events WHERE outcome = 'censored'",
+      ).map((r) => r.id),
+    );
+    assert.ok(censored.size > 0, 'the corpus has censored results');
+    const cited = rows(ledger.db, 'SELECT event_id FROM evidence').map((r) => r.event_id);
+    assert.ok(cited.length > 0);
+    for (const e of cited)
+      assert.ok(!censored.has(e), `seed ${seed}: evidence cites censored ${e}`);
+    ledger.close();
+  }
+});
