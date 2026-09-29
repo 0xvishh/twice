@@ -7,6 +7,7 @@ import { basename } from 'node:path';
 import { isCorrection } from '../detect.ts';
 import type { CauseClass, Event, Outcome, ToolClass } from '../events.ts';
 import { TWICE_MARKER } from '../events.ts';
+import { TEST_RUNNER } from '../features.ts';
 import { commandTokens, jaccard, tokenDiff } from '../text.ts';
 import { isPermissionInput, resolutionSafety, type Safety, shellKind } from './shell.ts';
 
@@ -619,8 +620,6 @@ function costOf(evs: Event[], acts: Act[], retries: number): Cost {
   };
 }
 
-const TEST_RUNNER =
-  /\b(?:(?:pnpm|npm|yarn|bun)(?: run)? test|vitest|jest|pytest|go test|cargo test|node --test)\b/;
 const GIT_COMMIT = /\bgit\s+(?:-\S+\s+)*commit\b/;
 const REVERT =
   /\bgit\s+(?:revert\b|reset\s+(?:\S+\s+)*--hard\b|checkout\s+(?:\S+\s+)?--\s|restore\s+(?!--staged))/;

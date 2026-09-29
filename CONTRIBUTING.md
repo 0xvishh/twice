@@ -25,13 +25,16 @@ Source runs directly with Node's built-in TypeScript support. `pnpm build` compi
 ## Layout
 
 ```
-src/events.ts       canonical, agent-neutral event schema
-src/claude-code.ts  Claude Code adapter: find + normalize transcripts
-src/detect.ts       per-transcript detection: failure episodes, recoveries, corrections
-src/mine.ts         cross-session mining: clusters, rediscoveries, said-twice, candidate lessons
-src/scan.ts         pipeline
-src/render.ts       text / JSON output
-src/cli.ts          command line
+src/events.ts                canonical, agent-neutral event schema (v2)
+src/adapters/claude-code.ts  Claude Code adapter: find + normalize transcripts
+src/features.ts              feature extraction shared by adapters, frozen at ingest
+src/ledger/                  append-only event ledger (node:sqlite)
+src/experience/              L1 derivation: episodes, actions, incidents
+src/detect.ts                per-transcript detection: failure episodes, recoveries, corrections
+src/mine.ts                  cross-session mining: clusters, rediscoveries, said-twice, candidate lessons
+src/scan.ts                  pipeline
+src/render.ts                text / JSON output
+src/cli.ts                   command line
 ```
 
 New agents get a new adapter that emits the same events; nothing downstream should need to change.

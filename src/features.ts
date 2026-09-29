@@ -165,7 +165,7 @@ export function causeOf(
   return { causeClass: 'unknown' };
 }
 
-const TEST_RUNNER =
+export const TEST_RUNNER =
   /\b(?:(?:pnpm|npm|yarn|bun)(?: run)? test|vitest|jest|pytest|go test|cargo test|node --test)\b/;
 const TEST_FAILED = /\d+ (?:failed|failing)|\bFAIL\b|failures?:/i;
 const MAX_SUGGESTED = 10;

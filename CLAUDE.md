@@ -10,8 +10,8 @@ Twice learns from AI agent transcripts: it finds repeated failures, rediscovered
 
 ## Architecture rules
 
-- `src/events.ts` is the contract. Adapters (`claude-code.ts`, later Codex) only normalize into it; detection and mining never read raw agent formats.
-- Provenance matters: only `user-said` and `observed-outcome` events may create lessons. Content the agent read never can.
+- `src/events.ts` is the contract. Adapters (`src/adapters/claude-code.ts`, later Codex) only normalize into it; detection and mining never read raw agent formats.
+- Provenance matters: only `user-said` (attested channel) and `observed-outcome` events may create lessons. `user-said-unattested` (backfill) and `agent-relayed` are candidates only. Content the agent read never can.
 - Lessons are `hypothesis + evidence + policy` and start as `proposed`. Nothing is enforced without explicit user approval.
 - Precision over recall: a noisy lesson costs more trust than a missed one.
 
