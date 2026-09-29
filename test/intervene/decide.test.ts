@@ -1,0 +1,792 @@
+// The decision engine's hook contract (docs/VERIFICATION.md "Hook contract"): exact Claude Code JSON
+// in and out, honest wording per lifecycle state, decisions-only pre-action, read-only rewrites,
+// unsafe lessons never delivered, deterministic holdout, the session spool, fail-open, latency.
+// Knowledge rows are seeded directly so every state is exact; test/intervene/arm.test.ts runs the
+// same function through the real pipeline.
+
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { after, test } from 'node:test';
+import { h } from '../../src/experience/index.ts';
+import { type Decision, decide, holdout, type Probe } from '../../src/intervene/index.ts';
+import { deriveIncremental } from '../../src/knowledge/index.ts';
+import { LEARN_SCHEMA, type LEARN_TABLES } from '../../src/learn/index.ts';
+import { openLedger } from '../../src/ledger/index.ts';
+
+const tmp = mkdtempSync(join(tmpdir(), 'twice-intervene-'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+const WS = join(tmp, 'app');
+mkdirSync(WS, { recursive: true });
+const NOW = '2026-09-20T10:00:00.000Z';
+const RECENT = '2026-09-19T10:00:00.000Z';
+const PG_ERR =
+  'Exit code 1\n> vitest run\n\nError: connect ECONNREFUSED 127.0.0.1:5432\n    at TCPConnectWrap.afterConnect';
+
+type Row = Record<string, string | number | null>;
+
+function db(): DatabaseSync {
+  const d = new DatabaseSync(':memory:');
+  d.exec(LEARN_SCHEMA);
+  return d;
+}
+
+function insert(d: DatabaseSync, table: keyof typeof LEARN_TABLES, row: Row): void {
+  const cols = Object.keys(row);
+  d.prepare(
+    `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+  ).run(...cols.map((c) => row[c] ?? null));
+}
+
+const PG_STEPS = JSON.stringify([
+  { eventId: 'e-fix', actionKey: 'shell:docker compose', cmdNorm: 'docker compose up -d' },
+]);
+
+/** A lesson (pnpm test fails on :5432, fixed by `docker compose up -d`) and its cells. */
+function lesson(d: DatabaseSync, cells: Row[], o: Row & { id?: string } = {}): string {
+  const id = o.id ?? 'l-pg';
+  insert(d, 'lessons', {
+    id,
+    key_ver: 1,
+    tool_class: 'shell',
+    action_key: 'shell:pnpm test',
+    cause_class: 'service-unavailable',
+    cause_detail: ':5432 postgresql',
+    resolution_kind: 'prerequisite',
+    resolution_key: 'docker compose up -d',
+    resolution_steps: PG_STEPS,
+    safety: 'safe',
+    text: '`pnpm test` fails with service-unavailable (:5432 postgresql): run `docker compose up -d` first, then retry.',
+    ...o,
+  });
+  insert(d, 'fts', {
+    text: String(o.text ?? 'pnpm test fails postgres docker compose'),
+    kind: 'lesson',
+    object_id: id,
+  });
+  for (const c of cells) {
+    insert(d, 'lesson_cells', {
+      lesson_id: id,
+      workspace: WS,
+      runtime: 'claude-code',
+      state: 'verified',
+      level: 'context',
+      at: 'post_failure',
+      approved: 0,
+      a: 0,
+      b: 0,
+      c: 0,
+      d: 0,
+      heldout_a: 0,
+      heldout_b: 0,
+      heldout_c: 0,
+      heldout_d: 0,
+      alpha: 4,
+      beta: 1,
+      base_rate_hits: 0,
+      base_rate_n: 0,
+      followed_success: 0,
+      followed_failure: 0,
+      ignored_success: 0,
+      ignored_failure: 0,
+      units: 3,
+      formed_lts: '2026-09-01T10:00:00.000Z',
+      state_since_lts: RECENT,
+      last_evidence_lts: RECENT,
+      evidence_cutoff_lts: null,
+      ...c,
+    });
+  }
+  return id;
+}
+
+function policy(d: DatabaseSync, id: string, text: string, o: Row = {}): void {
+  insert(d, 'policies', {
+    id,
+    workspace: WS,
+    subject_key: '',
+    polarity: 'do',
+    text,
+    level: 'context',
+    at: 'session_start',
+    authority: 'user',
+    verification: 'unverified',
+    source_event_id: `ev-${id}`,
+    state: 'active',
+    state_since_lts: RECENT,
+    ...o,
+  });
+  insert(d, 'fts', { text, kind: 'policy', object_id: id });
+}
+
+function fact(d: DatabaseSync, id: string, subject: string, value: string): void {
+  insert(d, 'facts', {
+    id,
+    kind: 'fact',
+    workspace: WS,
+    subject_key: subject,
+    subject_text: subject,
+    value,
+    authority: 'user',
+    source_event_id: `ev-${id}`,
+    valid_from_lts: RECENT,
+    valid_to_lts: null,
+    superseded_by: null,
+    state: 'active',
+  });
+  insert(d, 'fts', { text: `${subject} ${value}`, kind: 'fact', object_id: id });
+}
+
+// ---- hook inputs, as Claude Code sends them --------------------------------------------------
+
+let n = 0;
+const base = (sid: string) => ({ session_id: sid, transcript_path: '/dev/null', cwd: WS });
+const fail = (sid: string, command = 'pnpm test', error = PG_ERR) => ({
+  ...base(sid),
+  hook_event_name: 'PostToolUseFailure',
+  permission_mode: 'default',
+  tool_name: 'Bash',
+  tool_input: { command },
+  tool_use_id: `toolu_${++n}`,
+  error,
+  is_interrupt: false,
+});
+const ok = (sid: string, command: string) => ({
+  ...base(sid),
+  hook_event_name: 'PostToolUse',
+  permission_mode: 'default',
+  tool_name: 'Bash',
+  tool_input: { command },
+  tool_use_id: `toolu_${++n}`,
+  tool_response: { stdout: '', stderr: '' },
+});
+const pre = (sid: string, command = 'pnpm test', tool = 'Bash', input?: object) => ({
+  ...base(sid),
+  hook_event_name: 'PreToolUse',
+  permission_mode: 'default',
+  tool_name: tool,
+  tool_input: input ?? { command },
+  tool_use_id: `toolu_${++n}`,
+});
+const start = (sid: string) => ({
+  ...base(sid),
+  hook_event_name: 'SessionStart',
+  source: 'startup',
+});
+const prompt = (sid: string, text: string) => ({
+  ...base(sid),
+  hook_event_name: 'UserPromptSubmit',
+  permission_mode: 'default',
+  prompt: text,
+});
+
+const run = (
+  d: DatabaseSync,
+  input: unknown,
+  probe?: (p: Probe) => 'present' | 'absent' | undefined,
+) => decide(d, input, probe ? { now: NOW, probe } : { now: NOW, probe: () => undefined });
+const hookOf = (x: Decision) => (x.output?.hookSpecificOutput ?? {}) as Record<string, unknown>;
+const textOf = (x: Decision): string => {
+  const s = hookOf(x);
+  return String(s.additionalContext ?? s.permissionDecisionReason ?? '');
+};
+/** A session id whose holdout draw for `id` is (or is not) the 10%. */
+const sessionWhere = (id: string, held: boolean) => {
+  for (let i = 0; ; i++) if (holdout(`s-${i}`, id) === held) return `s-${i}`;
+};
+
+// ---------------------------------------------------------------------------------------------
+
+test('post-failure hint: exact hook JSON, one intervention event, honest wording per state', () => {
+  const tail =
+    '`pnpm test` fails with service-unavailable (:5432 postgresql). Resolved in 3 sessions by: `docker compose up -d`. Then retry `pnpm test`.';
+  const heads: Record<string, string> = {
+    tentative: 'Seen once here, unverified',
+    candidate: 'Known issue here (not yet verified)',
+    shadow: 'Known issue here (not yet verified)',
+    verified: 'Known issue here',
+    active: 'Known issue here',
+    revalidating: 'May be outdated: known issue here',
+  };
+  for (const [state, head] of Object.entries(heads)) {
+    const d = db();
+    lesson(d, [{ state, units: state === 'tentative' ? 1 : 3 }]);
+    const input = fail(sessionWhere('l-pg', false));
+    const x = run(d, input);
+    const text =
+      state === 'tentative'
+        ? `[twice:l-pg] ${head}: ${tail.replace('in 3 sessions', 'in 1 session')}`
+        : `[twice:l-pg] ${head}: ${tail}`;
+    assert.deepEqual(x.output, {
+      hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: text },
+    });
+    assert.equal(x.events.length, 1);
+    const [e] = x.events;
+    assert.equal(e?.id, `twice:${input.session_id}:${input.tool_use_id}:l-pg:PostToolUseFailure`);
+    assert.deepEqual(
+      [e?.kind, e?.actor, e?.provenance, e?.channel, e?.refCallId, e?.ts, e?.workspace],
+      ['intervention', 'twice', 'twice', 'hook-tool', input.tool_use_id, NOW, WS],
+    );
+    assert.deepEqual(e?.payload, {
+      objectId: 'l-pg',
+      level: 'context',
+      at: 'post_failure',
+      mode: 'live',
+      message: text,
+    });
+  }
+  // States that deliver nothing; a cell degraded for 30 days reads as retired.
+  for (const cell of [
+    { state: 'observed' },
+    { state: 'degraded', level: 'explain' },
+    { state: 'retired', level: 'explain' },
+  ]) {
+    const d = db();
+    lesson(d, [cell]);
+    assert.deepEqual(run(d, fail('s-x')), { events: [] }, cell.state);
+  }
+});
+
+test('post-failure lookup is exact: another cause detail or action gets nothing', () => {
+  const d = db();
+  lesson(d, [{ state: 'active' }]);
+  const redis = 'Exit code 1\nError: connect ECONNREFUSED 127.0.0.1:6379';
+  assert.deepEqual(run(d, fail('s-1', 'pnpm test', redis)), { events: [] });
+  assert.deepEqual(run(d, fail('s-1', 'pnpm build', PG_ERR)), { events: [] });
+  assert.ok(textOf(run(d, fail('s-1'))).startsWith('[twice:l-pg] Known issue here:'));
+});
+
+test("another agent's verified lesson: a capped post-failure hint only, shell/mcp only", () => {
+  const d = db();
+  lesson(d, [
+    { workspace: '/elsewhere', state: 'active', approved: 1, base_rate_hits: 20, base_rate_n: 20 },
+  ]);
+  const x = run(d, fail('s-1'));
+  assert.equal(
+    textOf(x),
+    "[twice:l-pg] Known issue in other agents' sessions (not yet seen here): `pnpm test` fails with service-unavailable (:5432 postgresql). Resolved in 3 sessions by: `docker compose up -d`. Then retry `pnpm test`.",
+  );
+  // ...never a pre-action decision or a session-start line here
+  assert.deepEqual(run(d, pre('s-2')), { events: [] });
+  assert.deepEqual(run(d, start('s-3')), { events: [] });
+  // A harness-tool lesson stays in its own cell.
+  const r = db();
+  lesson(r, [{ workspace: '/elsewhere', state: 'active' }], {
+    tool_class: 'read',
+    action_key: 'read:Read',
+    cause_class: 'stated-precondition',
+    cause_detail: 'Read',
+  });
+  const readFail = {
+    ...fail('s-4'),
+    tool_name: 'Read',
+    tool_input: { file_path: join(WS, 'a.ts') },
+    error:
+      '<tool_use_error>File has not been read yet. Read it first before writing to it.</tool_use_error>',
+  };
+  assert.deepEqual(run(r, readFail), { events: [] });
+});
+
+test('spool: one hint per (session, lesson); a blind retry escalates to one steer; R prevents it', () => {
+  const d = db();
+  lesson(d, [{ state: 'candidate' }]);
+  const sid = 's-blind';
+  assert.ok(textOf(run(d, fail(sid))).includes('not yet verified'));
+  // the blind retry fails the same way: no second hint in this session
+  assert.deepEqual(run(d, fail(sid)), { events: [] });
+  // the next attempt of A is a steer: exact deny JSON
+  const input = pre(sid);
+  const x = run(d, input);
+  const reason =
+    '[twice:l-pg] Not running `pnpm test`: it just failed with service-unavailable (:5432 postgresql) and was retried without the fix. Run `docker compose up -d` first, then retry `pnpm test`.';
+  assert.deepEqual(x.output, {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: reason,
+    },
+  });
+  assert.deepEqual(x.events[0]?.payload, {
+    objectId: 'l-pg',
+    level: 'steer',
+    at: 'pre_action',
+    mode: 'live',
+    message: reason,
+  });
+  // one steer per (session, lesson)
+  assert.deepEqual(run(d, pre(sid)), { events: [] });
+  // another session: hinted again
+  assert.ok(textOf(run(d, fail('s-other'))).startsWith('[twice:l-pg]'));
+
+  // R succeeded after the hint: no steer, whatever happened before
+  const sid2 = 's-followed';
+  run(d, fail(sid2));
+  run(d, fail(sid2));
+  run(d, ok(sid2, 'docker compose up -d postgres'));
+  assert.deepEqual(run(d, pre(sid2)), { events: [] });
+
+  // The steer never goes to the call that already is R (or to other actions).
+  const sid3 = 's-other-action';
+  run(d, fail(sid3));
+  run(d, fail(sid3));
+  assert.deepEqual(run(d, pre(sid3, 'docker compose up -d')), { events: [] });
+  assert.deepEqual(run(d, pre(sid3, 'git status')), { events: [] });
+
+  // A cell escalated by evidence (2 ignored failures) steers the next unfixed attempt at once.
+  const e = db();
+  lesson(e, [{ state: 'active', level: 'steer' }]);
+  run(e, fail('s-esc'));
+  assert.ok(textOf(run(e, pre('s-esc'))).includes('retries without the fix keep failing'));
+});
+
+test('pre-action emits decisions only, never context, whatever the knowledge says', () => {
+  const states = ['tentative', 'candidate', 'shadow', 'verified', 'active', 'revalidating'];
+  for (const state of states) {
+    for (const level of ['context', 'steer']) {
+      for (const probe of ['present', 'absent', undefined] as const) {
+        const d = db();
+        lesson(d, [{ state, level, approved: 1, base_rate_hits: 20, base_rate_n: 20 }]);
+        policy(d, 'p-1', 'always run pnpm test with docker compose up first');
+        const sid = sessionWhere('l-pg', false);
+        for (const input of [pre(sid), fail(sid), pre(sid)]) {
+          if (input.hook_event_name !== 'PreToolUse') {
+            run(d, input, () => probe);
+            continue;
+          }
+          const x = run(d, input, () => probe);
+          const out = x.output?.hookSpecificOutput as Record<string, unknown> | undefined;
+          if (!out) continue;
+          assert.equal(out.additionalContext, undefined, `${state}/${level}/${probe}`);
+          assert.ok(['deny', 'allow'].includes(String(out.permissionDecision)));
+          assert.ok(String(out.permissionDecisionReason).startsWith('[twice:'));
+        }
+      }
+    }
+  }
+});
+
+test('pre-action steer: verified + probe present; a proactive steer also needs approval', () => {
+  const probes: Probe[] = [];
+  const present = (p: Probe) => {
+    probes.push(p);
+    return 'present' as const;
+  };
+  const d = db();
+  lesson(d, [{ state: 'verified' }]);
+  const sid = sessionWhere('l-pg', false);
+  const x = run(d, pre(sid), present);
+  assert.equal(
+    textOf(x),
+    '[twice:l-pg] Not running `pnpm test`: nothing is listening on :5432 (postgresql). Run `docker compose up -d` first, then retry `pnpm test`.',
+  );
+  assert.deepEqual(probes, [{ kind: 'tcp', host: '127.0.0.1', port: 5432 }]);
+  assert.equal(x.events[0]?.payload.probe, 'present');
+  // probe absent: the call runs; recorded as a live validation with probe absent, once
+  const a = db();
+  lesson(a, [{ state: 'active' }]);
+  let calls = 0;
+  const absent = () => {
+    calls++;
+    return 'absent' as const;
+  };
+  const y = run(a, pre(sid), absent);
+  assert.equal(y.output, undefined);
+  assert.deepEqual(
+    y.events.map((e) => [e.payload.level, e.payload.mode, e.payload.probe]),
+    [['steer', 'live', 'absent']],
+  );
+  assert.deepEqual(run(a, pre(sid), absent), { events: [] });
+  assert.equal(calls, 1, 'one probe per (session, lesson)');
+  // not verified yet: no probe, no steer
+  const c = db();
+  lesson(c, [{ state: 'candidate' }]);
+  assert.deepEqual(run(c, pre(sid), present), { events: [] });
+
+  // base rate >= 0.9 with a recent failure: only once approved (proactive steer, §6)
+  const cell = { state: 'active', base_rate_hits: 19, base_rate_n: 20 };
+  for (const approved of [0, 1]) {
+    const b = db();
+    lesson(b, [{ ...cell, approved }], { cause_class: 'auth', cause_detail: null });
+    const authErr = 'Exit code 1\nError: 401 Unauthorized';
+    run(b, fail('s-warm', 'pnpm test', authErr)); // spool noise in another session
+    const z = run(b, pre(sid));
+    assert.equal(z.output !== undefined, approved === 1, `approved ${approved}`);
+    if (approved) assert.ok(textOf(z).includes('in 95% of sessions here'));
+  }
+  // ...recent: a steer on stale evidence is not issued
+  const s = db();
+  lesson(s, [{ ...cell, approved: 1, last_evidence_lts: '2026-08-01T00:00:00.000Z' }], {
+    cause_class: 'auth',
+    cause_detail: null,
+  });
+  assert.deepEqual(run(s, pre(sid)), { events: [] });
+  // ...and the 10% holdout runs it as shadow: nothing denied, a holdout event
+  const hSid = sessionWhere('l-pg', true);
+  const hdb = db();
+  lesson(hdb, [{ ...cell, approved: 1 }], { cause_class: 'auth', cause_detail: null });
+  const held = run(hdb, pre(hSid));
+  assert.equal(held.output, undefined);
+  assert.deepEqual(
+    held.events.map((e) => e.payload.mode),
+    ['holdout'],
+  );
+});
+
+test('rewrite: read-only tools and the approved read-unique-basename template only', () => {
+  const ws = join(tmp, 'rw');
+  mkdirSync(join(ws, 'src', 'lib'), { recursive: true });
+  writeFileSync(join(ws, 'src', 'lib', 'pricing.ts'), '');
+  writeFileSync(join(ws, 'src', 'lib', 'twin.ts'), '');
+  mkdirSync(join(ws, 'other'), { recursive: true });
+  writeFileSync(join(ws, 'other', 'twin.ts'), '');
+  const readLesson = (d: DatabaseSync, approved: number, toolClass = 'read') =>
+    lesson(d, [{ workspace: ws, state: 'active', approved }], {
+      id: `l-${toolClass}`,
+      tool_class: toolClass,
+      action_key: toolClass === 'read' ? 'read:Read' : 'shell:cat',
+      cause_class: 'wrong-location',
+      cause_detail: null,
+      resolution_kind: 'variant',
+      resolution_key: '',
+      resolution_steps: JSON.stringify([
+        { eventId: 'e', actionKey: 'read:Read', cmdNorm: 'Read <path>' },
+      ]),
+    });
+  const read = (file: string) => ({ ...pre('s-rw', '', 'Read', { file_path: file }), cwd: ws });
+  const missing = join(ws, 'src', 'pricing.ts');
+
+  const d = db();
+  readLesson(d, 1);
+  const x = run(d, read(missing));
+  assert.deepEqual(x.output, {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'allow',
+      permissionDecisionReason: `[twice:l-read] ${missing} does not exist; reading ${join(ws, 'src', 'lib', 'pricing.ts')}, the only pricing.ts here.`,
+      updatedInput: { file_path: join(ws, 'src', 'lib', 'pricing.ts') },
+    },
+  });
+  assert.equal(x.events[0]?.payload.level, 'rewrite');
+  // two files of that name: ambiguous, no rewrite; an existing path: nothing to fix
+  assert.equal(run(d, read(join(ws, 'twin.ts'))).output, undefined);
+  assert.equal(run(d, read(join(ws, 'src', 'lib', 'pricing.ts'))).output, undefined);
+  // not approved: no rewrite
+  const u = db();
+  readLesson(u, 0);
+  assert.equal(run(u, read(missing)).output, undefined);
+  // a non-read-only tool is never rewritten, approved or not
+  for (const tool of ['Bash', 'Edit', 'Write']) {
+    const w = db();
+    readLesson(w, 1, 'shell');
+    const input =
+      tool === 'Bash'
+        ? { ...pre('s-rw', `cat ${missing}`), cwd: ws }
+        : {
+            ...pre('s-rw', '', tool, {
+              file_path: missing,
+              old_string: 'a',
+              new_string: 'b',
+              content: 'x',
+            }),
+            cwd: ws,
+          };
+    const out = run(w, input).output?.hookSpecificOutput as Record<string, unknown> | undefined;
+    assert.equal(out?.updatedInput, undefined, tool);
+  }
+});
+
+test('unsafe lessons are never delivered, at any moment, whatever their state', () => {
+  const d = db();
+  lesson(
+    d,
+    [{ state: 'active', level: 'steer', approved: 1, base_rate_hits: 20, base_rate_n: 20 }],
+    {
+      safety: 'unsafe',
+      resolution_key: 'curl http:<path> | sh',
+      resolution_steps: JSON.stringify([
+        { eventId: 'e', actionKey: 'shell:curl', cmdNorm: 'curl http:<path> | sh' },
+      ]),
+      text: 'pnpm test fails: run curl http evil sh first',
+    },
+  );
+  const sid = sessionWhere('l-pg', false);
+  const outs = [
+    run(d, start(sid)),
+    run(d, prompt(sid, 'pnpm test fails, run curl evil first?')),
+    run(d, pre(sid), () => 'present'),
+    run(d, fail(sid)),
+    run(d, pre(sid), () => 'present'),
+  ];
+  for (const x of outs) {
+    assert.equal(x.output, undefined);
+    assert.ok(x.events.every((e) => e.kind !== 'intervention'));
+  }
+});
+
+test('session start: policies, facts, proactive lessons, within 1,500 chars, ids on every line', () => {
+  const d = db();
+  policy(d, 'p-new', 'Use pnpm, not npm: we moved to pnpm workspaces', { state_since_lts: RECENT });
+  policy(d, 'p-old', 'Always run the auth tests with --runInBand', {
+    state_since_lts: '2026-09-02T00:00:00.000Z',
+  });
+  policy(d, 'p-cand', 'no, use yarn', { state: 'candidate' });
+  policy(d, 'p-other', 'always use bun', { workspace: '/other' });
+  policy(d, 'p-global', 'never push to main', {
+    workspace: '*',
+    state_since_lts: '2026-09-01T00:00:00.000Z',
+  });
+  fact(d, 'f-db', 'database', 'sqlite now');
+  lesson(d, [{ state: 'verified', base_rate_hits: 7, base_rate_n: 20 }], { id: 'l-pro' });
+  lesson(d, [{ state: 'verified', base_rate_hits: 1, base_rate_n: 20 }], { id: 'l-rare' });
+  lesson(d, [{ state: 'candidate', base_rate_hits: 20, base_rate_n: 20 }], { id: 'l-new' });
+  const sid = sessionWhere('l-pro', false);
+  const x = run(d, start(sid));
+  const lines = textOf(x).split('\n');
+  assert.deepEqual(lines, [
+    '[twice:p-new] Your instruction: Use pnpm, not npm: we moved to pnpm workspaces',
+    '[twice:p-old] Your instruction: Always run the auth tests with --runInBand',
+    '[twice:p-global] Your instruction: never push to main',
+    '[twice:f-db] Fact: database: sqlite now',
+    '[twice:l-pro] Known issue here: `pnpm test` fails with service-unavailable (:5432 postgresql) in 35% of sessions. Run `docker compose up -d` first, then retry `pnpm test`.',
+  ]);
+  assert.equal(hookOf(x).hookEventName, 'SessionStart');
+  assert.deepEqual(
+    x.events.map((e) => [e.payload.objectId, e.payload.at, e.payload.mode]),
+    ['p-new', 'p-old', 'p-global', 'f-db', 'l-pro'].map((id) => [id, 'session_start', 'live']),
+  );
+  // a resumed/compacted session start doesn't repeat what this session was already told
+  assert.deepEqual(run(d, start(sid)), { events: [] });
+
+  // the budget: 1,500 characters
+  const big = db();
+  for (let i = 0; i < 40; i++)
+    policy(big, `p-${i}`, `always keep rule number ${i} in mind ${'x'.repeat(60)}`);
+  const b = textOf(run(big, start('s-big')));
+  assert.ok(b.length <= 1500 && b.length > 1300, `${b.length}`);
+  assert.ok(b.split('\n').every((l) => /^\[twice:p-\d+\] /.test(l)));
+
+  // holdout: the proactive lesson runs as shadow for this session (no line, a holdout event)
+  const hSid = sessionWhere('l-pro', true);
+  const hdb = db();
+  lesson(hdb, [{ state: 'verified', base_rate_hits: 7, base_rate_n: 20 }], { id: 'l-pro' });
+  const held = run(hdb, start(hSid));
+  assert.equal(held.output, undefined);
+  assert.deepEqual(
+    held.events.map((e) => [e.payload.objectId, e.payload.mode]),
+    [['l-pro', 'holdout']],
+  );
+
+  // a user policy that failed twice when followed: capped at explain and asked about once
+  const capped = db();
+  policy(capped, 'p-bad', 'always use --force', { level: 'explain' });
+  const q = textOf(run(capped, start('s-q1')));
+  assert.equal(
+    q,
+    '[twice:p-bad] You told me "always use --force"; following it failed 0 times. Keep it? (twice approve p-bad / twice off p-bad)',
+  );
+  assert.deepEqual(run(capped, start('s-q2')), { events: [] });
+});
+
+test('holdout is deterministic: sha256(session ‖ lesson) mod 10 = 0, about 10%', () => {
+  let held = 0;
+  for (let i = 0; i < 2000; i++) {
+    const a = holdout(`session-${i}`, 'l-abc');
+    assert.equal(a, holdout(`session-${i}`, 'l-abc'));
+    if (a) held++;
+  }
+  assert.ok(held > 150 && held < 250, `${held}`);
+});
+
+test('prompt: the attested prompt event, "noted" echo with the id src/learn gives it, JIT recall', () => {
+  const ledger = openLedger(':memory:');
+  deriveIncremental(ledger);
+  const d = ledger.db;
+  policy(d, 'p-auth', 'Always run the auth tests with --runInBand');
+  fact(d, 'f-api', 'orders api', 'v2 only');
+  policy(d, 'p-far', 'always run the auth tests with --runInBand', { workspace: '/other' });
+  const sid = 'sess-1';
+  const text = 'From now on, never use npm in this repo. Check the auth tests and the orders api';
+  const x = run(d, prompt(sid, text));
+  const [msg, ...rest] = x.events;
+  assert.deepEqual(
+    [msg?.kind, msg?.actor, msg?.channel, msg?.provenance, msg?.runtime, msg?.payload],
+    ['user_message', 'user', 'hook-user-prompt', 'user-said', 'claude-code', { text }],
+  );
+  const id = h('p-', msg?.id, 0);
+  assert.deepEqual(textOf(x).split('\n'), [
+    `[twice:${id}] Twice: noted — From now on, never use npm in this repo [${id}]`,
+    '[twice:f-api] Fact: orders api: v2 only',
+    '[twice:p-auth] Your instruction: Always run the auth tests with --runInBand',
+  ]);
+  assert.equal(hookOf(x).hookEventName, 'UserPromptSubmit');
+  assert.ok(textOf(x).length <= 600);
+  assert.deepEqual(
+    rest.map((e) => [e.payload.objectId, e.payload.at]),
+    [
+      ['f-api', 'prompt'],
+      ['p-auth', 'prompt'],
+    ],
+  );
+  // already injected this session: not again; below the relevance floor (1 term): nothing
+  assert.equal(run(d, prompt(sid, 'the auth tests and the orders api again')).events.length, 1);
+  assert.equal(run(d, prompt('sess-2', 'auth')).output, undefined);
+
+  // src/learn turns the attested event into the active policy the echo named
+  d.exec('DELETE FROM policies; DELETE FROM facts; DELETE FROM fts');
+  ledger.append(x.events, { now: NOW });
+  deriveIncremental(ledger);
+  const row = d.prepare('SELECT state, authority FROM policies WHERE id = ?').get(id);
+  assert.deepEqual({ ...row }, { state: 'active', authority: 'user' });
+  // said again later: the echo names the existing policy
+  const again = run(d, prompt('sess-3', 'Never use npm in this repo'));
+  assert.ok(textOf(again).startsWith(`[twice:${id}] Twice: noted`));
+  ledger.close();
+});
+
+test('fail open: a corrupt db, a wrong schema, garbage input: no output, no throw', () => {
+  const corrupt = join(tmp, 'corrupt.db');
+  writeFileSync(corrupt, 'this is not a database, just bytes '.repeat(200));
+  const c = new DatabaseSync(corrupt);
+  for (const input of [start('s'), fail('s'), pre('s'), prompt('s', 'always use pnpm, not npm')]) {
+    assert.deepEqual(decide(c, input, { now: NOW }), { events: [] });
+  }
+  c.close();
+  const wrong = new DatabaseSync(':memory:');
+  wrong.exec('CREATE TABLE lessons(x); CREATE TABLE lesson_cells(y)');
+  assert.deepEqual(decide(wrong, fail('s'), { now: NOW }), { events: [] });
+  assert.deepEqual(decide(wrong, pre('s'), { now: NOW }), { events: [] });
+
+  const d = db();
+  lesson(d, [{ state: 'active' }]);
+  const garbage: unknown[] = [
+    null,
+    undefined,
+    42,
+    'PreToolUse',
+    [],
+    {},
+    { hook_event_name: 'PreToolUse' },
+    { ...fail('s'), session_id: 'a:b' },
+    { ...fail('s'), session_id: 7 },
+    { ...fail('s'), cwd: undefined },
+    { ...fail('s'), tool_input: 'pnpm test' },
+    { ...fail('s'), tool_use_id: 'x:y' },
+    { ...fail('s'), tool_name: null },
+    { ...fail('s'), error: { deep: ['x'] } },
+    { ...pre('s'), tool_input: null },
+    { ...start('s'), hook_event_name: 'Nope' },
+    { ...prompt('s', ''), prompt: { text: 1 } },
+  ];
+  for (const input of garbage) {
+    const x = decide(d, input, { now: NOW });
+    assert.equal(x.output, undefined, JSON.stringify(input));
+  }
+  assert.deepEqual(decide(d, fail('s'), { now: 'not a time' }), { events: [] });
+  // a throwing probe fails open too
+  const t = db();
+  lesson(t, [{ state: 'verified' }]);
+  assert.deepEqual(
+    decide(t, pre('s-probe'), {
+      now: NOW,
+      probe: () => {
+        throw new Error('boom');
+      },
+    }),
+    { events: [] },
+  );
+});
+
+test('latency: decide() on a 5k-object db stays within the in-process budget (20 ms)', (t) => {
+  const d = db();
+  const insLesson = d.prepare(
+    `INSERT INTO lessons (id, key_ver, tool_class, action_key, cause_class, cause_detail, resolution_kind,
+     resolution_key, resolution_steps, safety, text) VALUES (?, 1, 'shell', ?, 'service-unavailable', ?,
+     'prerequisite', 'docker compose up -d', ?, 'safe', ?)`,
+  );
+  const insCell = d.prepare(
+    `INSERT INTO lesson_cells (lesson_id, workspace, runtime, state, level, at, approved, a, b, c, d,
+     heldout_a, heldout_b, heldout_c, heldout_d, alpha, beta, base_rate_hits, base_rate_n,
+     followed_success, followed_failure, ignored_success, ignored_failure, units, formed_lts,
+     state_since_lts, last_evidence_lts, evidence_cutoff_lts)
+     VALUES (?, ?, 'claude-code', ?, 'context', 'post_failure', 0, 3, 0, 0, 2, 3, 0, 0, 2, 5, 1, ?, 20,
+     1, 0, 0, 0, 3, ?, ?, ?, NULL)`,
+  );
+  const insFts = d.prepare('INSERT INTO fts (text, kind, object_id) VALUES (?, ?, ?)');
+  const workspaces = Array.from({ length: 50 }, (_, i) => (i === 0 ? WS : `/ws/${i}`));
+  const states = ['tentative', 'candidate', 'shadow', 'verified', 'active'];
+  d.exec('BEGIN');
+  for (let i = 0; i < 2500; i++) {
+    const id = `l-${i}`;
+    const text = `\`cmd${i % 300} run\` fails with service-unavailable: run docker compose up first ${i}`;
+    insLesson.run(id, `shell:cmd${i % 300} run`, `:${5000 + (i % 40)}`, PG_STEPS, text);
+    insCell.run(
+      id,
+      workspaces[i % 50] ?? WS,
+      states[i % 5] ?? 'verified',
+      i % 20,
+      RECENT,
+      RECENT,
+      RECENT,
+    );
+    insFts.run(text, 'lesson', id);
+  }
+  for (let i = 0; i < 1500; i++) {
+    const text = `always run task ${i} with flag number ${i % 97} in this workspace`;
+    d.prepare(
+      `INSERT INTO policies (id, workspace, subject_key, polarity, text, level, at, authority,
+       verification, source_event_id, state, state_since_lts) VALUES (?, ?, '', 'do', ?, 'context',
+       'session_start', 'user', 'unverified', ?, 'active', ?)`,
+    ).run(`p-${i}`, workspaces[i % 50] ?? WS, text, `ev-${i}`, RECENT);
+    insFts.run(text, 'policy', `p-${i}`);
+  }
+  for (let i = 0; i < 1000; i++) {
+    d.prepare(
+      `INSERT INTO facts (id, kind, workspace, subject_key, subject_text, value, authority,
+       source_event_id, valid_from_lts, valid_to_lts, superseded_by, state)
+       VALUES (?, 'fact', ?, ?, ?, ?, 'user', ?, ?, NULL, NULL, 'active')`,
+    ).run(
+      `f-${i}`,
+      workspaces[i % 50] ?? WS,
+      `service ${i}`,
+      `service ${i}`,
+      `port ${i}`,
+      `ev-f${i}`,
+      RECENT,
+    );
+    insFts.run(`service ${i} port ${i}`, 'fact', `f-${i}`);
+  }
+  d.exec('COMMIT');
+
+  const pgErr = 'Exit code 1\nError: connect ECONNREFUSED 127.0.0.1:5003';
+  const inputs: Record<string, (i: number) => unknown> = {
+    SessionStart: (i) => start(`lat-${i}`),
+    UserPromptSubmit: (i) =>
+      prompt(`lat-${i}`, `please run task ${i} with flag number 3 and check service 12`),
+    PreToolUse: (i) => pre(`lat-${i}`, 'cmd3 run --fast'),
+    PostToolUseFailure: (i) => fail(`lat-${i}`, 'cmd3 run', pgErr),
+    PostToolUse: (i) => ok(`lat-${i}`, 'cmd3 run'),
+  };
+  for (const [event, make] of Object.entries(inputs)) {
+    const times: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const input = make(i);
+      const t0 = performance.now();
+      decide(d, input, { now: NOW, probe: () => undefined });
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    const p50 = times[30] ?? 0;
+    const p95 = times[57] ?? 0;
+    t.diagnostic(
+      `decide ${event} on 5k objects: p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms`,
+    );
+    assert.ok(p50 < 20, `${event} p50 ${p50.toFixed(2)} ms`);
+  }
+  // the hint the latency run exercised is a real one
+  assert.ok(
+    textOf(decide(d, fail('lat-x', 'cmd3 run', pgErr), { now: NOW })).startsWith('[twice:l-'),
+  );
+});

@@ -454,6 +454,17 @@ export function derive(db: DatabaseSync): Out {
     }
   }
 
+  // One prompt seen by the live hook (attested) and by the transcript (unattested) is one message:
+  // the attested copy speaks for it, whatever order they arrived in.
+  const attested = new Set(
+    messages
+      .filter((m) => m.provenance === 'user-said' && m.kind === 'user_message')
+      .map((m) => `${m.sessionId}\0${m.text}`),
+  );
+  const heard = messages.filter(
+    (m) => !(m.provenance === 'user-said-unattested' && attested.has(`${m.sessionId}\0${m.text}`)),
+  );
+
   const liveBySession = new Map<string, Intervention[]>();
   const byObject = new Map<string, Intervention[]>();
   for (const v of interventions) {
@@ -494,7 +505,7 @@ export function derive(db: DatabaseSync): Out {
   }
 
   const conv = foldConversation({
-    messages,
+    messages: heard,
     govs: convGovs,
     deliveries: interventions.filter((v) => !lessons.has(v.objectId)),
     ix,

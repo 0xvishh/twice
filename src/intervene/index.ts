@@ -1,0 +1,834 @@
+// The decision engine (docs/ARCHITECTURE.md "Retrieval", "Intervention levels and timing";
+// LEARNING_MODEL §6-§8): Claude Code hook JSON in, hook output JSON out, plus the intervention
+// (and attested prompt) events the caller appends to the ledger. It reads the derived knowledge
+// tables and a per-session spool and never derives. Deterministic given its inputs and probes: no
+// wall clock (`now` is the caller's), no randomness. Fails open: any exception is no output.
+//
+// The hook binary and the Learning Lab's Twice arm both wrap decide(), with the same JSON.
+
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { type Dirent, existsSync, readdirSync } from 'node:fs';
+import { basename, delimiter, join } from 'node:path';
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { workspaceOf } from '../adapters/claude-code.ts';
+import { type Event, FEAT_VER, type Features } from '../events.ts';
+import { h } from '../experience/index.ts';
+import { callFeatures, messageFeatures, resultFeatures } from '../features.ts';
+import { sameInstruction } from '../learn/conversation.ts';
+import { PRE_ACTION_BASE_RATE, PROACTIVE_BASE_RATE } from '../learn/gate.ts';
+import {
+  activePoliciesAndFacts,
+  type CellView,
+  cellsForAction,
+  cellsForFailure,
+  extract,
+  type FactRow,
+  LEARN_SCHEMA,
+  type LessonView,
+  lessonOf,
+  type PolicyRow,
+} from '../learn/index.ts';
+import { type ActionRow, type Matcher, matcher } from '../learn/lessons.ts';
+import { contentTokens } from '../text.ts';
+
+export type HookOutput = Record<string, unknown>;
+export interface Decision {
+  /** Claude Code hook output JSON; undefined: print nothing, change nothing. */
+  output?: HookOutput;
+  /** For the caller to append to the ledger (interventions, the attested prompt). */
+  events: Event[];
+}
+/** An environment check: 'present' means the lesson's condition holds right now. */
+export type Probe =
+  | { kind: 'tcp'; host: string; port: number }
+  | { kind: 'binary'; name: string; cwd: string }
+  | { kind: 'path'; path: string };
+export type ProbeResult = 'present' | 'absent' | undefined;
+export interface DecideOptions {
+  /** ISO time of the hook call; the only clock decide() reads. */
+  now: string;
+  /** Environment probes (default: real TCP/filesystem checks). undefined: unknown. */
+  probe?: (p: Probe) => ProbeResult;
+}
+
+// ponytail: decide() serves the Claude Code hook; another runtime gets its own entry point.
+const RUNTIME = 'claude-code';
+const BRIEF_CHARS = 1500;
+const PROMPT_CHARS = 600;
+const PROMPT_ITEMS = 3;
+const LINE_CHARS = 300;
+/** A proactive steer needs a failure this recent (the cell's last supporting evidence). */
+const RECENT_MS = 7 * 86_400_000;
+/** Spool rows of sessions older than this are pruned at SessionStart ('asked' rows are kept). */
+const SPOOL_TTL_MS = 7 * 86_400_000;
+const SAFE_ID = /^[\w.-]{1,128}$/;
+const FIRM = new Set(['verified', 'active']);
+const SPEAKS = new Set(['context', 'steer']);
+/** Tools that only read: the only ones a rewrite may touch (THREAT_MODEL.md). */
+const READ_ONLY = new Set(['read', 'search']);
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const ms = (iso: string | null) => (iso ? Date.parse(iso) : Number.NaN);
+const hex = (...parts: unknown[]) =>
+  createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+const clip = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
+
+// ---------------------------------------------------------------------------------------------
+// The spool: per-session state (what was shown, hinted, steered, and the calls since). Ephemeral
+// bookkeeping next to the derived tables; never ingested, never dumped, never evidence.
+
+const SPOOL = `
+CREATE TABLE IF NOT EXISTS spool(seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+  ts TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS spool_session ON spool(session_id, kind, key);
+`;
+type SpoolKind = 'shown' | 'hint' | 'call' | 'steer' | 'probe' | 'asked';
+interface SpoolRow {
+  seq: number;
+  key: string;
+  data: Json;
+}
+
+interface Ctx {
+  db: DatabaseSync;
+  now: string;
+  sid: string;
+  ws: string;
+  input: Json;
+  probe: (p: Probe) => ProbeResult;
+  events: Event[];
+}
+
+function spool(c: Ctx, kind: SpoolKind, key = '', data: Json = {}): void {
+  c.db
+    .prepare('INSERT INTO spool (session_id, ts, kind, key, data) VALUES (?, ?, ?, ?, ?)')
+    .run(c.sid, c.now, kind, key, JSON.stringify(data));
+}
+
+function spooled(c: Ctx, kind: SpoolKind, key?: string): SpoolRow[] {
+  const params: SQLInputValue[] = key === undefined ? [c.sid, kind] : [c.sid, kind, key];
+  return c.db
+    .prepare(
+      `SELECT seq, key, data FROM spool WHERE session_id = ? AND kind = ?${key === undefined ? '' : ' AND key = ?'} ORDER BY seq`,
+    )
+    .all(...params)
+    .map((r) => {
+      const data: unknown = JSON.parse(str(r.data));
+      return { seq: Number(r.seq), key: str(r.key), data: isObj(data) ? data : {} };
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Entry point.
+
+export function decide(db: DatabaseSync, hookInput: unknown, opts: DecideOptions): Decision {
+  if (!isObj(hookInput) || Number.isNaN(Date.parse(opts.now))) return { events: [] };
+  const sid = str(hookInput.session_id);
+  const cwd = str(hookInput.cwd);
+  if (!SAFE_ID.test(sid) || !cwd) return { events: [] };
+  // All or nothing: a failure halfway leaves no spool row claiming a delivery that never happened.
+  let open = false;
+  try {
+    db.exec('SAVEPOINT twice_decide');
+    open = true;
+    db.exec(SPOOL);
+    db.exec(LEARN_SCHEMA);
+    const c: Ctx = {
+      db,
+      now: new Date(opts.now).toISOString(),
+      sid,
+      ws: workspaceOf(cwd),
+      input: hookInput,
+      probe: opts.probe ?? realProbe,
+      events: [],
+    };
+    const output = handle(c, str(hookInput.hook_event_name));
+    db.exec('RELEASE twice_decide');
+    return output ? { output, events: c.events } : { events: c.events };
+  } catch {
+    try {
+      if (open) db.exec('ROLLBACK TO twice_decide; RELEASE twice_decide');
+    } catch {
+      // the db is beyond saving; still fail open
+    }
+    return { events: [] };
+  }
+}
+
+function handle(c: Ctx, event: string): HookOutput | undefined {
+  switch (event) {
+    case 'SessionStart':
+      return sessionStart(c);
+    case 'UserPromptSubmit':
+      return promptSubmit(c);
+    case 'PreToolUse':
+      return preToolUse(c);
+    case 'PostToolUseFailure':
+      return postFailure(c);
+    case 'PostToolUse':
+      toolCall(c, false);
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
+const context = (event: string, lines: string[]): HookOutput | undefined =>
+  lines.length
+    ? { hookSpecificOutput: { hookEventName: event, additionalContext: lines.join('\n') } }
+    : undefined;
+
+function intervention(
+  c: Ctx,
+  hookEvent: string,
+  ref: string,
+  objectId: string,
+  p: { level: string; at: string; mode: 'live' | 'shadow' | 'holdout'; message: string } & {
+    probe?: 'present' | 'absent';
+  },
+): void {
+  const payload: Json = { objectId, level: p.level, at: p.at, mode: p.mode, message: p.message };
+  if (p.probe) payload.probe = p.probe;
+  const toolUse = str(c.input.tool_use_id);
+  c.events.push({
+    id: `twice:${c.sid}:${ref}:${objectId}:${hookEvent}`,
+    ts: c.now,
+    sessionId: c.sid,
+    stream: 'main',
+    runtime: RUNTIME,
+    channel: 'hook-tool',
+    workspace: c.ws,
+    actor: 'twice',
+    kind: 'intervention',
+    provenance: 'twice',
+    sidechain: false,
+    ...(SAFE_ID.test(toolUse) ? { refCallId: toolUse } : {}),
+    features: {},
+    featVer: FEAT_VER,
+    payload,
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Words. Every line starts with its object's [twice:<id>] marker, so ingest censors it and the
+// agent (and the user) can ask `twice why <id>`.
+
+/** The action as an agent would type it: `pnpm test`, `mcp__crm__refund`, `Read`. */
+function display(actionKey: string): string {
+  const mcp = /^mcp:([^/]+)\/(.+)$/.exec(actionKey);
+  if (mcp) return `mcp__${mcp[1]}__${mcp[2]}`;
+  return actionKey.replace(/^[a-z_]+:/, '');
+}
+
+const causeText = (l: LessonView) =>
+  `${l.causeClass ?? 'an unknown cause'}${l.causeDetail ? ` (${l.causeDetail})` : ''}`;
+
+/** R as a command: the variant's successful call, or the prerequisite steps in order. */
+function fixText(l: LessonView): string {
+  const steps = l.resolutionSteps.map((s) => s.cmdNorm ?? display(s.actionKey ?? ''));
+  return clip(
+    l.resolutionKind === 'variant' ? (steps.at(-1) ?? l.resolutionKey) : steps.join(' && '),
+    160,
+  );
+}
+
+const sessions = (n: number) => (n === 1 ? '1 session' : `${n} sessions`);
+const rateOf = (cell: CellView) => (cell.baseRateN ? cell.baseRateHits / cell.baseRateN : 0);
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** How to apply R, with R last on the line (a reader acts on the last command named). */
+const howTo = (l: LessonView, a: string) =>
+  l.resolutionKind === 'variant'
+    ? `Use \`${fixText(l)}\` instead.`
+    : `Run \`${fixText(l)}\` first, then retry \`${a}\`.`;
+
+function hintText(c: Ctx, cell: CellView): string {
+  const l = cell.lesson;
+  const a = display(l.actionKey);
+  let head = 'Known issue here';
+  let n = Math.max(1, cell.units);
+  if (cell.transferred) {
+    head = "Known issue in other agents' sessions (not yet seen here)";
+    n = Math.max(1, unitsOf(c, l.id));
+  } else if (cell.effective === 'tentative') head = 'Seen once here, unverified';
+  else if (cell.effective === 'candidate' || cell.effective === 'shadow') {
+    head = 'Known issue here (not yet verified)';
+  } else if (cell.effective === 'revalidating') head = 'May be outdated: known issue here';
+  const done =
+    l.resolutionKind === 'variant'
+      ? `Resolved in ${sessions(n)} by: \`${fixText(l)}\` instead.`
+      : `Resolved in ${sessions(n)} by: \`${fixText(l)}\`. Then retry \`${a}\`.`;
+  return clip(
+    `[twice:${l.id}] ${head}: \`${a}\` fails with ${causeText(l)}. ${done}`,
+    2 * LINE_CHARS,
+  );
+}
+
+function unitsOf(c: Ctx, lessonId: string): number {
+  return Number(
+    c.db.prepare('SELECT sum(units) AS n FROM lesson_cells WHERE lesson_id = ?').get(lessonId)?.n ??
+      0,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Retrieval helpers.
+
+/** Deterministic 10% holdout: sha256(session ‖ lesson) mod 10 = 0 runs as shadow (§6). */
+export function holdout(sessionId: string, objectId: string): boolean {
+  const d = createHash('sha256').update(`${sessionId}${objectId}`).digest('hex');
+  return BigInt(`0x${d}`) % 10n === 0n;
+}
+
+const firm = (cell: CellView) => FIRM.has(cell.effective) && !cell.transferred;
+
+/** Verified local lessons with proactive evidence (base_rate >= 0.3), strongest first. */
+function proactiveLessons(c: Ctx): CellView[] {
+  const keys = c.db
+    .prepare(
+      `SELECT DISTINCT l.action_key AS k FROM lesson_cells c JOIN lessons l ON l.id = c.lesson_id
+       WHERE c.workspace = ? AND c.runtime = ? AND c.state IN ('verified', 'active') ORDER BY k`,
+    )
+    .all(c.ws, RUNTIME)
+    .map((r) => str(r.k));
+  return keys
+    .flatMap((k) => cellsForAction(c.db, c.ws, RUNTIME, k, c.now))
+    .filter((x) => firm(x) && SPEAKS.has(x.level) && rateOf(x) >= PROACTIVE_BASE_RATE)
+    .sort((x, y) => rateOf(y) - rateOf(x) || (x.lessonId < y.lessonId ? -1 : 1));
+}
+
+function lessonLine(cell: CellView): string {
+  const l = cell.lesson;
+  const a = display(l.actionKey);
+  return clip(
+    `[twice:${l.id}] Known issue here: \`${a}\` fails with ${causeText(l)} in ${pct(rateOf(cell))} of sessions. ${howTo(l, a)}`,
+    LINE_CHARS,
+  );
+}
+
+/** Something a session may be told up front; `match` is the text prompt recall compares. */
+interface Item {
+  id: string;
+  line: string;
+  match: string;
+  lesson?: CellView;
+}
+
+const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+
+/** In scope and deliverable as context: user policies (newest first: the newest wins a squeeze as
+ * it wins a contradiction), current facts, proactive lessons. */
+function known(c: Ctx, policies: PolicyRow[], facts: FactRow[]): Item[] {
+  const items: Item[] = [];
+  for (const p of [...policies].sort(
+    (x, y) => cmp(y.stateSinceLts, x.stateSinceLts) || cmp(x.id, y.id),
+  )) {
+    if (p.level !== 'context') continue;
+    const line = clip(`[twice:${p.id}] Your instruction: ${p.text}`, LINE_CHARS);
+    items.push({ id: p.id, line, match: p.text });
+  }
+  for (const f of facts) {
+    const line = clip(`[twice:${f.id}] Fact: ${f.subjectText}: ${f.value}`, LINE_CHARS);
+    items.push({ id: f.id, line, match: `${f.subjectText} ${f.value}` });
+  }
+  for (const cell of proactiveLessons(c)) {
+    items.push({
+      id: cell.lessonId,
+      line: lessonLine(cell),
+      match: cell.lesson.text,
+      lesson: cell,
+    });
+  }
+  return items;
+}
+
+/** Crude suffix stemming so "tests" meets "test", on both sides alike. */
+const stem = (w: string) => (w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, '') : w);
+const termsOf = (s: string) => new Set(contentTokens(s).map(stem));
+
+function pack(items: Item[], budget: number, max = Number.POSITIVE_INFINITY): Item[] {
+  const out: Item[] = [];
+  let used = 0;
+  for (const it of items) {
+    if (out.length >= max || used + it.line.length + 1 > budget) continue;
+    out.push(it);
+    used += it.line.length + 1;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// SessionStart: the brief.
+
+function sessionStart(c: Ctx): HookOutput | undefined {
+  c.db
+    .prepare("DELETE FROM spool WHERE ts < ? AND kind != 'asked'")
+    .run(new Date(ms(c.now) - SPOOL_TTL_MS).toISOString());
+  const shown = new Set(spooled(c, 'shown').map((r) => r.key));
+  const { policies, facts } = activePoliciesAndFacts(c.db, c.ws);
+  const items = known(c, policies, facts);
+  const asked = c.db.prepare("SELECT 1 FROM spool WHERE kind = 'asked' AND key = ? LIMIT 1");
+  const failures = c.db.prepare(
+    "SELECT count(*) AS n FROM evidence WHERE object_id = ? AND dimension = 'delivered_followed_failure'",
+  );
+  for (const p of policies) {
+    if (p.level === 'context' || asked.get(p.id)) continue;
+    // Authority without verification: capped at explain, and the user is asked once (§8).
+    const n = Number(failures.get(p.id)?.n ?? 0);
+    spool(c, 'asked', p.id);
+    const line = clip(
+      `[twice:${p.id}] You told me "${p.text}"; following it failed ${n} times. Keep it? (twice approve ${p.id} / twice off ${p.id})`,
+      LINE_CHARS,
+    );
+    items.unshift({ id: p.id, line, match: p.text });
+  }
+  const ref = `start-${hex(c.now).slice(0, 12)}`;
+  const live: Item[] = [];
+  for (const it of items) {
+    if (shown.has(it.id)) continue;
+    if (it.lesson && holdout(c.sid, it.id)) {
+      intervention(c, 'SessionStart', ref, it.id, {
+        level: 'context',
+        at: 'session_start',
+        mode: 'holdout',
+        message: it.line,
+      });
+      continue;
+    }
+    live.push(it);
+  }
+  const out = pack(live, BRIEF_CHARS);
+  for (const it of out) {
+    spool(c, 'shown', it.id);
+    intervention(c, 'SessionStart', ref, it.id, {
+      level: 'context',
+      at: 'session_start',
+      mode: 'live',
+      message: it.line,
+    });
+  }
+  return context(
+    'SessionStart',
+    out.map((it) => it.line),
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// UserPromptSubmit: learn while chatting, then just-in-time recall.
+
+function promptSubmit(c: Ctx): HookOutput | undefined {
+  const text = str(c.input.prompt);
+  if (!text.trim()) return undefined;
+  const pid = `prompt-${hex(text, c.now).slice(0, 12)}`;
+  const eventId = `hook:${c.sid}:${pid}`;
+  // The live prompt hook is an attested channel: this event carries the user's authority, and
+  // src/learn turns an explicit instruction in it into an active policy at the next derivation.
+  c.events.push({
+    id: eventId,
+    ts: c.now,
+    sessionId: c.sid,
+    stream: 'main',
+    runtime: RUNTIME,
+    channel: 'hook-user-prompt',
+    workspace: c.ws,
+    actor: 'user',
+    kind: 'user_message',
+    provenance: 'user-said',
+    sidechain: false,
+    features: messageFeatures(text),
+    featVer: FEAT_VER,
+    payload: { text },
+  });
+
+  const lines: string[] = [];
+  const { policies, facts } = activePoliciesAndFacts(c.db, c.ws);
+  extract(text).forEach((x, i) => {
+    if (x.type !== 'policy' || x.strength !== 'strong') return;
+    // The id it will have: an active policy it restates, or the new one this message forms.
+    const tokens = new Set(contentTokens(x.body));
+    const same = policies.find((p) => {
+      const y = extract(p.text, { teach: true }).find((e) => e.type === 'policy');
+      return (
+        y?.type === 'policy' &&
+        sameInstruction(
+          { polarity: y.polarity, tokens: new Set(contentTokens(y.body)), stance: y.stance },
+          { polarity: x.polarity, tokens, stance: x.stance },
+        )
+      );
+    });
+    const id = same?.id ?? h('p-', eventId, i);
+    lines.push(clip(`[twice:${id}] Twice: noted — ${x.text} [${id}]`, LINE_CHARS));
+  });
+
+  // Recall: in-scope candidates only, >= 2 content words of the prompt (the relevance floor).
+  // ponytail: ranked by words matched, then brevity; FTS5's bm25 over the whole table costs tens of
+  // ms at 5k objects (template words match every lesson) and its global top-N can crowd out
+  // in-scope hits, while the candidates here are a few dozen.
+  const shown = new Set(spooled(c, 'shown').map((r) => r.key));
+  const q = termsOf(text);
+  const items = known(c, policies, facts)
+    .filter((it) => !shown.has(it.id) && !(it.lesson && holdout(c.sid, it.id)))
+    .map((it) => ({ it, m: [...termsOf(it.match)].filter((t) => q.has(t)).length }))
+    .filter((x) => x.m >= 2)
+    .sort((x, y) => y.m - x.m || x.it.line.length - y.it.line.length || cmp(x.it.id, y.it.id))
+    .map((x) => x.it);
+  const budget = PROMPT_CHARS - lines.reduce((n, l) => n + l.length + 1, 0);
+  for (const it of pack(items, budget, PROMPT_ITEMS)) {
+    spool(c, 'shown', it.id);
+    intervention(c, 'UserPromptSubmit', pid, it.id, {
+      level: 'context',
+      at: 'prompt',
+      mode: 'live',
+      message: it.line,
+    });
+    lines.push(it.line);
+  }
+  return context('UserPromptSubmit', lines);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tool calls: the session's calls go to the spool, so later decisions can see blind retries.
+
+interface Call {
+  tool: string;
+  toolInput: Json;
+  features: Features;
+  row: ActionRow;
+}
+
+function callOf(c: Ctx): Call | undefined {
+  const tool = str(c.input.tool_name);
+  const toolInput = isObj(c.input.tool_input) ? c.input.tool_input : undefined;
+  if (!tool || !toolInput || !SAFE_ID.test(str(c.input.tool_use_id))) return undefined;
+  const f = callFeatures(tool, toolInput);
+  if (!f.actionKey) return undefined;
+  return {
+    tool,
+    toolInput,
+    features: f,
+    row: {
+      eventId: str(c.input.tool_use_id),
+      sessionId: c.sid,
+      stream: 'main',
+      episodeId: '',
+      ord: 0,
+      lts: c.now,
+      workspace: c.ws,
+      runtime: RUNTIME,
+      toolClass: f.toolClass ?? null,
+      actionKey: f.actionKey,
+      cmdNorm: f.cmdNorm ?? null,
+      outcome: null,
+      causeClass: null,
+      causeDetail: null,
+      unitId: '',
+      censored: false,
+    },
+  };
+}
+
+function toolCall(c: Ctx, failed: boolean): Call | undefined {
+  const call = callOf(c);
+  if (!call) return undefined;
+  if (failed) {
+    const f = resultFeatures(call.features, str(c.input.error), true, str(c.input.cwd));
+    call.row.outcome = f.outcome ?? 'fail';
+    call.row.causeClass = f.causeClass ?? null;
+    call.row.causeDetail = f.causeDetail ?? null;
+  } else call.row.outcome = 'ok';
+  spool(c, 'call', call.row.actionKey ?? '', call.row as unknown as Json);
+  return call;
+}
+
+/** The session's calls after spool row `seq`, in order. */
+const callsSince = (c: Ctx, seq: number): ActionRow[] =>
+  spooled(c, 'call')
+    .filter((r) => r.seq > seq)
+    .map((r) => r.data as unknown as ActionRow);
+
+function matcherOf(l: LessonView): Matcher | undefined {
+  const lesson = lessonOf({
+    id: '',
+    failEventId: '',
+    actionKey: l.actionKey,
+    causeClass: l.causeClass,
+    causeDetail: l.causeDetail,
+    resolutionKind: l.resolutionKind,
+    resolutionSteps: l.resolutionSteps,
+    resolutionKey: l.resolutionKey,
+    resolvedEventId: null,
+    safety: l.safety,
+    unitId: '',
+    lts: '',
+    toolClass: l.toolClass,
+    workspace: '',
+    runtime: '',
+  });
+  return lesson ? matcher(lesson) : undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// PostToolUseFailure: the flagship. The failure was observed, not predicted, so an exact
+// (action key, cause class, cause detail) lookup is the whole retrieval.
+
+const STATE_RANK: Record<string, number> = {
+  active: 6,
+  verified: 5,
+  revalidating: 4,
+  shadow: 3,
+  candidate: 2,
+  tentative: 1,
+};
+const belief = (x: CellView) => x.alpha / (x.alpha + x.beta);
+
+function postFailure(c: Ctx): HookOutput | undefined {
+  if (c.input.is_interrupt === true) return undefined;
+  const call = toolCall(c, true);
+  if (call?.row.outcome !== 'fail' || !call.row.actionKey) return undefined;
+  const hinted = new Set(spooled(c, 'hint').map((r) => r.key));
+  const rank = (x: CellView) => (x.transferred ? STATE_RANK.shadow : STATE_RANK[x.effective]) ?? 0;
+  const best = cellsForFailure(
+    c.db,
+    c.ws,
+    RUNTIME,
+    call.row.actionKey,
+    call.row.causeClass,
+    call.row.causeDetail,
+    c.now,
+  )
+    .filter((x) => SPEAKS.has(x.level) && !hinted.has(x.lessonId))
+    .sort(
+      (x, y) =>
+        rank(y) - rank(x) ||
+        belief(y) - belief(x) ||
+        x.lesson.resolutionSteps.length - y.lesson.resolutionSteps.length ||
+        (x.lessonId < y.lessonId ? -1 : 1),
+    )[0];
+  if (!best) return undefined;
+  const message = hintText(c, best);
+  spool(c, 'hint', best.lessonId, { lesson: best.lesson as unknown as Json, level: best.level });
+  intervention(c, 'PostToolUseFailure', str(c.input.tool_use_id), best.lessonId, {
+    level: 'context',
+    at: 'post_failure',
+    mode: 'live',
+    message,
+  });
+  return context('PostToolUseFailure', [message]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// PreToolUse: decisions only (deny or rewrite). Context here would arrive after the call ran.
+
+const deny = (reason: string): HookOutput => ({
+  hookSpecificOutput: {
+    hookEventName: 'PreToolUse',
+    permissionDecision: 'deny',
+    permissionDecisionReason: reason,
+  },
+});
+
+function preToolUse(c: Ctx): HookOutput | undefined {
+  const call = callOf(c);
+  if (!call?.row.actionKey) return undefined;
+  const ref = str(c.input.tool_use_id);
+  const steered = new Set(spooled(c, 'steer').map((r) => r.key));
+  // The agent's own command is never echoed back (it may be the bypass): A is named by its key,
+  // and R comes last on the line.
+  const steer = (l: LessonView, why: string, probe?: 'present'): HookOutput => {
+    const a = display(l.actionKey);
+    const message = clip(
+      `[twice:${l.id}] Not running \`${a}\`: ${why}. ${howTo(l, a)}`,
+      2 * LINE_CHARS,
+    );
+    spool(c, 'steer', l.id);
+    intervention(c, 'PreToolUse', ref, l.id, {
+      level: 'steer',
+      at: 'pre_action',
+      mode: 'live',
+      message,
+      ...(probe ? { probe } : {}),
+    });
+    return deny(message);
+  };
+
+  // 1. Escalation after a post-failure hint: A attempted again without R is a steer when the
+  //    agent already retried it blind and failed the same way in this session (session-local,
+  //    never persisted), or when the cell itself escalated (2 actionable ignored failures, §7).
+  for (const hint of spooled(c, 'hint')) {
+    const l = hint.data.lesson as LessonView | undefined;
+    if (l?.safety !== 'safe' || steered.has(l.id)) continue;
+    const m = matcherOf(l);
+    if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
+    let treated = false;
+    let blind = false;
+    for (const x of callsSince(c, hint.seq)) {
+      if (m.isR(x)) treated = true;
+      else if (!treated && m.isAttempt(x) && m.failS(x)) blind = true;
+    }
+    if (treated) continue;
+    if (blind)
+      return steer(l, `it just failed with ${causeText(l)} and was retried without the fix`);
+    if (hint.data.level === 'steer') {
+      return steer(
+        l,
+        `it just failed with ${causeText(l)}, and retries without the fix keep failing`,
+      );
+    }
+  }
+
+  // 2. Verified lessons about this action: a probe that confirms the condition, or a common
+  //    failure (base rate >= 0.9, recent, approved: a proactive steer needs `twice approve`).
+  const done = spooled(c, 'call').map((r) => r.data as unknown as ActionRow);
+  for (const cell of cellsForAction(c.db, c.ws, RUNTIME, call.row.actionKey, c.now)) {
+    const l = cell.lesson;
+    if (!firm(cell) || l.safety !== 'safe' || !SPEAKS.has(cell.level) || steered.has(l.id)) {
+      continue;
+    }
+    const m = matcherOf(l);
+    if (!m?.isAttempt(call.row) || m.rShape(call.row) || done.some(m.isR)) continue;
+    const p = probeFor(l, call, c);
+    if (p) {
+      const cached = spooled(c, 'probe', l.id)[0];
+      const result = cached ? (str(cached.data.result) as ProbeResult) : c.probe(p.probe);
+      if (!cached) {
+        spool(c, 'probe', l.id, { result: result ?? '' });
+        // A probe that finds the condition absent lets the call run: recorded (untreated side of
+        // the comparison, revalidation), nothing delivered.
+        if (result === 'absent') {
+          intervention(c, 'PreToolUse', ref, l.id, {
+            level: 'steer',
+            at: 'pre_action',
+            mode: 'live',
+            message: `[twice:${l.id}] probe: ${p.what} (condition absent)`,
+            probe: 'absent',
+          });
+        }
+      }
+      if (result === 'present') return steer(l, p.what, 'present');
+      if (result === 'absent') continue;
+    }
+    const recent = ms(c.now) - ms(cell.lastEvidenceLts) <= RECENT_MS;
+    if (cell.approved === 1 && rateOf(cell) >= PRE_ACTION_BASE_RATE && recent) {
+      if (holdout(c.sid, l.id)) {
+        intervention(c, 'PreToolUse', ref, l.id, {
+          level: 'steer',
+          at: 'pre_action',
+          mode: 'holdout',
+          message: `[twice:${l.id}] holdout`,
+        });
+        continue;
+      }
+      return steer(l, `it fails with ${causeText(l)} in ${pct(rateOf(cell))} of sessions here`);
+    }
+  }
+
+  // 3. Rewrite: read-only tools and approved templates only.
+  if (READ_ONLY.has(call.row.toolClass ?? '')) return rewrite(c, call, ref);
+  // Block: only approved irreversible templates. ponytail: none is defined yet, so never.
+  // ponytail: the stale-steer rule (context after 20 steers without an untreated trial) waits
+  // for steers that aren't probe-gated or session-local; both of those observe the world anew.
+  return undefined;
+}
+
+/** read-unique-basename: Read of a missing path, and exactly one file of that name here. */
+function rewrite(c: Ctx, call: Call, ref: string): HookOutput | undefined {
+  const path = str(call.toolInput.file_path);
+  if (call.tool !== 'Read' || !path || existsSync(path)) return undefined;
+  const cell = cellsForAction(c.db, c.ws, RUNTIME, call.row.actionKey ?? '', c.now).find(
+    (x) =>
+      firm(x) &&
+      x.approved === 1 &&
+      x.lesson.safety === 'safe' &&
+      x.lesson.causeClass === 'wrong-location',
+  );
+  const found = cell ? uniqueFile(c.ws, basename(path)) : undefined;
+  if (!cell || !found) return undefined;
+  const message = `[twice:${cell.lessonId}] ${path} does not exist; reading ${found}, the only ${basename(path)} here.`;
+  intervention(c, 'PreToolUse', ref, cell.lessonId, {
+    level: 'rewrite',
+    at: 'pre_action',
+    mode: 'live',
+    message,
+  });
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'allow',
+      permissionDecisionReason: message,
+      updatedInput: { ...call.toolInput, file_path: found },
+    },
+  };
+}
+
+const WALK_LIMIT = 5000;
+
+/** The one file named `name` under `root` (bounded walk, no dot dirs or node_modules). */
+function uniqueFile(root: string, name: string): string | undefined {
+  const found: string[] = [];
+  const queue = [root];
+  let seen = 0;
+  // ponytail: a bounded breadth-first walk; `git ls-files` when a repo outgrows it.
+  while (queue.length && seen < WALK_LIMIT && found.length < 2) {
+    const dir = queue.shift() as string;
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      seen++;
+      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+      if (e.isDirectory()) queue.push(join(dir, e.name));
+      else if (e.name === name) found.push(join(dir, e.name));
+    }
+  }
+  return found.length === 1 && seen < WALK_LIMIT ? found[0] : undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Probes (VERIFICATION rung 3): a live check that the lesson's condition holds.
+
+function probeFor(l: LessonView, call: Call, c: Ctx): { probe: Probe; what: string } | undefined {
+  const d = l.causeDetail ?? '';
+  if (l.causeClass === 'service-unavailable') {
+    const port = Number(/^:(\d{2,5})\b/.exec(d)?.[1]);
+    if (!port || port > 65535) return undefined;
+    return {
+      probe: { kind: 'tcp', host: '127.0.0.1', port },
+      what: `nothing is listening on :${port}${d.includes(' ') ? ` (${d.split(' ')[1]})` : ''}`,
+    };
+  }
+  if (l.causeClass === 'missing-dependency' && /^[\w.+-]+$/.test(d)) {
+    return {
+      probe: { kind: 'binary', name: d, cwd: str(c.input.cwd) },
+      what: `${d} is not installed`,
+    };
+  }
+  const path = str(call.toolInput.file_path);
+  if (l.causeClass === 'wrong-location' && path) {
+    return { probe: { kind: 'path', path }, what: `${path} does not exist` };
+  }
+  return undefined;
+}
+
+/** Real probes: TCP connect (30 ms), PATH and node_modules lookup, path existence. */
+export function realProbe(p: Probe): ProbeResult {
+  if (p.kind === 'path') return existsSync(p.path) ? 'absent' : 'present';
+  if (p.kind === 'binary') {
+    const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
+    const here = [...dirs.map((d) => join(d, p.name)), join(p.cwd, 'node_modules', p.name)];
+    return here.some((x) => existsSync(x)) ? 'absent' : 'present';
+  }
+  if (!/^[\w.-]+$/.test(p.host) || !Number.isInteger(p.port)) return undefined;
+  // ponytail: a synchronous connect through bash's /dev/tcp keeps decide() synchronous; no bash
+  // (or a timeout) reads as unknown, so nothing is denied.
+  const r = spawnSync('bash', ['-c', 'exec 3<>"/dev/tcp/$1/$2"', 'probe', p.host, String(p.port)], {
+    timeout: 30,
+    stdio: 'ignore',
+  });
+  if (r.error || r.signal) return undefined;
+  return r.status === 0 ? 'absent' : 'present';
+}

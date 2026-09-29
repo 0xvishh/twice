@@ -282,11 +282,15 @@ function deriveOne(input: Event[]): Experience {
 
   // Segmentation: a human message opens an episode; a subagent stream stays with the episode
   // open at its first event.
+  // With a transcript, its copy of a prompt opens the episode: the live hook's attested copy of the
+  // same prompt (kept for authority, src/learn) must not open a second one.
+  const opens = (e: Event) =>
+    isHumanMessage(e) && (!transcript || e.channel === 'transcript-backfill');
   const openers: Event[] = [];
   const epOf: number[] = [];
   const streamEp = new Map<string, number>();
   for (const e of evs) {
-    if (isHumanMessage(e) || openers.length === 0) openers.push(e);
+    if (opens(e) || openers.length === 0) openers.push(e);
     const cur = openers.length - 1;
     if (e.sidechain && !isHumanMessage(e)) {
       if (!streamEp.has(e.stream)) streamEp.set(e.stream, cur);

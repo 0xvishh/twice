@@ -3,8 +3,13 @@
 // baseline; 'oracle' knows the ground truth and exists to sanity-check the metric code. The Twice
 // arm plugs in through the same interface.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseTranscript } from '../adapters/claude-code.ts';
 import { unwrapShell } from '../features.ts';
+import { decide } from '../intervene/index.ts';
+import { deriveIncremental } from '../knowledge/index.ts';
+import { openLedger } from '../ledger/index.ts';
 import { commandTokens, errorLine, jaccard, words } from '../text.ts';
 import { type Call, CONDITIONS, describe, type Follow } from './world.ts';
 
@@ -284,8 +289,40 @@ export function oracleArm(): Arm {
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Twice: the real pipeline. Every hook goes through decide() on this arm's own ledger db; its
+// events (interventions, attested prompts) are appended as a hook would append them. At Stop the
+// session's transcript, the one the simulator wrote, goes through the real adapter into the ledger
+// and is derived: learning happens at Stop, as in production.
+
+export function twiceArm(ctx: ArmContext): Arm {
+  // A fresh ledger per run: a kept `dir` must not carry the last run's interventions into this one.
+  const path = join(ctx.dir, 'twice.db');
+  for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
+  const ledger = openLedger(path);
+  return {
+    name: 'twice',
+    hook(event, input) {
+      const now = ctx.clock.now;
+      // The lab has no real environment to probe (its conditions are simulated), so every probe
+      // is unknown and no probe-gated steer fires.
+      const { output, events } = decide(ledger.db, input, { now, probe: () => undefined });
+      if (events.length) ledger.append(events, { now });
+      if (event === 'Stop') {
+        const file = String(input.transcript_path);
+        ledger.append(parseTranscript(file, readFileSync(file, 'utf8'), new Set()).events, {
+          now,
+        });
+        deriveIncremental(ledger);
+      }
+      return output;
+    },
+  };
+}
+
 export const BUILTIN_ARMS: Record<string, ArmFactory> = {
   none: noneArm,
   memory: memoryArm,
   oracle: oracleArm,
+  twice: twiceArm,
 };
