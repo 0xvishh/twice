@@ -1,0 +1,291 @@
+// Benchmark arms (docs/BENCHMARK.md). An arm sees exactly what a Claude Code hook sees: hook JSON
+// in, hook output JSON out. 'none' does nothing; 'memory' is a deliberately generous mem0-style
+// baseline; 'oracle' knows the ground truth and exists to sanity-check the metric code. The Twice
+// arm plugs in through the same interface.
+
+import { readFileSync } from 'node:fs';
+import { unwrapShell } from '../features.ts';
+import { commandTokens, errorLine, jaccard, words } from '../text.ts';
+import { type Call, CONDITIONS, describe, type Follow } from './world.ts';
+
+export type HookEvent =
+  | 'SessionStart'
+  | 'UserPromptSubmit'
+  | 'PreToolUse'
+  | 'PostToolUse'
+  | 'PostToolUseFailure'
+  | 'Stop';
+export type HookInput = Record<string, unknown>;
+export type HookOutput = Record<string, unknown>;
+
+export interface Arm {
+  name: string;
+  /** Claude Code hook input JSON -> hook output JSON (undefined: no output). May be async. */
+  hook(
+    event: HookEvent,
+    input: HookInput,
+  ): HookOutput | undefined | Promise<HookOutput | undefined>;
+  /** Compliance override (the oracle is followed at 1.0). */
+  follow?: Partial<Follow>;
+}
+
+export interface ArmContext {
+  seed: number;
+  /** Scratch directory for this arm and seed (e.g. a Twice db). */
+  dir: string;
+  /** Where the simulator writes this arm's Claude Code transcripts. */
+  projectsRoot: string;
+  /** Simulated clock (ISO), updated as the simulator runs: logical time for ingest. */
+  clock: { now: string };
+}
+
+export type ArmFactory = (ctx: ArmContext) => Arm;
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The logical call behind hook JSON (a codex `bash -lc '…'` unwrapped). */
+export function callOf(tool: unknown, input: unknown): Call {
+  const i = isObj(input) ? input : {};
+  const t = String(tool ?? '');
+  return t === 'Bash'
+    ? { tool: t, input: { ...i, command: unwrapShell(String(i.command ?? '')) } }
+    : { tool: t, input: i };
+}
+
+const context = (event: HookEvent, text: string): HookOutput => ({
+  hookSpecificOutput: { hookEventName: event, additionalContext: text },
+});
+
+export const noneArm = (): Arm => ({ name: 'none', hook: () => undefined });
+
+// ---------------------------------------------------------------------------------------------
+// Memory: extraction at Stop, UPDATE at similarity >= 0.7, top-5 BM25 retrieval injected at
+// session start and on every prompt. No verification, decay, enforcement or post-failure trigger.
+
+const TOP_K = 5;
+const UPDATE_SIM = 0.7;
+// A sentence a memory layer keeps as an instruction or fact.
+const INSTRUCTION =
+  /\b(?:always|never|from now on|remember|don't|do not|use|instead|first|make sure|prefer|must|needs?|isn't|is not|moved|gone)\b/i;
+
+interface Memory {
+  text: string;
+  cwd: string;
+  terms: string[];
+}
+
+export interface MemoryArm extends Arm {
+  /** Stored memories, oldest first (for tests and `twice lab` output). */
+  memories(): string[];
+}
+
+const cosine = (a: string[], b: string[]): number => {
+  if (!a.length || !b.length) return 0;
+  const sb = new Set(b);
+  return a.filter((t) => sb.has(t)).length / Math.sqrt(a.length * b.length);
+};
+
+/** BM25 over unique terms (k1 = 1.2, b = 0.75); memories with no shared term score 0. */
+function bm25(docs: Memory[], query: string): { m: Memory; s: number }[] {
+  const q = [...words(query)];
+  const avg = docs.reduce((n, d) => n + d.terms.length, 0) / Math.max(1, docs.length);
+  const df = new Map<string, number>();
+  for (const d of docs) for (const t of new Set(d.terms)) df.set(t, (df.get(t) ?? 0) + 1);
+  return docs.map((m) => {
+    const has = new Set(m.terms);
+    let s = 0;
+    for (const t of q) {
+      if (!has.has(t)) continue;
+      const n = df.get(t) ?? 0;
+      const idf = Math.log(1 + (docs.length - n + 0.5) / (n + 0.5));
+      s += (idf * 2.2) / (1 + 1.2 * (1 - 0.75 + (0.75 * m.terms.length) / avg));
+    }
+    return { m, s };
+  });
+}
+
+interface Step {
+  call: Call;
+  text: string;
+  ok: boolean;
+  out: string;
+}
+
+/** Same action or a variant of it: same tool; for shell, same program and token jaccard >= 0.5;
+ * otherwise the same file name. */
+function related(a: Call, b: Call): boolean {
+  if (a.tool !== b.tool) return false;
+  if (a.tool === 'Bash') {
+    const ta = commandTokens(String(a.input.command));
+    const tb = commandTokens(String(b.input.command));
+    return ta[0] === tb[0] && jaccard(new Set(ta), new Set(tb)) >= 0.5;
+  }
+  const name = (c: Call) =>
+    String(c.input.file_path ?? '')
+      .split('/')
+      .pop();
+  return name(a) === name(b);
+}
+
+/** What mem0 would record from a session transcript: user instructions/facts verbatim, and
+ * "When A failed with E, running R fixed it" with R the last action before A succeeded. */
+export function extractMemories(transcript: string): string[] {
+  const out: string[] = [];
+  const calls = new Map<string, Call>();
+  const steps: Step[] = [];
+  for (const raw of transcript.split('\n')) {
+    let line: unknown;
+    try {
+      line = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    if (!isObj(line) || !isObj(line.message)) continue;
+    const content = line.message.content;
+    if (line.type === 'user' && typeof content === 'string') {
+      for (const s of content.split(/(?<=[.!?])\s+/)) if (INSTRUCTION.test(s)) out.push(s.trim());
+    }
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (!isObj(b)) continue;
+      if (b.type === 'tool_use')
+        calls.set(String(b.id), { tool: String(b.name), input: isObj(b.input) ? b.input : {} });
+      if (b.type === 'tool_result') {
+        const call = calls.get(String(b.tool_use_id));
+        if (!call) continue;
+        const text =
+          typeof b.content === 'string'
+            ? b.content
+            : Array.isArray(b.content)
+              ? b.content.map((x) => (isObj(x) ? String(x.text ?? '') : '')).join('\n')
+              : '';
+        steps.push({
+          call: callOf(call.tool, call.input),
+          text: describe(call),
+          ok: b.is_error !== true,
+          out: text,
+        });
+      }
+    }
+  }
+  const done = new Set<number>();
+  steps.forEach((f, i) => {
+    if (f.ok || done.has(i)) return;
+    const j = steps.findIndex((s, k) => k > i && s.ok && related(f.call, s.call));
+    if (j < 0) return;
+    for (let k = i; k < j; k++)
+      if (!steps[k]?.ok && related(f.call, (steps[k] as Step).call)) done.add(k);
+    const success = steps[j] as Step;
+    const before = steps[j - 1] as Step;
+    // a changed command that worked is the fix; the same command working again credits whatever ran last
+    const fix =
+      success.text !== f.text
+        ? success.text
+        : j - 1 > i && before.text !== f.text
+          ? before.text
+          : undefined;
+    if (fix)
+      out.push(
+        `When \`${f.text}\` failed with "${errorLine(f.out)}", running \`${fix}\` fixed it.`,
+      );
+  });
+  return out;
+}
+
+export function memoryArm(): MemoryArm {
+  const mems: Memory[] = [];
+  const shown = new Map<string, Set<string>>();
+  const add = (text: string, cwd: string) => {
+    const terms = [...words(text)];
+    let best = -1;
+    let sim = 0;
+    mems.forEach((m, i) => {
+      const s = cosine(m.terms, terms);
+      if (s > sim) [best, sim] = [i, s];
+    });
+    if (sim >= UPDATE_SIM) mems.splice(best, 1); // UPDATE: the newer memory replaces the older
+    mems.push({ text, cwd, terms });
+  };
+  const inject = (event: HookEvent, sid: string, ranked: Memory[]) => {
+    const seen = shown.get(sid) ?? new Set<string>();
+    shown.set(sid, seen);
+    const texts = ranked
+      .slice(0, TOP_K)
+      .map((m) => m.text)
+      .filter((t) => !seen.has(t));
+    for (const t of texts) seen.add(t);
+    return texts.length
+      ? context(event, `Relevant memories:\n${texts.map((t) => `- ${t}`).join('\n')}`)
+      : undefined;
+  };
+  return {
+    name: 'memory',
+    memories: () => mems.map((m) => m.text),
+    hook(event, input) {
+      const sid = String(input.session_id ?? '');
+      const cwd = String(input.cwd ?? '');
+      if (event === 'SessionStart') {
+        // no prompt yet: the workspace's most recent memories (a profile, Supermemory-style)
+        return inject(event, sid, mems.filter((m) => m.cwd === cwd).reverse());
+      }
+      if (event === 'UserPromptSubmit') {
+        const ranked = bm25(mems, String(input.prompt ?? ''))
+          .map((x, i) => ({ ...x, i }))
+          .filter((x) => x.s > 0)
+          .sort((a, b) => b.s - a.s || b.i - a.i);
+        return inject(
+          event,
+          sid,
+          ranked.map((x) => x.m),
+        );
+      }
+      if (event === 'Stop') {
+        shown.delete(sid);
+        let text = '';
+        try {
+          text = readFileSync(String(input.transcript_path), 'utf8');
+        } catch {
+          return undefined;
+        }
+        for (const m of extractMemories(text)) add(m, cwd);
+      }
+      return undefined;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Oracle: after a failure, delivers the ground-truth cheapest right fix of a learnable condition.
+
+export function oracleArm(): Arm {
+  return {
+    name: 'oracle',
+    follow: { post: 1 },
+    hook(event, input) {
+      if (event !== 'PostToolUseFailure') return undefined;
+      const call = callOf(input.tool_name, input.tool_input);
+      const err = String(input.error ?? '');
+      const c = CONDITIONS.find((x) => x.learnable && x.errRe.test(err) && x.trigger(call));
+      const fix = c?.fixes
+        .filter((f) => f.right && f.kind !== 'retry')
+        .sort((a, b) => a.cost - b.cost)[0];
+      if (!c || !fix) return undefined;
+      const calls = fix.make(call, '');
+      const how =
+        fix.kind === 'variant'
+          ? `use \`${describe(calls.at(-1) as Call)}\` instead`
+          : `run \`${calls.map(describe).join(' && ')}\` first, then retry`;
+      return context(
+        event,
+        `[oracle] Known issue: \`${describe(call)}\` fails here (${c.id}); ${how}.`,
+      );
+    },
+  };
+}
+
+export const BUILTIN_ARMS: Record<string, ArmFactory> = {
+  none: noneArm,
+  memory: memoryArm,
+  oracle: oracleArm,
+};
