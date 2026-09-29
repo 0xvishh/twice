@@ -1,7 +1,7 @@
 // Cross-session mining: failure clusters, rediscovered fixes, things said twice, candidate lessons.
 
 import { createHash } from 'node:crypto';
-import type { Correction, Episode, Signals } from './detect.ts';
+import type { Correction, Episode, RecoveryKind, Signals } from './detect.ts';
 import { jaccard, normalize, words } from './text.ts';
 
 export interface FailureCluster {
@@ -19,7 +19,8 @@ export interface Rediscovery {
   signature: string;
   /** The fix used in the most sessions, then the others. */
   fix: string;
-  alternatives: { fix: string; sessions: number }[];
+  kind: RecoveryKind;
+  alternatives: { fix: string; kind: RecoveryKind; sessions: number }[];
   sessions: number;
   occurrences: number;
   tokens: number;
@@ -121,19 +122,31 @@ export function mine(all: Signals[], minSessions: number): ScanResult {
   const rediscoveries: Rediscovery[] = [...group(withFix, (e) => e.signature)]
     .map(([signature, eps]) => {
       const fixes = [...group(eps, (e) => e.recovery?.fix ?? '')]
-        .map(([fix, xs]) => ({ fix, sessions: sessionsOf(xs) }))
+        .map(([fix, xs]) => ({
+          fix,
+          kind: xs[0]?.recovery?.kind ?? 'retry',
+          sessions: sessionsOf(xs),
+        }))
         .sort((a, b) => b.sessions - a.sessions);
+      const top = fixes[0];
       return {
         signature,
-        fix: fixes[0]?.fix ?? '',
-        alternatives: fixes.slice(1),
+        fix: top?.fix ?? '',
+        kind: top?.kind ?? 'retry',
+        topSessions: top?.sessions ?? 0,
+        alternatives: fixes
+          .slice(1)
+          .filter((f) => f.sessions >= 2)
+          .slice(0, 3),
         sessions: sessionsOf(eps),
         occurrences: eps.length,
         tokens: eps.reduce((n, e) => n + e.tokens, 0),
         episodes: eps,
       };
     })
-    .filter((r) => r.sessions >= minSessions)
+    // The same fix must recur, not just the same failure.
+    .filter((r) => r.topSessions >= minSessions)
+    .map(({ topSessions, ...r }) => r)
     .sort((a, b) => b.sessions - a.sessions || b.tokens - a.tokens);
 
   const saidTwice = clusterCorrections(corrections)

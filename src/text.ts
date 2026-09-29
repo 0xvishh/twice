@@ -37,11 +37,33 @@ export function errorLine(output: string): string {
   return lines.find((l) => ERRORISH.test(l)) ?? lines[0] ?? '';
 }
 
-/** For `--share`: mask quoted text and anything that looks like a file, repo or package name. */
+/** For `--share`: mask quotes and anything name-like (paths, files, snake_case, kebab-case, a@b). */
 export function maskNames(s: string): string {
   return s
     .replace(/(['"`]).*?\1/g, '<q>')
-    .replace(/(?<![<\w./-])[\w-]*[./][\w./-]*[\w-]/g, '<name>');
+    .replace(/(?<![<\w./@-])[\w@-]*[./_@-][\w./@-]*[\w]/g, (m) =>
+      /^-{1,2}[a-zA-Z]+$/.test(m) ? m : '<name>',
+    );
+}
+
+/** For `--share`: keep the tool name, mask the command and message. */
+export function maskSignature(sig: string): string {
+  const m = /^([\w]+)(?:\(([^)]*)\))?: ([\s\S]*)$/.exec(sig);
+  if (!m) return maskNames(sig);
+  const [, tool, key, message = ''] = m;
+  return `${tool}${key === undefined ? '' : `(${maskNames(key)})`}: ${maskNames(message)}`;
+}
+
+/** For `--share`: a fix shown only by its structure (flags, placeholders, program, tool names). */
+export function maskFix(kind: string, fix: string): string {
+  if (kind === 'variant') {
+    const tokens = fix.split(' ');
+    const kept = tokens.filter((t) => /^[+-](?:-{1,2}[a-zA-Z][\w-]*|<\w+>)$/.test(t));
+    const hidden = tokens.length - kept.length;
+    return [...kept, hidden ? `(+${hidden} masked)` : ''].filter(Boolean).join(' ');
+  }
+  if (kind === 'prerequisite') return `run first: ${maskNames(commandKey(fix.slice(11)))} …`;
+  return fix; // tool names only
 }
 
 /** Shell-ish tokens of a command, without a leading `cd x &&`, env assignments or sudo. */

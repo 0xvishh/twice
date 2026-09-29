@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import {
   commandKey,
   errorLine,
+  maskFix,
   maskNames,
+  maskSignature,
   normalize,
   redactSecrets,
   tokenDiff,
@@ -51,4 +53,19 @@ test('maskNames hides names and quotes but leaves placeholders alone', () => {
     maskNames("Read: cannot open src/app.ts in 'my-repo' at <path>"),
     'Read: cannot open <name> in <q> at <path>',
   );
+});
+
+test('share masking never shows service, database or client names', () => {
+  const leaks = ['tenpo', 'qa_demo', 'ada_ceramics', 'webhook_registrations'];
+  const shown = [
+    maskSignature('Bash(ssh): Unit tenpo-rt@qa_demo_realistic.service failed for ada_ceramics'),
+    maskFix('variant', '+<q>systemctl -stop -tenpo-gw@qa_demo_aurora +webhook_registrations'),
+    maskFix('prerequisite', 'run first: ./scripts/tenpo_seed.sh qa_demo_full'),
+  ].join('\n');
+  for (const leak of leaks) assert.ok(!shown.includes(leak), `${leak} leaked: ${shown}`);
+  assert.equal(
+    maskSignature('mcp__Claude_Browser__computer: No site is open in this tab.'),
+    'mcp__Claude_Browser__computer: No site is open in this tab.',
+  );
+  assert.equal(maskFix('variant', '+-C +<path>'), '+-C +<path>');
 });

@@ -1,6 +1,6 @@
 import { styleText } from 'node:util';
 import type { ScanResult } from './mine.ts';
-import { maskNames } from './text.ts';
+import { maskFix, maskSignature } from './text.ts';
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const bold = (s: string) => (color ? styleText('bold', s) : s);
@@ -12,7 +12,8 @@ const pct = (a: number, b: number) => (b ? `${((100 * a) / b).toFixed(1)}%` : '0
 
 export function renderText(r: ScanResult, opts: { share: boolean; top: number }): string {
   const t = r.totals;
-  const m = opts.share ? maskNames : (s: string) => s;
+  const sig = opts.share ? maskSignature : (s: string) => s;
+  const fix = (f: { kind: string; fix: string }) => (opts.share ? maskFix(f.kind, f.fix) : f.fix);
   const out: string[] = [];
   const say = (s = '') => out.push(s);
 
@@ -25,9 +26,9 @@ export function renderText(r: ScanResult, opts: { share: boolean; top: number })
   say(bold('REDISCOVERED FIXES') + dim('  your agent worked out the same fix again and again'));
   if (!r.rediscoveries.length) say(dim('  none yet'));
   r.rediscoveries.slice(0, opts.top).forEach((x, i) => {
-    say(`  ${i + 1}. ${bold(plural(x.sessions, 'session'))}  ${m(x.signature)}`);
-    const also = x.alternatives.map((a) => `${m(a.fix)} (${a.sessions})`).join(', ');
-    say(`     fix it found: ${m(x.fix)}${also ? dim(`   also: ${also}`) : ''}`);
+    say(`  ${i + 1}. ${bold(plural(x.sessions, 'session'))}  ${sig(x.signature)}`);
+    const also = x.alternatives.map((a) => `${fix(a)} (${a.sessions})`).join(', ');
+    say(`     fix it found: ${fix(x)}${also ? dim(`   also: ${also}`) : ''}`);
     say(dim(`     ~${k(x.tokens)} tokens spent getting there (upper bound)`));
   });
 
@@ -45,7 +46,7 @@ export function renderText(r: ScanResult, opts: { share: boolean; top: number })
   else say(dim('  sessions  times  recovered  tokens*  signature'));
   for (const f of r.failures.slice(0, opts.top)) {
     say(
-      `  ${String(f.sessions).padStart(8)}  ${String(f.occurrences).padStart(5)}  ${pct(f.recovered, f.occurrences).padStart(9)}  ${k(f.tokens).padStart(7)}  ${m(f.signature)}`,
+      `  ${String(f.sessions).padStart(8)}  ${String(f.occurrences).padStart(5)}  ${pct(f.recovered, f.occurrences).padStart(9)}  ${k(f.tokens).padStart(7)}  ${sig(f.signature)}`,
     );
   }
 

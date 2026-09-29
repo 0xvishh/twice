@@ -216,7 +216,7 @@ test('scan: fixes for one failure are grouped; read-only shell counts as Read', 
   const r = await scan({ root, minSessions: 3 });
   assert.equal(r.rediscoveries.length, 1);
   assert.equal(r.rediscoveries[0]?.fix, 'Read first');
-  assert.deepEqual(r.rediscoveries[0]?.alternatives, [{ fix: 'Grep first', sessions: 1 }]);
+  assert.deepEqual(r.rediscoveries[0]?.alternatives, []); // one-off fixes aren't listed
   assert.equal(r.rediscoveries[0]?.sessions, 4);
 });
 
@@ -228,4 +228,24 @@ test('scan: a message copied into a forked session is said once', async () => {
     s2: transcript('s2', [{ user: said }]), // same timestamp: a copy, not a repeat
   });
   assert.equal((await scan({ root, minSessions: 3 })).saidTwice.length, 0);
+});
+
+test('detect: getting past a permission denial is never a lesson; big rewrites are not fixes', () => {
+  const s = detect(
+    parseTranscript(
+      'f',
+      transcript('s1', [
+        {
+          bash: 'ssh prod systemctl restart api',
+          fails: 'Permission for this action was denied by the Claude Code auto mode classifier.',
+        },
+        { bash: 'ssh prod "sudo systemctl restart api"' },
+        { bash: 'grep -rn foo a b c d e', fails: 'grep: d: No such file or directory' },
+        { bash: 'grep -rn foo a b c f g h' }, // related, but five tokens changed
+      ]),
+      new Set(),
+    ),
+  );
+  assert.equal(s.episodes[0]?.recovery, undefined);
+  assert.equal(s.episodes[1]?.recovery?.kind, 'rewrite');
 });

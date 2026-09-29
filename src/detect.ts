@@ -4,12 +4,13 @@ import { basename } from 'node:path';
 import type { Stream, ToolCall, ToolResult } from './events.ts';
 import { commandKey, commandTokens, errorLine, jaccard, normalize, tokenDiff } from './text.ts';
 
-// path-fix, retry and code-change recoveries are task-specific, not reusable lessons.
+// Only variant, prerequisite and other-tool recoveries can become lessons; the rest are task-specific.
 export type RecoveryKind =
   | 'variant'
   | 'prerequisite'
   | 'other-tool'
   | 'path-fix'
+  | 'rewrite'
   | 'retry'
   | 'code-change';
 
@@ -52,6 +53,9 @@ export interface Signals {
 }
 
 const LOOKAHEAD = 10;
+const MAX_VARIANT_CHANGES = 4;
+const DENIED =
+  /denied by the Claude Code auto mode classifier|Permission for this action was denied/i;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const COST_WINDOW = 5;
 const TEST_RUNNER =
@@ -165,10 +169,12 @@ export function detect(stream: Stream): Signals {
     if (covered.has(i)) return; // part of an earlier episode's retry chain
 
     const signature = signatureOf(call, result);
+    const denied = DENIED.test(result.text);
     let recovery: Episode['recovery'];
     let end = events.length;
     const ids = [call.id, result.id];
-    for (let j = i + 1; j < Math.min(calls.length, i + 1 + LOOKAHEAD); j++) {
+    // Learned rules may only narrow what an agent can do: how it got past a denial is never a lesson.
+    for (let j = i + 1; !denied && j < Math.min(calls.length, i + 1 + LOOKAHEAD); j++) {
       const next = calls[j] as ToolCall;
       if (!related(call, next)) continue;
       const r = results.get(next.callId);
@@ -210,7 +216,12 @@ function recoveryOf(
   const a = commandOf(failed);
   const b = commandOf(succeeded);
   const diff = a !== undefined && b !== undefined ? tokenDiff(a, b) : '';
-  if (diff) return { kind: 'variant', fix: diff };
+  if (diff) {
+    // A small, specific change is a learnable fix; rewriting the whole command is not.
+    return diff.split(' ').length <= MAX_VARIANT_CHANGES
+      ? { kind: 'variant', fix: diff }
+      : { kind: 'rewrite', fix: 'rewrote the command' };
+  }
   const helped = between.filter(
     (c) => results.get(c.callId)?.outcome === 'ok' && !related(failed, c),
   );
@@ -228,6 +239,6 @@ function recoveryOf(
   const tb = targetOf(succeeded);
   if (ta !== undefined && tb !== undefined && ta !== tb) return { kind: 'path-fix', fix: 'path' };
   if (!helped.length) return { kind: 'retry', fix: 'retry' };
-  const tools = [...new Set(helped.map(actionOf))].slice(-3);
-  return { kind: 'other-tool', fix: `${tools.join(' → ')} first` };
+  // The last helping action is the one that unblocked it; earlier ones are usually exploration.
+  return { kind: 'other-tool', fix: `${actionOf(helped.at(-1) as ToolCall)} first` };
 }
