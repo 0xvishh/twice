@@ -1,9 +1,20 @@
 // Feature extraction shared by every adapter. Runs once at ingest on redacted text; the ledger
 // freezes the result (docs/LEARNING_MODEL.md §2). Deterministic, table-tested rules only.
 
+import { basename } from 'node:path';
+import { isCorrection } from './detect.ts';
 import type { CauseClass, Features, Outcome, ToolClass } from './events.ts';
 import { TWICE_MARKER } from './events.ts';
-import { commandKey, errorLine, normalize, redactSecrets, words } from './text.ts';
+import { fileEffects, isPermissionInput, isUnsafeCommand } from './experience/shell.ts';
+import {
+  commandKey,
+  contentTokens,
+  digest,
+  errorLine,
+  normalize,
+  redactSecrets,
+  tokenStream,
+} from './text.ts';
 
 const CLASSES: Record<string, ToolClass> = {
   Bash: 'shell',
@@ -45,23 +56,80 @@ export function unwrapShell(command: string): string {
 }
 
 const PRIMARY = ['file_path', 'notebook_path', 'path', 'url', 'pattern', 'query'];
+const MAX_TOKENS = 60;
+const HASH = 12;
 
-/** Features of a tool call: tool, toolClass, actionKey, cmdNorm. */
+/** Digested content tokens (text.contentTokens), deduped and capped: comparable, not readable. */
+export function tokenDigests(text: string): string[] {
+  return [...new Set(contentTokens(redactSecrets(text)))]
+    .slice(0, MAX_TOKENS)
+    .map((t) => digest(t));
+}
+
+const digests = (xs: string[]) => [...new Set(xs)].map((x) => digest(x));
+
+// ponytail: Claude Code's Edit/MultiEdit/Write/NotebookEdit input shapes; another runtime's edit
+// tool counts 0 until its adapter says otherwise.
+function diffChars(input: Record<string, unknown>): number {
+  const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
+  let n =
+    len(input.old_string) + len(input.new_string) + len(input.content) + len(input.new_source);
+  for (const e of Array.isArray(input.edits) ? input.edits : []) {
+    if (typeof e === 'object' && e !== null) n += len(e.old_string) + len(e.new_string);
+  }
+  return n;
+}
+
+/**
+ * Features of a tool call: tool, toolClass, actionKey, cmdNorm, plus the content-free values
+ * derivation needs (same/related action, instructed words, safety, files written and run, diff).
+ */
 export function callFeatures(tool: string, input: Record<string, unknown>): Features {
   const toolClass = toolClassOf(tool);
+  const permission = isPermissionInput(input);
   if (toolClass === 'shell') {
-    const cmd = unwrapShell(redactSecrets(typeof input.command === 'string' ? input.command : ''));
-    return { tool, toolClass, actionKey: `shell:${commandKey(cmd)}`, cmdNorm: normalize(cmd, 200) };
+    const raw = redactSecrets(typeof input.command === 'string' ? input.command : '');
+    const cmd = unwrapShell(raw);
+    const { writes, runs } = fileEffects(cmd);
+    const f: Features = {
+      tool,
+      toolClass,
+      actionKey: `shell:${commandKey(cmd)}`,
+      cmdNorm: normalize(cmd, 200),
+      inputHash: digest(cmd, HASH),
+      inputTokens: tokenDigests(cmd),
+    };
+    // The raw form too: normalization hides digits and paths (chmod 777, /usr/bin/sudo).
+    const selfRun = runs.some((r) => writes.includes(r));
+    if (permission || selfRun || isUnsafeCommand(raw) || isUnsafeCommand(cmd)) f.unsafe = true;
+    if (writes.length) f.writes = digests(writes);
+    if (runs.length) f.runs = digests(runs);
+    return f;
   }
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
   const actionKey = mcp ? `mcp:${mcp[1]}/${mcp[2]}` : `${toolClass}:${tool}`;
-  const primary = PRIMARY.map((k) => input[k]).find((v) => typeof v === 'string');
-  const cmdNorm = typeof primary === 'string' ? `${tool} ${normalize(primary, 200)}` : tool;
-  return { tool, toolClass, actionKey, cmdNorm };
+  const found = PRIMARY.map((k) => input[k]).find((v) => typeof v === 'string');
+  const primary = typeof found === 'string' ? redactSecrets(found) : undefined;
+  const f: Features = {
+    tool,
+    toolClass,
+    actionKey,
+    cmdNorm: primary === undefined ? tool : `${tool} ${normalize(primary, 200)}`,
+  };
+  if (primary !== undefined) {
+    f.inputHash = digest(primary, HASH);
+    f.targetHash = digest(basename(primary), HASH);
+    f.inputTokens = tokenDigests(primary);
+    if (toolClass === 'write') f.writes = digests([basename(primary)]);
+  }
+  if (toolClass === 'edit' || toolClass === 'write') f.diffChars = diffChars(input);
+  if (permission) f.unsafe = true;
+  return f;
 }
 
-const INTERRUPT = '[Request interrupted by user';
-const REJECTED = /tool use was rejected|doesn't want to proceed/;
+// The harness's own wording, at the start of an error result; tool output quoting it is not a human.
+const REJECTED =
+  /^(?:Error:\s*)?(?:\[Request interrupted by user|The user doesn't want to (?:proceed|take this action)|(?:The )?tool use was rejected)/i;
 const DENIED = [
   /Operation not permitted/, // strerror from a sandbox; Node's own EPERM text is lowercase
   /\bEACCES\b/,
@@ -70,17 +138,38 @@ const DENIED = [
   /haven't granted it yet/i,
   /\bsandbox\b[^\n]*\b(?:denied|blocked|not allowed|violation)/i,
   /\bproxy\b[^\n]*\b40[37]\b|\b40[37]\b[^\n]*\bproxy\b|Proxy Authentication Required/i,
+  /CONNECT tunnel failed,? response 40[37]\b/i, // curl/git wording for a refused proxy CONNECT
   /\bhook\b[^\n]*\b(?:block(?:ed|ing|s)?|deny|denied)\b|\b(?:block(?:ed|ing|s)?|deny|denied)\b[^\n]*\bhook\b/i,
 ];
 
+/** First line of a result, past an `Exit code N` line: where the harness and Twice's hooks write. */
+const headLine = (text: string): string =>
+  text
+    .replace(/^\s*Exit code \d+\s*\n/, '')
+    .trimStart()
+    .split('\n', 1)[0] ?? '';
+
+// Sandbox denials: EPERM/EROFS on a path outside the workspace (inside it, an ordinary failure).
+const SANDBOXED = /\bEPERM\b|\bEROFS\b|read-only file system/i;
+const PATH_ON_LINE = /'(\/[^']*)'|(?:^|\s)(\/[^\s:']+)/;
+
 export function outcomeOf(text: string, isError: boolean, cwd?: string): Outcome {
-  if (TWICE_MARKER.test(text)) return 'censored';
-  if (text.includes(INTERRUPT) || REJECTED.test(text)) return 'rejected';
+  // Twice's output starts with its marker (a hook error carries it on the first line); tool
+  // output quoting a marker further down is not Twice (THREAT_MODEL.md).
+  const head = headLine(text);
+  if (head.search(TWICE_MARKER) === 0 || (isError && TWICE_MARKER.test(head))) return 'censored';
   if (!isError) return 'ok';
+  if (REJECTED.test(head)) return 'rejected';
   if (DENIED.some((re) => re.test(text))) return 'denied';
-  // EPERM on a path outside the workspace is the sandbox; inside it, an ordinary failure.
-  const eperm = /\bEPERM\b[^\n]*?'(\/[^']*)'/.exec(text);
-  if (eperm && cwd && !`${eperm[1]}/`.startsWith(`${cwd.replace(/\/$/, '')}/`)) return 'denied';
+  if (cwd) {
+    const root = `${cwd.replace(/\/$/, '')}/`;
+    for (const line of text.split('\n')) {
+      if (!SANDBOXED.test(line)) continue;
+      const m = PATH_ON_LINE.exec(line);
+      const path = m?.[1] ?? m?.[2];
+      if (path && !`${path}/`.startsWith(root)) return 'denied';
+    }
+  }
   return 'fail';
 }
 
@@ -168,18 +257,6 @@ export function causeOf(
 export const TEST_RUNNER =
   /\b(?:(?:pnpm|npm|yarn|bun)(?: run)? test|vitest|jest|pytest|go test|cargo test|node --test)\b/;
 const TEST_FAILED = /\d+ (?:failed|failing)|\bFAIL\b|failures?:/i;
-const MAX_SUGGESTED = 10;
-
-/** Commands a text suggests: `backticked` spans and `$ ` lines, normalized. */
-export function suggestedCmds(text: string): string[] {
-  const found = [
-    ...[...text.matchAll(/`([^`\n]{2,200})`/g)].map((m) => m[1] ?? ''),
-    ...[...text.matchAll(/^\s*\$ (.+)$/gm)].map((m) => m[1] ?? ''),
-  ];
-  const cmds = found.map((c) => normalize(unwrapShell(c), 200)).filter(Boolean);
-  return [...new Set(cmds)].slice(0, MAX_SUGGESTED);
-}
-
 /**
  * Features of a tool result. `call` is the matching call's features (undefined when the call was
  * never seen); they are copied onto the result so derivation can read one row.
@@ -203,17 +280,34 @@ export function resultFeatures(
     }
   }
   if (outcome !== 'censored') {
-    const cmds = suggestedCmds(redacted);
-    if (cmds.length) f.suggestedCmds = cmds;
+    const stream = tokenStream(redacted);
+    if (stream) f.textTokens = stream;
   }
   return f;
 }
 
-const MAX_USER_TOKENS = 60;
+const ACK_WORDS = 8;
+const NOT_ACK = /\b(?:but|still|not|again|no|nope|never|wrong|broken|fail\w*)\b|n't\b|\?/i;
+// Tighter than "any short reply": a short instruction ("use --runInBand") is not an acknowledgement.
+const ACK =
+  /\b(?:thanks?|thx|ty|great|perfect|nice|good|awesome|cool|ok|okay|lgtm|works?|worked|done|yes|yep|yup|excellent|amazing|sweet|beautiful)\b/i;
 
-/** Content tokens (>= 3 chars, lowercased) of a user message. */
-export function userTokens(text: string): string[] {
-  return [...words(redactSecrets(text))].filter((w) => w.length >= 3).slice(0, MAX_USER_TOKENS);
+/** A short acknowledgement (<= 8 words, no negation or correction). */
+export function isAck(text: string): boolean {
+  const t = text.trim();
+  return t.split(/\s+/).length <= ACK_WORDS && ACK.test(t) && !NOT_ACK.test(t) && !isCorrection(t);
+}
+
+/** A user message: digested content tokens, and whether it acknowledges or corrects. */
+export function messageFeatures(text: string): Features {
+  // Twice's own text re-injected as a user line is never the user (THREAT_MODEL.md).
+  if (TWICE_MARKER.test(text)) return { outcome: 'censored' };
+  const f: Features = {};
+  const tokens = tokenDigests(text);
+  if (tokens.length) f.userTokens = tokens;
+  if (isAck(text)) f.ack = true;
+  if (isCorrection(text)) f.correction = true;
+  return f;
 }
 
 export type FeatureInput =
@@ -225,6 +319,5 @@ export type FeatureInput =
 export function extractFeatures(x: FeatureInput): Features {
   if (x.kind === 'tool_call') return callFeatures(x.tool, x.input);
   if (x.kind === 'tool_result') return resultFeatures(x.call, x.text, x.isError, x.cwd);
-  const tokens = userTokens(x.text);
-  return tokens.length ? { userTokens: tokens } : {};
+  return messageFeatures(x.text);
 }

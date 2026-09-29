@@ -18,7 +18,7 @@ Twice's edges, and the design choices that exploit them:
 
 ## 1. Episodes (L1)
 
-**Derivation order** is `(lts, session_id, event_id)`. `lts` is the event timestamp, clamped to be non-decreasing within a stream and at most 5 minutes after ingest time. Derivation never depends on ingest order.
+**Derivation order** is `(lts, session_id, event_id)`. `lts` is the event timestamp, capped at 5 minutes after ingest time. Derivation never depends on ingest order.
 
 **Segmentation.** Within a session, a human user message (attested or unattested, never injected text or subagent prompts) opens an episode, which lasts until the next one. Subagent streams attach to the episode open when they started. The last episode of a session stays `open` until the next user message or a session end.
 

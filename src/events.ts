@@ -81,10 +81,29 @@ export interface Features {
   testFailed?: boolean;
   messageId?: string;
   tokens?: number;
-  /** Normalized commands suggested by this text (backticks, `$ ` lines); for read-suggested checks. */
-  suggestedCmds?: string[];
-  /** Content tokens (>= 3 chars) of a user message; for human-instructed resolution checks. */
+  // Content-free features (digests, flags, counts). They live outside the payload, so a purge
+  // leaves them and a rebuild sees what the first derivation saw (GRAPH_SCHEMA rule 6).
+  /** tool_call: digest of the exact input (unwrapped command or primary path/url): "same action". */
+  inputHash?: string;
+  /** tool_call, non-shell: digest of the primary input's basename: "related action". */
+  targetHash?: string;
+  /** tool_call: digested content tokens of the input; for human-instructed checks. */
+  inputTokens?: string[];
+  /** tool_call: the raw command is unsafe, runs a file it downloads, or a permission-bearing
+   * input field is set (resolution safety). */
+  unsafe?: boolean;
+  /** tool_call: digested basenames of files written (redirect, tee, download, Write) and run. */
+  writes?: string[];
+  runs?: string[];
+  /** tool_call: characters of edit/write input (cost). */
+  diffChars?: number;
+  /** tool_result: digest stream of the output (text.tokenStream); for read-suggested checks. */
+  textTokens?: string;
+  /** user_message: digested content tokens (text.contentTokens); for human-instructed checks. */
   userTokens?: string[];
+  /** user_message: a short acknowledgement / a correction (episode outcome). */
+  ack?: boolean;
+  correction?: boolean;
 }
 
 export interface Event {
@@ -118,7 +137,7 @@ export interface Event {
   payload: Record<string, unknown>;
 }
 
-export const FEAT_VER = 1;
+export const FEAT_VER = 2;
 
 /** Every Twice hook output starts with this marker so ingest can censor Twice's own interventions. */
 export const TWICE_MARKER = /\[twice:[\w.-]+(?::[\w.-]+)?\]/;

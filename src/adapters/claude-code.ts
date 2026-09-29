@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { type Event, FEAT_VER, type Features } from '../events.ts';
+import { type Event, FEAT_VER, type Features, TWICE_MARKER } from '../events.ts';
 import { callFeatures, extractFeatures, resultFeatures } from '../features.ts';
 
 export function defaultRoot(): string {
@@ -76,7 +76,6 @@ export function parseTranscript(
   seen: Set<string>,
 ): { file: string; events: Event[] } {
   const events: Event[] = [];
-  const usageByMessage = new Map<string, Event>();
   // ponytail: per file; a result whose call sits in another file gets no call features.
   const calls = new Map<string, Features>();
   const name = basename(file, '.jsonl');
@@ -98,14 +97,15 @@ export function parseTranscript(
     seen.add(uuid);
     if (line.isMeta || line.isCompactSummary) continue;
     const message = isObj(line.message) ? line.message : {};
-    const sidechain = line.isSidechain === true;
+    // A subagent file is a sidechain whether or not its lines say so.
+    const sidechain = inSubagentDir || line.isSidechain === true;
     const cwd = str(line.cwd);
     const version = str(line.version);
     const prefix = `${RT}:${sessionId}`;
     const base: Base = {
       ts: str(line.timestamp) ?? '',
       sessionId,
-      stream: inSubagentDir || sidechain ? name : 'main',
+      stream: sidechain ? name : 'main',
       runtime: RT,
       channel: 'transcript-backfill',
       sidechain,
@@ -135,7 +135,9 @@ export function parseTranscript(
           payload: { input },
         });
       }
-      // Claude Code repeats usage on every content-block line of a message; keep one per message.
+      // Claude Code repeats usage on every content-block line of a message, and a message may
+      // still be growing when ingest runs: one event per line, derivation keeps the max per
+      // message id, so the total never depends on when ingest ran.
       const msgId = safe(message.id);
       const u = isObj(message.usage) ? message.usage : undefined;
       if (msgId && u) {
@@ -146,21 +148,15 @@ export function parseTranscript(
           n('output_tokens') +
           n('cache_creation_input_tokens') +
           0.1 * n('cache_read_input_tokens');
-        const prev = usageByMessage.get(msgId);
-        if (prev) prev.features.tokens = Math.max(prev.features.tokens ?? 0, tokens);
-        else {
-          const ev: Event = {
-            ...agentBase,
-            id: `${prefix}:usage:${msgId}`,
-            actor: 'agent',
-            kind: 'usage',
-            provenance: 'observed-outcome',
-            features: { messageId: msgId, tokens },
-            payload: {},
-          };
-          usageByMessage.set(msgId, ev);
-          events.push(ev);
-        }
+        events.push({
+          ...agentBase,
+          id: `${prefix}:usage:${msgId}:${uuid}`,
+          actor: 'agent',
+          kind: 'usage',
+          provenance: 'observed-outcome',
+          features: { messageId: msgId, tokens },
+          payload: {},
+        });
       }
       continue;
     }
@@ -188,7 +184,10 @@ export function parseTranscript(
         features: resultFeatures(calls.get(callId), text, b.is_error === true, cwd),
         payload: { text },
       });
-      if (text.includes(INTERRUPT)) pushInterrupt(events, base, `${prefix}:interrupt:${uuid}:${i}`);
+      // Only the harness's own interrupt result, never tool output that quotes it.
+      if (b.is_error === true && text.trimStart().startsWith(INTERRUPT)) {
+        pushInterrupt(events, base, `${prefix}:interrupt:${uuid}:${i}`);
+      }
     });
   }
   return { file, events };
@@ -207,9 +206,10 @@ function pushInterrupt(events: Event[], base: Base, id: string): void {
 }
 
 function pushUserText(events: Event[], base: Base, id: string, text: string): void {
-  if (text.includes(INTERRUPT)) {
+  if (text.trimStart().startsWith(INTERRUPT)) {
     pushInterrupt(events, base, id.replace(':user:', ':interrupt:'));
-  } else if (text.trim() && !INJECTED.test(text) && !base.sidechain) {
+  } else if (text.trim() && !INJECTED.test(text) && !TWICE_MARKER.test(text) && !base.sidechain) {
+    // Twice's own [twice:…] context delivered as a user line is never the user.
     // In subagent transcripts the "user" is the parent agent, so it is never user text.
     // Backfilled text could have been written by the agent: unattested (THREAT_MODEL.md).
     events.push({

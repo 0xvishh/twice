@@ -31,8 +31,8 @@ Twice changes what agents do. Anyone who can influence what Twice learns can inf
 | Twice confirms itself | The `[twice:id]` marker censors Twice's interventions from all evidence; property test (learn) |
 | Stale lesson keeps blocking correct actions | Probe gating and a 10% holdout keep necessity measurable; forced context re-observation for long-lived steers; revalidation on dependent file changes (learn, intervene) |
 | Cross-agent poisoning | Transferred experience is a capped prior (≤ 0.75) in a new cell, never authority; stronger levels need local outcomes (learn) |
-| Future-dated or forged timestamps | `lts` is clamped to be non-decreasing and ≤ ingest time + 5 min (ledger) |
-| Secrets in traces | Redaction before insert; payload caps; `purge` for anything missed; no telemetry (ledger) |
+| Future-dated or forged timestamps | `lts` is capped at ingest time + 5 min and depends only on the event, so arrival order can't reorder a stream (ledger) |
+| Secrets in traces | Redaction before insert; payload caps; `purge` for anything missed (the normalized command/error columns survive it, so redaction is their only defense); no telemetry (ledger) |
 | Rebuild or purge resurrecting forgotten knowledge | Governance anchored to immutable event ids; forget is an evidence cutoff; purge keeps the derivation skeleton; governance events are not purgeable (ledger, knowledge) |
 | User's own bad instruction | Authority without verification: after 2 followed_failure it's capped at explain and the user is asked once to keep or drop it (learn) |
 

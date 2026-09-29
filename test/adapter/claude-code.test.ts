@@ -5,8 +5,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseTranscript, workspaceOf } from '../../src/adapters/claude-code.ts';
 import { FEAT_VER } from '../../src/events.ts';
+import { deriveSession } from '../../src/experience/index.ts';
+import { openLedger } from '../../src/ledger/index.ts';
+import { digest } from '../../src/text.ts';
 import { transcript } from '../transcript.ts';
 
+const NOW = '2026-09-02T00:00:00.000Z';
 const parse = (text: string, file = '/p/-home-dev-app/s1.jsonl', seen = new Set<string>()) =>
   parseTranscript(file, text, seen).events;
 
@@ -22,9 +26,9 @@ test('canonical v2 events: ids, provenance, channel, stream, features', () => {
   );
   assert.deepEqual(
     events.map((e) => e.kind),
-    ['user_message', 'usage', 'tool_call', 'tool_result'],
+    ['user_message', 'usage', 'tool_call', 'usage', 'tool_result'],
   );
-  const [user, usage, call, result] = events;
+  const [user, usage, call, usage2, result] = events;
   for (const e of events) {
     assert.equal(e.runtime, 'claude-code');
     assert.equal(e.channel, 'transcript-backfill');
@@ -37,9 +41,16 @@ test('canonical v2 events: ids, provenance, channel, stream, features', () => {
   assert.match(user?.id ?? '', /^claude-code:s1:user:u-\d+:0$/);
   assert.equal(user?.provenance, 'user-said-unattested');
   assert.equal(user?.actor, 'user');
-  assert.deepEqual(user?.features.userTokens, ['please', 'fix', 'health', 'check']);
-  assert.match(usage?.id ?? '', /^claude-code:s1:usage:msg-\d+$/);
-  assert.equal(usage?.features.tokens, 200); // repeated on two lines, counted once
+  assert.deepEqual(
+    user?.features.userTokens,
+    ['please', 'fix', 'health', 'check'].map((t) => digest(t)),
+  );
+  // one usage event per line; derivation keeps the max per message id
+  assert.match(usage?.id ?? '', /^claude-code:s1:usage:msg-\d+:a-\d+$/);
+  assert.notEqual(usage?.id, usage2?.id);
+  assert.equal(usage?.features.messageId, usage2?.features.messageId);
+  assert.equal(usage?.features.tokens, 200);
+  assert.equal(deriveSession(events).episodes[0]?.cost.tokens, 200); // counted once
   assert.equal(usage?.model, 'm');
   assert.match(call?.id ?? '', /^claude-code:s1:call:toolu-\d+$/);
   assert.equal(call?.provenance, 'agent-action');
@@ -54,18 +65,33 @@ test('canonical v2 events: ids, provenance, channel, stream, features', () => {
   assert.equal(result?.features.testFailed, false);
 });
 
-test('usage keeps the max tokens seen for a message id', () => {
+test('usage: one event per line, the max per message id is taken at derivation', () => {
   const usage = (output_tokens: number) => ({ id: 'msg_1', usage: { output_tokens } });
-  const events = parse(
+  const lines = [
+    line({ type: 'user', uuid: 'u1', message: { content: 'go' } }),
+    line({ type: 'assistant', uuid: 'a1', message: usage(5) }),
+    line({ type: 'assistant', uuid: 'a2', message: usage(50) }),
+    line({ type: 'assistant', uuid: 'a3', message: usage(20) }),
+  ];
+  const events = parse(lines.join('\n'));
+  assert.deepEqual(
+    events.filter((e) => e.kind === 'usage').map((e) => [e.id, e.features.tokens]),
     [
-      line({ type: 'assistant', uuid: 'a1', message: usage(5) }),
-      line({ type: 'assistant', uuid: 'a2', message: usage(50) }),
-      line({ type: 'assistant', uuid: 'a3', message: usage(20) }),
-    ].join('\n'),
+      ['claude-code:s1:usage:msg_1:a1', 5],
+      ['claude-code:s1:usage:msg_1:a2', 50],
+      ['claude-code:s1:usage:msg_1:a3', 20],
+    ],
   );
-  assert.equal(events.length, 1);
-  assert.equal(events[0]?.id, 'claude-code:s1:usage:msg_1');
-  assert.equal(events[0]?.features.tokens, 50);
+  // Ingesting while the message is still being written, then again, equals one ingest.
+  const tokens = (chunks: string[][]) => {
+    const ledger = openLedger(':memory:');
+    for (const c of chunks) ledger.append(parse(c.join('\n')), { now: NOW });
+    const cost = deriveSession(ledger.sessionEvents('s1')).episodes[0]?.cost.tokens;
+    ledger.close();
+    return cost;
+  };
+  assert.equal(tokens([lines]), 50);
+  assert.equal(tokens([lines.slice(0, 2), lines]), 50);
 });
 
 test('a hook deny carrying the [twice:…] marker is censored; without it, denied', () => {
@@ -82,7 +108,7 @@ test('a hook deny carrying the [twice:…] marker is censored; without it, denie
   const results = events.filter((e) => e.kind === 'tool_result');
   assert.equal(results[0]?.features.outcome, 'censored');
   assert.equal(results[0]?.features.causeClass, undefined);
-  assert.equal(results[0]?.features.suggestedCmds, undefined); // Twice never suggests to itself
+  assert.equal(results[0]?.features.textTokens, undefined); // Twice never suggests to itself
   assert.equal(results[1]?.features.outcome, 'denied');
   assert.equal(results[1]?.features.causeClass, 'policy-denial');
 });
@@ -95,6 +121,82 @@ test('subagent prompts are never user text; subagent files are their own stream'
   assert.ok(events.length > 0);
   assert.ok(!events.some((e) => e.kind === 'user_message'));
   assert.ok(events.every((e) => e.stream === 'agent-x' && e.sidechain));
+
+  // A subagent file whose lines lack isSidechain is still a sidechain: its prompt never opens an
+  // episode or instructs a fix.
+  const main = parse(
+    transcript('s1', [
+      { user: 'run the tests' },
+      { bash: 'pnpm test', fails: 'Error: connect ECONNREFUSED 127.0.0.1:5432' },
+      { bash: 'pnpm test --pool=forks' },
+    ]),
+  );
+  // the subagent starts between the failure (10:03) and the fix (10:05)
+  const sub = parse(
+    transcript('s1', [{ user: 'Try vitest with --pool=forks.' }, { bash: 'ls' }]),
+    '/p/-home-dev-app/s1/subagents/agent-x.jsonl',
+  ).map((e) => ({ ...e, ts: '2026-09-01T10:03:30.000Z' }));
+  assert.ok(sub.length > 0);
+  assert.ok(!sub.some((e) => e.kind === 'user_message'));
+  assert.ok(sub.every((e) => e.stream === 'agent-x' && e.sidechain));
+  const { episodes, incidents } = deriveSession([...main, ...sub]);
+  assert.equal(episodes.length, 1);
+  assert.equal(incidents[0]?.resolutionKind, 'variant');
+});
+
+test("Twice's own [twice:…] text in a user line is not a human message", () => {
+  const events = parse(
+    [
+      line({ type: 'user', uuid: 'u1', message: { content: 'run the tests' } }),
+      line({
+        type: 'user',
+        uuid: 'u2',
+        message: {
+          content: [
+            {
+              type: 'text',
+              text: '[twice:l-1] Known issue here: resolved by: `docker compose up -d`. Then retry.',
+            },
+          ],
+        },
+      }),
+    ].join('\n'),
+  );
+  assert.deepEqual(
+    events.map((e) => e.id),
+    ['claude-code:s1:user:u1:0'],
+  );
+});
+
+test('tool output quoting the interrupt string is not an interrupt', () => {
+  const result = (text: string, isError: boolean) =>
+    line({
+      type: 'user',
+      uuid: `r${Number(isError)}`,
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: `toolu_${Number(isError)}`,
+            is_error: isError,
+            content: text,
+          },
+        ],
+      },
+    });
+  const events = parse(
+    [
+      result('     1\t// [Request interrupted by user for tool use]', false),
+      result('Exit code 1\n- fixed: [Request interrupted by user] crash', true),
+    ].join('\n'),
+  );
+  assert.deepEqual(
+    events.map((e) => [e.kind, e.features.outcome]),
+    [
+      ['tool_result', 'ok'],
+      ['tool_result', 'fail'],
+    ],
+  );
 });
 
 test('injected lines, meta lines and interrupts', () => {

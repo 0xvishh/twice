@@ -164,7 +164,7 @@ function transaction<T>(db: DatabaseSync, fn: () => T): T {
 
 /**
  * Re-derive every session whose events changed since it was last derived: new events (seq above
- * its cursor) or a purge (purged count changed, since derivation reads some payload text). Each
+ * its cursor) or a purge (purged count changed: only free text such as the intent can change). Each
  * session's rows are deleted and reinserted with deterministic ids in one transaction, together
  * with its cursor, so a crash leaves every session either old or new. Returns sessions derived.
  */

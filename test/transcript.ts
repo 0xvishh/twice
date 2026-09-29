@@ -6,7 +6,7 @@ import { join } from 'node:path';
 type Step =
   | { user: string }
   | { bash: string; fails?: string; output?: string }
-  | { tool: string; input: Record<string, unknown>; fails?: string };
+  | { tool: string; input: Record<string, unknown>; fails?: string; output?: string };
 
 let counter = 0;
 const id = (p: string) => `${p}-${++counter}`;
@@ -85,9 +85,7 @@ export function transcript(
       ? name === 'Bash'
         ? `Exit code 1\n${fails}`
         : fails
-      : 'bash' in step
-        ? (step.output ?? 'ok')
-        : 'ok';
+      : (step.output ?? 'ok');
     push({
       ...base(),
       type: 'user',

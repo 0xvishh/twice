@@ -9,6 +9,8 @@ import type {
   ToolClass,
 } from '../../src/events.ts';
 import { FEAT_VER } from '../../src/events.ts';
+import { callFeatures, messageFeatures, outcomeOf } from '../../src/features.ts';
+import { digest, tokenStream } from '../../src/text.ts';
 
 interface CallOpts {
   input?: Record<string, unknown>;
@@ -17,6 +19,7 @@ interface CallOpts {
   errNorm?: string;
   causeClass?: CauseClass;
   causeDetail?: string;
+  /** Commands printed (backticked) in the result text: its frozen token stream. */
   suggested?: string[];
   testFailed?: boolean;
   /** Subagent stream id: the call is a sidechain event. */
@@ -76,14 +79,9 @@ export function session(
         kind: 'user_message',
         provenance: o.provenance ?? 'user-said',
         sidechain,
-        features: {
-          userTokens:
-            o.tokens ??
-            text
-              .toLowerCase()
-              .split(/\W+/)
-              .filter((w) => w.length >= 3),
-        },
+        features: o.tokens
+          ? { ...messageFeatures(text), userTokens: o.tokens.map((t) => digest(t)) }
+          : messageFeatures(text),
         payload: { text },
       }).id;
     },
@@ -97,19 +95,12 @@ export function session(
       const native = `t${++n}`;
       const stream = o.stream ?? 'main';
       const sidechain = o.stream !== undefined;
-      const cmdNorm = o.cmdNorm ?? (toolClass === 'shell' ? target : `${tool} ${target}`);
-      const callFeatures: Features = {
-        tool,
-        toolClass,
-        actionKey:
-          o.actionKey ??
-          (toolClass === 'shell'
-            ? `shell:${target.split(' ').slice(0, 2).join(' ')}`
-            : `${toolClass}:${tool}`),
-        cmdNorm,
-      };
       const input =
         o.input ?? (toolClass === 'shell' ? { command: target } : { file_path: target });
+      // The real ingest features (digests, flags), with the test's overrides on top.
+      const cf: Features = { ...callFeatures(tool, input), tool, toolClass };
+      if (o.cmdNorm !== undefined) cf.cmdNorm = o.cmdNorm;
+      if (o.actionKey !== undefined) cf.actionKey = o.actionKey;
       const call = push({
         id: `lab:${sessionId}:call:${native}`,
         stream,
@@ -118,16 +109,21 @@ export function session(
         kind: 'tool_call',
         provenance: 'agent-action',
         sidechain,
-        features: callFeatures,
+        features: cf,
         payload: { input },
       });
       if (o.noResult) return call.id;
-      const rf: Features = { outcome };
+      const rf: Features = {
+        outcome:
+          o.resultText !== undefined && outcomeOf(o.resultText, outcome !== 'ok') === 'censored'
+            ? 'censored'
+            : outcome,
+      };
       if (o.errNorm !== undefined) rf.errNorm = o.errNorm;
       if (outcome === 'fail' && o.errNorm === undefined) rf.errNorm = 'error: boom';
       if (o.causeClass) rf.causeClass = o.causeClass;
       if (o.causeDetail) rf.causeDetail = o.causeDetail;
-      if (o.suggested) rf.suggestedCmds = o.suggested;
+      if (o.suggested) rf.textTokens = tokenStream(o.suggested.map((c) => `\`${c}\``).join('\n'));
       if (o.testFailed !== undefined) rf.testFailed = o.testFailed;
       push({
         id: `lab:${sessionId}:result:${native}`,

@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseTranscript } from '../../src/adapters/claude-code.ts';
 import { type Event, FEAT_VER } from '../../src/events.ts';
+import { appearsIn } from '../../src/experience/index.ts';
 import { openLedger } from '../../src/ledger/index.ts';
+import { digest } from '../../src/text.ts';
 import { transcript } from '../transcript.ts';
 
 const NOW = '2026-09-01T12:00:00.000Z';
@@ -91,10 +93,12 @@ test('append is idempotent and round-trips features in derivation order', () => 
   const result = back.find((e) => e.kind === 'tool_result' && e.features.outcome === 'fail');
   assert.equal(result?.features.causeDetail, ':5432 postgresql');
   assert.equal(result?.features.testFailed, false);
-  assert.deepEqual(result?.features.suggestedCmds, ['docker compose up -d']);
+  assert.ok(appearsIn('docker compose up -d', [result?.features.textTokens ?? '']));
   assert.equal(result?.refCallId?.includes(':call:'), true);
   const user = back.find((e) => e.kind === 'user_message');
-  assert.ok(user?.features.userTokens?.includes('tests'));
+  assert.ok(user?.features.userTokens?.includes(digest('tests')));
+  const call = back.find((e) => e.kind === 'tool_call');
+  assert.equal(typeof call?.features.inputHash, 'string');
   assert.equal(user?.provenance, 'user-said-unattested');
   assert.equal(user?.workspace, '/home/dev/app');
   ledger.close();
@@ -126,36 +130,39 @@ test('tool output is capped to the first 1 KB and last 3 KB', () => {
   ledger.close();
 });
 
-test('lts is non-decreasing per stream and at most now + 5 min', () => {
+test('lts is the event ts, at most now + 5 min, whatever arrived before it', () => {
   const ledger = openLedger(':memory:');
   ledger.append(
     [
       ev('a', '2026-09-01T11:00:00.000Z'),
-      ev('b', '2026-09-01T10:00:00.000Z'), // earlier than a: clamped up
+      ev('b', '2026-09-01T10:00:00.000Z'), // earlier than a: keeps its own ts
       ev('c', '2030-01-01T00:00:00.000Z'), // future-dated: clamped to now + 5 min
-      ev('d', '2026-09-01T11:30:00.000Z'), // after the warp: stays at the clamp
-      ev('e', '2026-09-01T09:00:00.000Z', 'agent-x'), // other stream: its own clock
-      ev('f', 'not a date', 'agent-y'),
+      ev('d', '2026-09-01T11:30:00.000Z'), // not dragged up by the warp
+      ev('e', 'not a date'), // unparseable: the previous event's lts in this batch
+      ev('f', 'not a date', 'agent-y'), // a stream's very first event: now
     ],
     { now: NOW },
   );
-  // Later batch: prev comes from the table.
-  ledger.append([ev('g', '2026-09-01T10:00:00.000Z')], { now: '2026-09-01T13:00:00.000Z' });
+  // A later batch: stored events never raise the floor, so arrival order can't reorder a stream.
+  ledger.append([ev('g', '2026-09-01T10:00:00.000Z'), ev('h', 'never', 'agent-y')], {
+    now: '2026-09-01T13:00:00.000Z',
+  });
   const lts = Object.fromEntries(ledger.sessionEvents('s1').map((e) => [e.id, e.lts]));
   assert.deepEqual(lts, {
     a: '2026-09-01T11:00:00.000Z',
-    b: '2026-09-01T11:00:00.000Z',
+    b: '2026-09-01T10:00:00.000Z',
     c: '2026-09-01T12:05:00.000Z',
-    d: '2026-09-01T12:05:00.000Z',
-    e: '2026-09-01T09:00:00.000Z',
+    d: '2026-09-01T11:30:00.000Z',
+    e: '2026-09-01T11:30:00.000Z',
     f: NOW,
-    g: '2026-09-01T12:05:00.000Z',
+    g: '2026-09-01T10:00:00.000Z',
+    h: NOW, // the stream's latest stored lts, never the new ingest time
   });
   assert.deepEqual(
     ledger.sessionEvents('s1').map((e) => e.id),
-    ['e', 'a', 'b', 'f', 'c', 'd', 'g'],
+    ['b', 'g', 'a', 'd', 'e', 'f', 'h', 'c'],
   );
-  assert.throws(() => ledger.append([ev('h', NOW)], { now: 'soon' }), /invalid now/);
+  assert.throws(() => ledger.append([ev('x', NOW)], { now: 'soon' }), /invalid now/);
   ledger.close();
 });
 
@@ -165,6 +172,84 @@ test('malformed events abort the whole batch', () => {
   assert.throws(() => ledger.append([ev('ok', NOW), bad], { now: NOW }), /malformed event x/);
   assert.throws(() => ledger.append([{ ...ev('', NOW) }], { now: NOW }), /malformed/);
   assert.equal(ledger.count(), 0);
+  ledger.close();
+});
+
+test('the ledger refuses authority a channel cannot carry', () => {
+  const ledger = openLedger(':memory:');
+  const gov = (kind: Event['kind'], o: Partial<Event> = {}): Event => ({
+    ...ev(`g-${kind}`, NOW),
+    sessionId: 'cli',
+    kind,
+    channel: 'mcp',
+    runtime: 'mcp',
+    actor: 'agent',
+    provenance: 'user-said',
+    payload: { ids: ['x'] },
+    ...o,
+  });
+  // governance only from the CLI on a TTY, by the user
+  for (const kind of ['approve', 'forget', 'purge', 'off', 'correct'] as const) {
+    assert.throws(() => ledger.append([gov(kind)], { now: NOW }), /only from the CLI/, kind);
+    assert.throws(
+      () => ledger.append([gov(kind, { channel: 'cli-tty', runtime: 'cli' })], { now: NOW }),
+      /only from the CLI/,
+      kind,
+    );
+  }
+  // an agent may relay a teach, but never as the user
+  assert.throws(() => ledger.append([gov('teach')], { now: NOW }), /user-said from an unattested/);
+  ledger.append([gov('teach', { provenance: 'agent-relayed' })], { now: NOW });
+  // attested authority from an unattested channel
+  const said = (channel: Event['channel'], runtime: Event['runtime'] = 'claude-code'): Event => ({
+    ...ev(`u-${channel}`, NOW),
+    kind: 'user_message',
+    actor: 'user',
+    channel,
+    runtime,
+    provenance: 'user-said',
+  });
+  for (const ch of ['transcript-backfill', 'mcp', 'sdk', 'hook-tool'] as const) {
+    assert.throws(() => ledger.append([said(ch)], { now: NOW }), /unattested/, ch);
+  }
+  assert.throws(() => ledger.append([said('lab', 'claude-code')], { now: NOW }), /lab channel/);
+  ledger.append([said('hook-user-prompt'), said('cli-tty'), said('lab', 'lab')], { now: NOW });
+  // transcript ids can't be pre-registered from another channel
+  const forged: Event = {
+    ...ev('claude-code:s9:call:toolu_1', NOW),
+    channel: 'mcp',
+    runtime: 'mcp',
+  };
+  assert.throws(() => ledger.append([forged], { now: NOW }), /transcript ids/);
+  // unknown enum values
+  for (const bad of [
+    { channel: 'tty' },
+    { actor: 'root' },
+    { provenance: 'god' },
+    { runtime: 'x' },
+  ]) {
+    assert.throws(
+      () => ledger.append([{ ...ev('z', NOW), ...bad } as unknown as Event], { now: NOW }),
+      /malformed/,
+    );
+  }
+  // a forged purge event (any channel but the CLI) never authorizes a payload rewrite
+  const target = ev('t1', NOW);
+  ledger.append([target], { now: NOW });
+  ledger.db
+    .prepare(
+      `INSERT INTO events (id, ts, lts, session_id, stream, runtime, channel, actor, kind,
+       provenance, feat_ver, payload) VALUES ('p1', 't', 't', 'x', 'x', 'mcp', 'mcp', 'agent',
+       'purge', 'agent-relayed', 1, '{"ids":["t1"]}')`,
+    )
+    .run();
+  assert.throws(
+    () =>
+      ledger.db
+        .prepare(`UPDATE events SET purged = 1, payload = '{"purged":true}' WHERE id = 't1'`)
+        .run(),
+    /append-only/,
+  );
   ledger.close();
 });
 
@@ -208,7 +293,9 @@ test('purge redacts the payload, keeps the features, and is itself recorded', ()
   assert.equal(after?.lts, target.lts);
   assert.equal(after?.features.causeClass, 'service-unavailable');
   assert.equal(after?.features.errNorm, target.features.errNorm);
-  assert.equal(after?.features.suggestedCmds, undefined); // content goes with the payload
+  // frozen features stay: a rebuild after a purge sees what derivation saw before it
+  assert.equal(after?.features.textTokens, target.features.textTokens);
+  assert.ok(after?.features.textTokens);
   const [purge] = ledger.sessionEvents('cli');
   assert.equal(purge?.kind, 'purge');
   assert.deepEqual(purge?.payload, { ids: [target.id], reason: 'pasted a key' });
@@ -222,6 +309,10 @@ test('purge redacts the payload, keeps the features, and is itself recorded', ()
       {
         ...ev('cli:purge:manual', NOW),
         sessionId: 'cli',
+        runtime: 'cli',
+        channel: 'cli-tty',
+        actor: 'user',
+        provenance: 'user-said',
         kind: 'purge',
         payload: { ids: [other?.id] },
       },
@@ -241,6 +332,15 @@ test('purge redacts the payload, keeps the features, and is itself recorded', ()
     () =>
       ledger.db
         .prepare(`UPDATE events SET purged = 1, payload = '{"input":"still here"}' WHERE id = ?`)
+        .run(other?.id ?? ''),
+    /append-only/,
+  );
+  assert.throws(
+    () =>
+      ledger.db
+        .prepare(
+          `UPDATE events SET purged = 1, payload = '{"purged":true}', feat = '{}' WHERE id = ?`,
+        )
         .run(other?.id ?? ''),
     /append-only/,
   );

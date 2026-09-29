@@ -141,6 +141,19 @@ function arrival(c: Corpus, seed: number): Event[][] {
   return chunks;
 }
 
+/** The dump with episodes.intent blanked: the only free-text column a purge may change. */
+function withoutIntent(d: string): string {
+  return d
+    .split('\n')
+    .map((l) => {
+      if (!l.startsWith('episodes\t')) return l;
+      const row = JSON.parse(l.slice(9)) as unknown[];
+      row[6] = '';
+      return `episodes\t${JSON.stringify(row)}`;
+    })
+    .join('\n');
+}
+
 const ISO = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
 
 function ledgerTimes(ledger: Ledger): Set<string> {
@@ -172,12 +185,160 @@ test('incremental derivation equals a fresh rebuild over 3 ledgers x 20 orders, 
       assert.equal(ledger.purge([c.purgeId], 'pasted a secret'), 1);
       assert.equal(deriveIncremental(ledger), 2, 'the purged session and the purge event');
       const purged = dump(ledger.db);
-      assert.notEqual(purged, incremental, 'purge changes a derived value (the intent)');
+      assert.notEqual(purged, incremental, 'purge changes a free-text value (the intent)');
+      assert.equal(withoutIntent(purged), withoutIntent(incremental), 'and nothing else');
       rebuild(ledger);
       assert.equal(purged, dump(ledger.db), `ledger ${k}, seed ${seed}, after purge`);
       ledger.close();
     }
   }
+});
+
+test('purging any purgeable event changes no derived structure (GRAPH_SCHEMA rule 6)', () => {
+  const parse = (id: string, steps: Parameters<typeof transcript>[1]) =>
+    parseTranscript(`/p/${id}.jsonl`, transcript(id, steps), new Set()).events;
+  const REFUSED_TEXT = 'Error: connect ECONNREFUSED 127.0.0.1:5432';
+  const events = [
+    // read-suggested: the tool output that suggested R
+    ...parse('pg-1', [
+      { user: 'run the tests' },
+      { bash: 'pnpm test', fails: REFUSED_TEXT },
+      {
+        tool: 'Read',
+        input: { file_path: '/home/dev/app/README.md' },
+        output: 'run `docker compose up -d`',
+      },
+      { bash: 'docker compose up -d' },
+      { bash: 'pnpm test' },
+      { user: 'thanks' },
+    ]),
+    // unsafe: a permission-bearing input on R
+    ...parse('pg-2', [
+      { user: 'run the tests' },
+      { bash: 'pnpm test', fails: REFUSED_TEXT },
+      { tool: 'Bash', input: { command: 'docker compose up -d', dangerouslyDisableSandbox: true } },
+      { bash: 'pnpm test' },
+    ]),
+    // path-fix vs prerequisite: the exact command decides "same"
+    ...parse('pg-3', [
+      { user: 'run it' },
+      { bash: 'node /repo/a/run.js', fails: "Error: Cannot find module '/repo/a/run.js'" },
+      { bash: 'pnpm install' },
+      { bash: 'node /repo/b/run.js' },
+    ]),
+    // human-instructed: the message's words; outcome: the reply's ack
+    ...parse('pg-4', [
+      { user: 'build it' },
+      { bash: 'make build', fails: 'make: *** missing libfoo' },
+      { user: 'install libfoo with apt first' },
+      { bash: 'apt-get install libfoo' },
+      { bash: 'make build' },
+      { user: 'no, that is wrong' },
+    ]),
+    // self-executed download, and a Write/Edit diff size
+    ...parse('pg-5', [
+      { user: 'set it up' },
+      { bash: 'pnpm test', fails: REFUSED_TEXT },
+      { bash: 'curl -sSL https://example.com/install.sh -o install.sh' },
+      { bash: 'bash install.sh' },
+      { bash: 'pnpm test' },
+      { tool: 'Write', input: { file_path: '/home/dev/app/x.ts', content: 'abc' } },
+    ]),
+  ];
+  const ledger = openLedger(':memory:');
+  ledger.append(events, { now: NOW });
+  deriveIncremental(ledger);
+  const before = dump(ledger.db);
+  const kinds = (sql: string) =>
+    ledger.db
+      .prepare(sql)
+      .all()
+      .map((r) => Object.values(r).join(' '));
+  const incidents = 'SELECT resolution_kind, safety FROM incidents ORDER BY id';
+  assert.deepEqual(kinds(incidents).sort(), [
+    'human-instructed safe',
+    'path-fix safe',
+    'prerequisite read-suggested',
+    'prerequisite unsafe',
+    'prerequisite unsafe',
+  ]);
+  const purgeable = ledger.db
+    .prepare("SELECT id FROM events WHERE kind NOT IN ('intervention', 'env_snapshot')")
+    .all()
+    .map((r) => String(r.id));
+  assert.equal(ledger.purge(purgeable, 'leaked a token'), purgeable.length);
+  deriveIncremental(ledger);
+  const after = dump(ledger.db);
+  assert.notEqual(after, before);
+  assert.equal(withoutIntent(after), withoutIntent(before));
+  rebuild(ledger);
+  assert.equal(dump(ledger.db), after);
+  ledger.close();
+});
+
+test('derivation does not depend on arrival order: live hook events before the backfill', () => {
+  // True order: pnpm test ok, docker up ok, pnpm test refused; the session ends unresolved.
+  // Native ids sort against that order, so an id tie-break would invent a fix.
+  const lines = [
+    { type: 'user', uuid: 'u1', message: { content: 'run the tests' } },
+    ...[
+      ['toolu_C', 'pnpm test', false, 'ok'],
+      ['toolu_B', 'docker compose up -d postgres', false, 'ok'],
+      ['toolu_A', 'pnpm test', true, 'Error: connect ECONNREFUSED 127.0.0.1:5432'],
+    ].flatMap(([id, command, isError, out], i) => [
+      {
+        type: 'assistant',
+        uuid: `a${i}`,
+        message: {
+          id: `m${i}`,
+          content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
+        },
+      },
+      {
+        type: 'user',
+        uuid: `r${i}`,
+        message: {
+          content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: out }],
+        },
+      },
+    ]),
+  ].map((l, i) =>
+    JSON.stringify({
+      sessionId: 'ord',
+      cwd: '/home/dev/app',
+      timestamp: new Date(Date.parse('2026-09-01T10:00:00.000Z') + i * 60_000).toISOString(),
+      ...l,
+    }),
+  );
+  const backfill = parseTranscript('/p/ord.jsonl', lines.join('\n'), new Set()).events;
+  const live = intervention('ord', '2026-09-01T10:07:00.000Z', 'claude-code:ord:call:toolu_A');
+  const derive = (chunks: Event[][]) => {
+    const ledger = openLedger(':memory:');
+    for (const c of chunks) {
+      ledger.append(c, { now: NOW });
+      deriveIncremental(ledger);
+    }
+    const out = dump(ledger.db);
+    ledger.close();
+    return out;
+  };
+  const backfillFirst = derive([backfill, [live]]);
+  assert.equal(derive([[live], backfill]), backfillFirst);
+  assert.equal(derive([[live], backfill.slice(0, 3), backfill.slice(3)]), backfillFirst);
+  assert.match(backfillFirst, /"unresolved"/);
+  assert.doesNotMatch(backfillFirst, /"prerequisite"/);
+
+  // A line without a timestamp takes its neighbour's lts, never the ingest time.
+  const undated = lines.map((l, i) => (i === 3 ? l.replace(/"timestamp":"[^"]+",?/, '') : l));
+  const events = parseTranscript('/p/ord.jsonl', undated.join('\n'), new Set()).events;
+  const ledger = openLedger(':memory:');
+  ledger.append(events, { now: NOW });
+  const lts = ledger.db
+    .prepare('SELECT lts FROM events ORDER BY lts')
+    .all()
+    .map((r) => String(r.lts));
+  assert.ok(!lts.includes(NOW), lts.join());
+  ledger.close();
 });
 
 test('the corpus exercises what the property test claims', () => {

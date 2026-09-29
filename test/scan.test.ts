@@ -19,7 +19,7 @@ const needsDb = (session: string) =>
     { bash: 'pnpm test', output: '12 passed' },
   ]);
 
-test('parser: pairs results, dedupes usage per message, skips injected lines', () => {
+test('parser: pairs results, usage per line (detect keeps one per message), skips injected lines', () => {
   const text = [
     transcript('s1', [{ bash: 'ls' }]),
     JSON.stringify({
@@ -45,9 +45,10 @@ test('parser: pairs results, dedupes usage per message, skips injected lines', (
   ].join('\n');
   const { events } = parseTranscript('f', text, new Set());
   const kinds = events.map((e) => e.kind);
-  assert.deepEqual(kinds, ['usage', 'tool_call', 'tool_result', 'interrupt']);
+  assert.deepEqual(kinds, ['usage', 'tool_call', 'usage', 'tool_result', 'interrupt']);
   const usage = events[0];
-  assert.equal(usage?.kind === 'usage' && usage.features.tokens, 200); // 10 + 90 + 10% of 1000, counted once
+  assert.equal(usage?.kind === 'usage' && usage.features.tokens, 200); // 10 + 90 + 10% of 1000
+  assert.equal(detect({ file: 'f', events }).tokens, 200); // repeated on two lines, counted once
 });
 
 test('parser: lines already seen in another file are skipped', () => {

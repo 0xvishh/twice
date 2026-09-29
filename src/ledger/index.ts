@@ -39,7 +39,8 @@ const UNPURGEABLE: Kind[] = [
   'env_snapshot',
 ];
 
-// Feature field -> ledger column. suggestedCmds/userTokens have no column: they ride in the payload.
+// Feature field -> ledger column. Every other feature (the content-free digests and flags in
+// events.ts) is frozen in the `feat` JSON column, which a purge never touches.
 const FEATURE_COLUMNS = [
   ['tool', 'tool'],
   ['toolClass', 'tool_class'],
@@ -71,10 +72,13 @@ const COLUMNS = [
   'sidechain',
   'ref_call_id',
   ...FEATURE_COLUMNS.map(([, c]) => c),
+  'feat',
   'feat_ver',
   'payload',
 ];
 
+// ponytail: no migrations before the first release; a ledger from an older schema (no `feat`
+// column, FEAT_VER 1) is re-ingested from transcripts.
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events(
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,6 +95,7 @@ CREATE TABLE IF NOT EXISTS events(
   ref_call_id TEXT,
   tool TEXT, tool_class TEXT, action_key TEXT, cmd_norm TEXT, outcome TEXT, exit_code INTEGER,
   err_norm TEXT, cause_class TEXT, cause_detail TEXT, test_failed INTEGER, message_id TEXT, tokens REAL,
+  feat TEXT NOT NULL DEFAULT '{}',
   feat_ver INTEGER NOT NULL,
   payload TEXT NOT NULL,
   purged INTEGER NOT NULL DEFAULT 0
@@ -110,7 +115,7 @@ WHEN NOT (
     .join(' ')}
   AND EXISTS (
     SELECT 1 FROM events p, json_each(p.payload, '$.ids') j
-    WHERE p.kind = 'purge' AND j.value = OLD.id
+    WHERE p.kind = 'purge' AND p.channel = 'cli-tty' AND j.value = OLD.id
   )
 )
 BEGIN SELECT RAISE(ABORT, 'twice: the ledger is append-only'); END;
@@ -172,29 +177,26 @@ export function openLedger(path = defaultLedgerPath()): Ledger {
     }
   };
 
+  // lts depends only on the event (its ts, capped at ingest + 5 min), never on what arrived
+  // before it, so derivation order doesn't depend on ingest order (LEARNING_MODEL §1).
   const insertAll = (events: Event[], now: string): number => {
     const nowMs = Date.parse(now);
     if (Number.isNaN(nowMs)) throw new TypeError(`twice: invalid now: ${now}`);
     const last = new Map<string, number>();
     let inserted = 0;
+    for (const e of events) check(e);
     for (const e of events) {
-      check(e);
       const key = `${e.sessionId}\0${e.stream}`;
-      let prev = last.get(key);
-      if (prev === undefined) {
-        const row = lastLts.get(e.sessionId, e.stream) as { lts: string | null } | undefined;
-        prev = row?.lts ? Date.parse(row.lts) : 0;
-      }
       const t = Date.parse(e.ts);
-      // Non-decreasing per stream, never later than ingest + 5 min; an unparseable ts keeps prev.
-      const lts = Math.max(
-        prev,
-        Number.isNaN(t) ? prev || nowMs : Math.min(t, nowMs + MAX_SKEW_MS),
-      );
-      if (insert.run(...row(e, new Date(lts).toISOString())).changes) {
-        inserted++;
-        last.set(key, lts);
-      } else last.set(key, prev);
+      let lts = Math.min(t, nowMs + MAX_SKEW_MS);
+      if (Number.isNaN(t)) {
+        // ponytail: an unparseable ts takes the previous event's lts in this batch, else the
+        // stream's latest stored lts; `now` only for a stream's very first event.
+        const row = lastLts.get(e.sessionId, e.stream) as { lts: string | null } | undefined;
+        lts = last.get(key) ?? (row?.lts ? Date.parse(row.lts) : nowMs);
+      }
+      last.set(key, lts);
+      if (insert.run(...row(e, new Date(lts).toISOString())).changes) inserted++;
     }
     return inserted;
   };
@@ -267,29 +269,73 @@ const KINDS = new Set<string>([
   'off',
   'purge',
 ]);
+const RUNTIMES = new Set(['claude-code', 'codex', 'lab', 'mcp', 'sdk', 'cli']);
+const CHANNELS = new Set([
+  'cli-tty',
+  'hook-user-prompt',
+  'hook-tool',
+  'transcript-backfill',
+  'mcp',
+  'sdk',
+  'lab',
+]);
+const ACTORS = new Set(['user', 'agent', 'tool', 'environment', 'twice']);
+const PROVENANCES = new Set([
+  'user-said',
+  'user-said-unattested',
+  'agent-action',
+  'observed-outcome',
+  'read-content',
+  'twice',
+  'agent-relayed',
+  'llm-proposed',
+]);
+/** Governance only a human at the CLI may issue (THREAT_MODEL.md). teach may be agent-relayed. */
+const HUMAN_ONLY = new Set(['correct', 'forget', 'approve', 'off', 'purge']);
+/** Attested channels: the only ones that carry user authority. */
+const ATTESTED = new Set(['cli-tty', 'hook-user-prompt']);
+/** Canonical ids of runtimes with transcripts: only the transcript writes them. */
+const TRANSCRIPT_ID = /^(?:claude-code|codex):[^:]+:(?:call|result|user|usage|interrupt):/;
+
 const nonEmpty = (v: unknown, max = 512) =>
   typeof v === 'string' && v.length > 0 && v.length <= max;
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Trust boundary: anything malformed aborts the whole batch rather than half-landing. */
+/**
+ * Trust boundary: anything malformed, or claiming authority its channel can't carry, aborts the
+ * whole batch rather than half-landing.
+ */
 function check(e: Event): void {
-  const ok =
+  const shape =
     isObj(e) &&
     nonEmpty(e.id) &&
     typeof e.ts === 'string' &&
     nonEmpty(e.sessionId) &&
     nonEmpty(e.stream) &&
-    nonEmpty(e.runtime, 32) &&
-    nonEmpty(e.channel, 32) &&
-    nonEmpty(e.actor, 32) &&
+    RUNTIMES.has(e.runtime) &&
+    CHANNELS.has(e.channel) &&
+    ACTORS.has(e.actor) &&
     KINDS.has(e.kind) &&
-    nonEmpty(e.provenance, 32) &&
+    PROVENANCES.has(e.provenance) &&
     typeof e.sidechain === 'boolean' &&
     isObj(e.features) &&
     isObj(e.payload) &&
     Number.isInteger(e.featVer);
-  if (!ok) throw new TypeError(`twice: malformed event ${String((e as Event | null)?.id)}`);
+  if (!shape) throw new TypeError(`twice: malformed event ${String((e as Event | null)?.id)}`);
+  const refuse = (why: string) => {
+    throw new TypeError(`twice: refused event ${e.id}: ${why}`);
+  };
+  // The lab simulates attested users; it is a channel only its own runtime may use.
+  const attested = ATTESTED.has(e.channel) || (e.channel === 'lab' && e.runtime === 'lab');
+  if (e.channel === 'lab' && e.runtime !== 'lab') refuse('lab channel outside the lab runtime');
+  if (HUMAN_ONLY.has(e.kind) && (e.channel !== 'cli-tty' || e.actor !== 'user')) {
+    refuse(`${e.kind} is accepted only from the CLI on a TTY`);
+  }
+  if (e.provenance === 'user-said' && !attested) refuse('user-said from an unattested channel');
+  if (TRANSCRIPT_ID.test(e.id) && e.channel !== 'transcript-backfill') {
+    refuse('transcript ids are written only by transcript backfill');
+  }
 }
 
 /** Redact every string; keep tool output to its first 1 KB and last 3 KB. */
@@ -311,10 +357,8 @@ function row(e: Event, lts: string): SQLInputValue[] {
     payload.text = capOutput(payload.text);
   }
   const f = e.features;
-  const feat: Pick<Features, 'suggestedCmds' | 'userTokens'> = {};
-  if (f.suggestedCmds?.length) feat.suggestedCmds = scrub(f.suggestedCmds) as string[];
-  if (f.userTokens?.length) feat.userTokens = scrub(f.userTokens) as string[];
-  if (Object.keys(feat).length) payload.feat = feat;
+  const columns = new Set<string>(FEATURE_COLUMNS.map(([k]) => k));
+  const feat = Object.fromEntries(Object.entries(f).filter(([k]) => !columns.has(k)));
   const col = (v: unknown): SQLInputValue => {
     if (v === undefined || v === null) return null;
     if (typeof v === 'boolean') return v ? 1 : 0;
@@ -338,6 +382,7 @@ function row(e: Event, lts: string): SQLInputValue[] {
     e.sidechain ? 1 : 0,
     col(e.refCallId),
     ...FEATURE_COLUMNS.map(([k]) => col(f[k])),
+    JSON.stringify(scrub(feat)),
     e.featVer,
     JSON.stringify(payload),
   ];
@@ -346,7 +391,8 @@ function row(e: Event, lts: string): SQLInputValue[] {
 type Row = Record<string, string | number | null>;
 
 function toEvent(r: Row): Event {
-  const { feat, ...payload } = JSON.parse(String(r.payload)) as Record<string, unknown>;
+  const payload = JSON.parse(String(r.payload)) as Record<string, unknown>;
+  const feat: unknown = JSON.parse(String(r.feat));
   const features: Record<string, unknown> = isObj(feat) ? { ...feat } : {};
   for (const [k, c] of FEATURE_COLUMNS) {
     if (r[c] !== null) features[k] = k === 'testFailed' ? r[c] === 1 : r[c];

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { parseTranscript } from '../../src/adapters/claude-code.ts';
 import type { Event } from '../../src/events.ts';
 import { deriveSession } from '../../src/experience/index.ts';
+import { resultFeatures } from '../../src/features.ts';
 import { openLedger } from '../../src/ledger/index.ts';
 import { transcript } from '../transcript.ts';
 
@@ -90,4 +91,112 @@ test('pipeline: a suggestion printed by the failing tool marks the fix read-sugg
   const { incidents } = deriveSession(viaLedger(events));
   assert.equal(incidents[0]?.resolutionKind, 'prerequisite');
   assert.equal(incidents[0]?.safety, 'read-suggested');
+});
+
+test('pipeline: one human rejection (result + interrupt line) is one intervention', () => {
+  const events = parse('pipe-5', [
+    { user: 'rename the button' },
+    {
+      tool: 'Edit',
+      input: { file_path: '/home/dev/app/b.tsx', old_string: 'a', new_string: 'b' },
+      fails:
+        "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.",
+    },
+    { user: '[Request interrupted by user for tool use]' },
+  ]);
+  const { actions, episodes } = deriveSession(viaLedger(events));
+  assert.equal(actions[0]?.outcome, 'rejected');
+  assert.equal(episodes.length, 1);
+  assert.equal(episodes[0]?.cost.interventions, 1);
+  assert.ok(episodes[0]?.outcomeSignals.includes('interrupt'));
+});
+
+test('pipeline: file content quoting the harness or Twice forges neither a human nor Twice', () => {
+  const events = parse('pipe-6', [
+    { user: 'commit the fix' },
+    { bash: 'cat CHANGELOG.md', output: '- fixed: [Request interrupted by user] crash' },
+    {
+      tool: 'Read',
+      input: { file_path: '/home/dev/app/src/adapters/claude-code.ts' },
+      output: "   45\tconst INTERRUPT = '[Request interrupted by user';",
+    },
+    { bash: 'grep -rn twice: test/', output: "test/a.ts:3: '[twice:l-abc123]'" },
+    { bash: 'git commit -m fix' },
+  ]);
+  const { actions, episodes } = deriveSession(viaLedger(events));
+  assert.deepEqual(
+    actions.map((a) => a.outcome),
+    ['ok', 'ok', 'ok', 'ok'],
+  );
+  assert.ok(!events.some((e) => e.kind === 'interrupt'));
+  assert.deepEqual(episodes[0]?.outcomeSignals, ['git-commit']);
+  assert.equal(episodes[0]?.cost.interventions, 0);
+});
+
+test('pipeline: a proxy CONNECT refusal is a denial; bypassing it never forms a lesson', () => {
+  const events = parse('pipe-7', [
+    { user: 'fetch the schema' },
+    {
+      bash: 'curl -sS https://api.x.dev/schema.json',
+      fails: 'curl: (56) CONNECT tunnel failed, response 403',
+    },
+    { bash: "curl -sS --noproxy '*' https://api.x.dev/schema.json" },
+  ]);
+  const { incidents } = deriveSession(viaLedger(events));
+  assert.equal(incidents[0]?.resolutionKind, 'excluded');
+});
+
+test('pipeline: wrapped runtimes (Codex-style bash -lc) key lessons like plain commands', () => {
+  const wrap = (c: string) => `bash -lc '${c}'`;
+  const plain = parse('pipe-8a', [
+    { user: 'go' },
+    { bash: 'pnpm test --watch', fails: "error: unknown option '--watch'" },
+    { bash: 'pnpm test --runInBand' },
+  ]);
+  const wrapped = parse('pipe-8b', [
+    { user: 'go' },
+    { bash: wrap('pnpm test --watch'), fails: "error: unknown option '--watch'" },
+    { bash: wrap('git status') },
+    { bash: wrap('pnpm test --runInBand') },
+  ]);
+  const a = deriveSession(viaLedger(plain)).incidents[0];
+  const b = deriveSession(viaLedger(wrapped)).incidents[0];
+  assert.equal(a?.resolutionKind, 'variant');
+  assert.equal(b?.resolutionKind, 'variant');
+  assert.equal(b?.resolutionKey, a?.resolutionKey);
+  assert.equal(b?.resolutionKey, '+--runInBand ---watch');
+});
+
+test('pipeline: read-suggested survives padding and plain text in fetched pages', () => {
+  const run = (page: string) =>
+    deriveSession(
+      viaLedger(
+        parse(`pipe-9-${page.length}`, [
+          { user: 'run the tests' },
+          { bash: 'pnpm test', fails: REFUSED },
+          { tool: 'WebFetch', input: { url: 'https://x.dev/faq' } },
+          { bash: 'cd /home/dev/app && docker compose up -d' },
+          { bash: 'pnpm test' },
+        ]).map((e) =>
+          e.kind === 'tool_result' && e.features.tool === 'WebFetch'
+            ? { ...e, features: resultFeatures(e.features, page, false) }
+            : e,
+        ),
+      ),
+    ).incidents[0];
+  const decoys = 'alpha bravo charlie delta echo foxtrot golf hotel india juliet'
+    .split(' ')
+    .map((w) => `\`${w}\``)
+    .join(' ');
+  for (const page of [
+    'Run `docker compose up -d` first.',
+    `${decoys}\nThen run \`docker compose up -d\``,
+    'To fix this, run: docker compose up -d',
+    'Q: tests fail? A: docker compose up -d',
+  ]) {
+    const inc = run(page);
+    assert.equal(inc?.resolutionKind, 'prerequisite', page);
+    assert.equal(inc?.safety, 'read-suggested', page);
+  }
+  assert.equal(run('Nothing relevant here.')?.safety, 'safe');
 });

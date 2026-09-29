@@ -131,8 +131,25 @@ export function signatureOf(call: ToolCall, result: ToolResult): string {
   return `${where}: ${normalize(errorLine(textOf(result)))}`;
 }
 
+/** The adapter emits usage per transcript line; keep one per message id, with its max tokens. */
+function onePerMessage(events: Event[]): Event[] {
+  const max = new Map<string, number>();
+  for (const e of events) {
+    const id = e.kind === 'usage' ? e.features.messageId : undefined;
+    if (id !== undefined) max.set(id, Math.max(max.get(id) ?? 0, e.features.tokens ?? 0));
+  }
+  const seen = new Set<string>();
+  return events.flatMap((e) => {
+    const id = e.kind === 'usage' ? e.features.messageId : undefined;
+    if (id === undefined) return [e];
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return [{ ...e, features: { ...e.features, tokens: max.get(id) ?? 0 } }];
+  });
+}
+
 export function detect(stream: Stream): Signals {
-  const { events } = stream;
+  const events = onePerMessage(stream.events);
   const results = new Map<string, ToolResult>();
   const position = new Map<string, number>();
   events.forEach((e, i) => {

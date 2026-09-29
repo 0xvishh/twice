@@ -26,6 +26,40 @@ test('secrets are always redacted', () => {
   assert.ok(!s.includes('sk-ant-api03'));
 });
 
+test('common credential shapes are redacted, and nothing else in the line', () => {
+  const npm = `npm_${'a1B2'.repeat(9)}`;
+  const table: [string, string, string][] = [
+    ['DB_PASSWORD=Hunter2Hunter2 pnpm migrate', 'Hunter2Hunter2', 'pnpm migrate'],
+    ['PGPASSWORD=Hunter2Hunter2 psql', 'Hunter2Hunter2', 'psql'],
+    ['export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENG', 'wJalrXUtnFEMIK7MDENG', 'export'],
+    ['psql postgres://app:Hunter2Hunter2@db.internal/app', 'Hunter2Hunter2', 'db.internal/app'],
+    [`NPM_TOKEN=${npm} npm publish`, npm, 'npm publish'],
+    [`//registry.npmjs.org/:_authToken ${npm}`, npm, 'registry'],
+    ['{"password":"Hunter3Hunter3","user":"app"}', 'Hunter3Hunter3', '"user":"app"'],
+    ['{"api_key": "k3y-v4lue-here"}', 'k3y-v4lue-here', 'api_key'],
+    [
+      '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\nnext',
+      'MIIEowIBAAKCAQEA',
+      'next',
+    ],
+    ["GITHUB_TOKEN='ghx-abc123' gh pr list", 'ghx-abc123', 'gh pr list'],
+  ];
+  for (const [text, secret, kept] of table) {
+    const out = redactSecrets(text);
+    assert.ok(!out.includes(secret), out);
+    assert.ok(out.includes('<secret>'), out);
+    assert.ok(out.includes(kept), out);
+  }
+  // ordinary text and commands are untouched
+  for (const text of [
+    'NODE_ENV=test pnpm test',
+    'git push origin main',
+    'http://localhost:3000/a',
+  ]) {
+    assert.equal(redactSecrets(text), text);
+  }
+});
+
 test('errorLine skips the exit code and prefers the error', () => {
   assert.equal(errorLine('Exit code 1\nWARNING: noisy\nError: boom\nmore'), 'Error: boom');
   assert.equal(errorLine('Exit code 2\nsomething odd'), 'something odd');
@@ -39,6 +73,11 @@ test('commandKey ignores cd, env vars and sudo', () => {
 
 test('tokenDiff shows what the fix changed', () => {
   assert.equal(tokenDiff('git checkout main', 'git -C /wt checkout main'), '+-C +<path>');
+  // an added env assignment or sudo is a change only when asked for (variant detection)
+  const env = 'NODE_OPTIONS=--max-old-space-size=4096 pnpm build';
+  assert.equal(tokenDiff('pnpm build', env), '');
+  assert.equal(tokenDiff('pnpm build', env, true), '+NODE_OPTIONS=--max-old-space-size=<n>');
+  assert.equal(tokenDiff('apt-get install x', 'sudo apt-get install x', true), '+sudo');
 });
 
 test('errorLine drops tool_use_error tags', () => {

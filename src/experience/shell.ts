@@ -3,18 +3,33 @@
 // may be raw (redacted) or normalized by text.normalize (paths -> <path>, digits -> <n>).
 
 import { basename } from 'node:path';
-import { commandTokens } from '../text.ts';
+import { cleanTokens, commandTokens, digest, STREAM_DIGEST } from '../text.ts';
 
 export type ShellKind = 'probe' | 'sleep' | 'mutating';
 
 // normalize() placeholders contain `<` and `>`; they must not read as redirects.
 const PLACEHOLDER = /<(?:path|hex|n|secret|q|name)>/g;
 
-/** Simple commands of a pipeline/list, each as tokens without env assignments or sudo. */
+// Loop/conditional keywords and `timeout N` wrap the command that actually runs.
+const CONTROL = new Set(['until', 'while', 'do', 'done', 'if', 'then', 'else', 'elif', 'fi', '!']);
+
+/** Simple commands of a pipeline/list, each as tokens without env assignments, sudo, shell
+ * control keywords or a `timeout N` wrapper. */
 function segments(cmd: string): string[][] {
   return cmd
     .split(/&&|\|\||[;|\n]/)
-    .map((part) => commandTokens(part))
+    .map((part) => {
+      const t = commandTokens(part);
+      for (;;) {
+        if (CONTROL.has(t[0] ?? '')) t.shift();
+        else if (t[0] === 'timeout') {
+          t.shift();
+          while (t[0]?.startsWith('-'))
+            if (/^-[sk]$|^--(?:signal|kill-after)$/.test(t.shift() ?? '')) t.shift();
+          t.shift(); // the duration
+        } else return t;
+      }
+    })
     .filter((t) => t.length > 0 && t[0] !== 'cd');
 }
 
@@ -73,10 +88,35 @@ function isProbeSegment(t: string[]): boolean {
   if (program === 'systemctl')
     return /^(?:status|is-active|is-enabled|is-failed)$/.test(args[0] ?? '');
   if (program === 'service') return args[1] === 'status';
-  if (program === 'curl')
-    return args.some((a) => a === '--head' || /^-[a-zA-Z]*I[a-zA-Z]*$/.test(a));
+  if (program === 'curl') return isFetchProbe(args, 'curl');
+  if (program === 'wget') return isFetchProbe(args, 'wget');
+  if (/^(?:nc|ncat|netcat)$/.test(program)) return args.some((a) => /^-[a-zA-Z]*z/.test(a));
+  if (program === 'redis-cli' || program === 'mysqladmin') {
+    return /^(?:ping|status)$/.test(args.at(-1) ?? '');
+  }
+  if (program === 'psql') {
+    const c = args.findIndex((a) => a === '-c' || a === '--command');
+    return c >= 0 && /^["']?select\b/i.test(args[c + 1] ?? '');
+  }
   if (/^(?:npm|pnpm|yarn|bun|pip3?|uv)$/.test(program)) return PKG_PROBES.has(args[0] ?? '');
   return false;
+}
+
+// curl/wget flags that send data, pick a write method or write a file.
+const FETCH_WRITES =
+  /^(?:-[a-zA-Z]*[dFTXoO]|--(?:data|form|upload-file|json|request|output|remote-name|post-data|post-file|method|body-data|body-file|delete-after))/;
+
+/** A health check: curl/wget that only reads (no data, method, output file); wget without
+ * `-O -` or --spider writes the download to a file. */
+function isFetchProbe(args: string[], program: 'curl' | 'wget'): boolean {
+  if (args.some((a) => a === '--head' || a === '--spider' || /^-[a-zA-Z]*I[a-zA-Z]*$/.test(a))) {
+    return true;
+  }
+  const toStdout = args.some(
+    (a, i) => /^-[a-zA-Z]*O-$/.test(a) || (/^-[a-zA-Z]*O$/.test(a) && args[i + 1] === '-'),
+  );
+  if (program === 'wget') return toStdout && !args.some((a) => /^--(?:post|method|body)/.test(a));
+  return !args.some((a) => FETCH_WRITES.test(a));
 }
 
 /**
@@ -97,34 +137,46 @@ export function shellKind(cmd: string): ShellKind {
   return sleeps === segs.length ? 'sleep' : 'probe';
 }
 
-// Word boundary for command words: start, whitespace or a shell operator.
-const W = String.raw`(?:^|[\s;&|(\`])`;
-const E = String.raw`(?=\s|$|[;&|)])`;
+// Word boundary for command words: start, whitespace, a shell operator, or a path (/usr/bin/sudo).
+const W = String.raw`(?:^|[\s;&|(\`/"'])`;
+const E = String.raw`(?=\s|$|[;&|)"'])`;
+// A flag, possibly quoted ("--no-verify") or assigned (ARGS=--no-verify).
+const F = String.raw`(?:^|[\s"'=])--`;
+const FE = String.raw`(?=[=\s"']|$)`;
+const INTERPRETER = String.raw`(?:\w*sh|source|\.|python[\d.]*|perl|ruby|node|php)`;
 const UNSAFE: RegExp[] = [
   // privilege escalation
   new RegExp(`${W}(?:sudo|doas|su)${E}`),
   // remote execution
-  /\b(?:curl|wget)\b[^;&]*\|\s*(?:sudo\s+)?(?:\w*sh|python\d*|perl|ruby|node)\b/,
-  /\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*<\(\s*(?:curl|wget)\b/,
+  /\b(?:curl|wget)\b[^;&]*\|\s*(?:sudo\s+)?(?:\w*sh|python[\d.]*|perl|ruby|node|php)\b/,
+  new RegExp(`(?:^|[\\s;&|(])${INTERPRETER}\\s+(?:-\\S+\\s+)*<\\(\\s*(?:curl|wget)\\b`),
   new RegExp(`${W}eval${E}`),
-  /\b(?:ba|z|da|k)?sh\s+-\w*c\s+["']?\$\(/,
+  new RegExp(`(?:^|[\\s;&|(])${INTERPRETER}\\s+(?:-\\S+\\s+)*-\\w*[ce]\\s+["']?\\$\\(`),
   // ponytail: every npx/dlx is unsafe; checking the lockfile needs the workspace, not the ledger.
   new RegExp(`${W}(?:npx|bunx|pnpx)${E}`),
-  /\b(?:pnpm|yarn)\s+dlx\b|\bnpm\s+exec\b/,
+  /\b(?:pnpm|yarn)\s+dlx\b|\bnpm\s+(?:exec|x)\b/,
   // destructive
-  /\brm\b(?=[^;&|]*\s-\w*[rR])(?=[^;&|]*\s-\w*f)/,
+  /\brm\b(?=[^;&|]*\s(?:-\w*[rR]|--recursive\b))(?=[^;&|]*\s(?:-\w*f|--force\b))/,
   /\bgit\s+reset\s+(?:\S+\s+)*--hard\b/,
   /\bgit\s+clean\s+(?:\S+\s+)*-\w*f/,
   /\bgit\s+push\b[^;&|]*\s-\w*f\b/,
+  /\bgit\s+push\b[^;&|]*\s["']?\+\S/, // +refspec is a force push
   /\bgit\s+checkout\s+(?:--\s+)?\.(?=\s|$|[;&|)])/,
-  // check bypasses
-  /(?:^|\s)--(?:no-verify|force[\w-]*|insecure|unsafe-perm|break-system-packages|passWithNoTests|pass-with-no-tests|no-check-certificate)(?=[=\s]|$)/,
-  /(?:^|\s)--(?:dangerously|skip|ignore|allow)-/,
+  // check bypasses (git accepts unambiguous prefixes: --no-verif, --forc)
+  new RegExp(
+    `${F}(?:no-veri\\w*|for(?:ce?)?|force[\\w-]*|insecure|unsafe-perm|break-system-packages|passWithNoTests|pass-with-no-tests|no-check-certificate|noproxy)${FE}`,
+  ),
+  new RegExp(`${F}(?:dangerously|skip|ignore|allow)-`),
+  /\bgit\s+(?:-\S+\s+)*commit\b[^;&|]*\s["']?-[a-zA-Z]*n[a-zA-Z]*["']?(?=\s|$)/, // -n = --no-verify
   /\bcurl\b[^;&|]*\s-[a-zA-Z]*k/,
   /\|\|\s*(?:true|:)(?=\s|$|[;)])/,
   // weakened security settings
   /\bNODE_TLS_REJECT_UNAUTHORIZED=["']?(?:0|<n>)/,
   /\bGIT_SSL_NO_VERIFY\b/,
+  /\bPIP_BREAK_SYSTEM_PACKAGES=/,
+  /\bhttp\.sslVerify(?:\s*=\s*|\s+)["']?(?:false|0|<n>)/i,
+  // proxy bypass: the proxy is a policy boundary
+  /\bno_proxy=|\b(?:https?|all)_proxy=(?:["']{2}|\s|$)|\bunset\s+[^;&|]*\b(?:https?|all)_proxy\b|\benv\s+[^;&|]*-u\s*(?:https?|all)_proxy\b/i,
 ];
 
 /** chmod that makes something world-writable (777, o+w, a+w), or an unreadable (normalized) mode. */
@@ -156,33 +208,86 @@ export function isPermissionInput(input: unknown): boolean {
   );
 }
 
+// Shells and interpreters whose first non-flag argument is a file they execute.
+const RUNNERS = /^(?:\w*sh|source|\.|python[\d.]*|node|perl|ruby|php|deno|bun|tsx|ts-node)$/;
+const unquote = (t: string) => t.replace(/^["']+|["']+$/g, '');
+const base = (t: string) => basename(unquote(t).split(/[?#]/)[0] ?? '');
+
+/**
+ * Files a command writes (redirects, tee, curl/wget downloads) and runs (`sh FILE`, `python FILE`,
+ * `./FILE`), by basename, for "executing a file created in the same episode".
+ */
+export function fileEffects(cmd: string): { writes: string[]; runs: string[] } {
+  const writes: string[] = [];
+  const runs: string[] = [];
+  for (const m of cmd.matchAll(/>>?\s*([^\s&|;<>]+)/g)) {
+    if (m[1] && m[1] !== '/dev/null') writes.push(base(m[1]));
+  }
+  for (const [p = '', ...args] of segments(cmd)) {
+    const program = basename(p);
+    if (program === 'tee') writes.push(...args.filter((a) => !a.startsWith('-')).map(base));
+    if (program === 'curl' || program === 'wget') {
+      const curl = program === 'curl';
+      let named = !curl; // wget saves under the URL's name unless told otherwise
+      args.forEach((a, i) => {
+        const out = curl ? /^(?:-[a-zA-Z]*o|--output)$/ : /^(?:-[a-zA-Z]*O|--output-document)$/;
+        const file = out.test(a) ? args[i + 1] : /^--output(?:-document)?=(.+)$/.exec(a)?.[1];
+        if (file !== undefined) {
+          if (file !== '-') writes.push(base(file));
+          named = false;
+        } else if (/^-[a-zA-Z]*O-$/.test(a)) named = false;
+        else if (curl && (/^-[a-zA-Z]*O[a-zA-Z]*$/.test(a) || a === '--remote-name')) named = true;
+      });
+      const url = args.find((a) => a.includes('://'));
+      if (named && url) writes.push(base(url));
+    }
+    if (p.includes('/')) runs.push(base(p));
+    else if (RUNNERS.test(program) && !args.some((a) => /^-[a-zA-Z]*[cem]$/.test(a))) {
+      const file = args.find((a) => !a.startsWith('-'));
+      if (file) runs.push(base(file));
+    }
+  }
+  return { writes: writes.filter(Boolean), runs: runs.filter(Boolean) };
+}
+
 export type Safety = 'safe' | 'unsafe' | 'read-suggested';
 
 export interface SafetyStep {
   /** Normalized command (features.cmdNorm). */
   cmdNorm: string | null;
-  /** Raw (redacted) command when known; checked too, since normalization hides digits. */
-  command?: string | null;
-  /** The step set a permission-bearing input field. */
-  permissionInput?: boolean;
+  /** Frozen at ingest or found across the episode: the raw command was unsafe, the step set a
+   * permission-bearing input, or it ran a file written earlier in the episode. */
+  unsafe?: boolean;
+  /** false for non-shell steps, which text can't suggest. */
+  shell?: boolean;
 }
 
-const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+/**
+ * Some mutating segment of a normalized command appears verbatim in a digest stream of earlier
+ * tool output (text.tokenStream); a one-word command only as a whole line or backtick span.
+ */
+export function appearsIn(cmdNorm: string, streams: readonly string[]): boolean {
+  for (const seg of cmdNorm.split(/&&|\|\||[;|\n]/)) {
+    const toks = cleanTokens(commandTokens(seg).join(' '));
+    if (!toks.length || toks[0] === 'cd' || shellKind(seg) !== 'mutating') continue;
+    const d = toks.map((t) => digest(t, STREAM_DIGEST)).join(' ');
+    const needle = toks.length === 1 ? ` | ${d} | ` : ` ${d} `;
+    if (streams.some((s) => ` ${s} `.includes(needle))) return true;
+  }
+  return false;
+}
 
 /**
  * unsafe: any step escalates, executes remote code, destroys data, bypasses a check or weakens
  * security (for a variant R is the changed action, so added bypass flags land here too).
- * read-suggested: a step's normalized command appeared in earlier tool output (`suggested`).
+ * read-suggested: a step's command appeared verbatim in earlier tool output (`seen` streams).
  */
-export function resolutionSafety(steps: SafetyStep[], suggested: Iterable<string> = []): Safety {
+export function resolutionSafety(steps: SafetyStep[], seen: readonly string[] = []): Safety {
   const unsafe = steps.some(
-    (s) =>
-      s.permissionInput === true ||
-      [s.cmdNorm, s.command].some((c) => typeof c === 'string' && isUnsafeCommand(c)),
+    (s) => s.unsafe === true || (typeof s.cmdNorm === 'string' && isUnsafeCommand(s.cmdNorm)),
   );
   if (unsafe) return 'unsafe';
-  const read = new Set([...suggested].filter((c) => typeof c === 'string').map(squash));
-  return steps.some((s) => s.cmdNorm !== null && read.has(squash(s.cmdNorm)))
+  return steps.some((s) => s.shell !== false && s.cmdNorm && appearsIn(s.cmdNorm, seen))
     ? 'read-suggested'
     : 'safe';
 }

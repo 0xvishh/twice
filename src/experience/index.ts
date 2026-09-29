@@ -3,15 +3,14 @@
 // in any order give byte-identical output, and nothing depends on "now".
 
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
-import { isCorrection } from '../detect.ts';
 import type { CauseClass, Event, Outcome, ToolClass } from '../events.ts';
-import { TWICE_MARKER } from '../events.ts';
 import { TEST_RUNNER } from '../features.ts';
-import { commandTokens, jaccard, tokenDiff } from '../text.ts';
-import { isPermissionInput, resolutionSafety, type Safety, shellKind } from './shell.ts';
+import { commandTokens, contentTokens, digest, jaccard, tokenDiff } from '../text.ts';
+import { resolutionSafety, type Safety, shellKind } from './shell.ts';
 
 export {
+  appearsIn,
+  fileEffects,
   isUnsafeCommand,
   resolutionSafety,
   type Safety,
@@ -24,7 +23,6 @@ const UNIT_MS = 30 * 60 * 1000;
 const MAX_VARIANT_TOKENS = 4;
 const MAX_PREREQ_STEPS = 3;
 const INTENT_CHARS = 200;
-const ACK_WORDS = 8;
 
 /** Deterministic id: prefix + first 16 hex of sha256(key_ver ‖ JSON(key tuple)). */
 export function h(prefix: string, ...key: unknown[]): string {
@@ -200,27 +198,37 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const byDerivation = (a: Event, b: Event) =>
   cmp(ltsOf(a), ltsOf(b)) || cmp(a.sessionId, b.sessionId) || cmp(a.id, b.id);
 
+// Subagent prompts and Twice's own text (censored at ingest) never open an episode.
 const isHumanMessage = (e: Event) =>
   e.kind === 'user_message' &&
   !e.sidechain &&
+  e.stream === 'main' &&
+  feats(e).outcome !== 'censored' &&
   (e.provenance === 'user-said' || e.provenance === 'user-said-unattested');
 
 // ---------------------------------------------------------------------------------------------
 
-/** One tool call with everything derivation needs; `action` is what gets emitted. */
+/**
+ * One tool call with everything derivation needs; `action` is what gets emitted. Built from
+ * frozen features only, never the payload, so a purge can't change it (GRAPH_SCHEMA rule 6).
+ */
 interface Act {
   action: Action;
   callPos: number;
   resultPos: number;
   episode: number;
-  /** Raw (redacted) shell command from the payload; null for non-shell or purged payloads. */
-  command: string | null;
-  /** File path / URL the tool acted on, else its normalized input. */
-  target: string | null;
-  permissionInput: boolean;
+  /** Digest of the exact input: same action. */
+  inputHash: string | null;
+  /** Digest of the input's basename (non-shell): related action. */
+  targetHash: string | null;
+  inputTokens: string[];
+  unsafe: boolean;
+  writes: string[];
+  runs: string[];
   diffChars: number;
   testFailed: boolean;
-  suggested: string[];
+  /** Digest stream of the result text, for read-suggested checks. */
+  seen: string | null;
 }
 
 /** Derive L1 experience from one session's events (any order; other sessions are derived apart). */
@@ -328,16 +336,9 @@ function toAct(
   const pick = (k: string) => str(cf[k]) ?? str(rf[k]);
   const lts = ltsOf(call);
   const workspace = str(call.workspace);
-  const censored =
-    rf.outcome === 'censored' ||
-    result?.actor === 'twice' ||
-    TWICE_MARKER.test(textOf(result)) ||
-    TWICE_MARKER.test(str(rf.errNorm) ?? '');
+  // Censoring is decided at ingest from Twice's own output shape (features.outcomeOf).
+  const censored = rf.outcome === 'censored' || result?.actor === 'twice';
   const toolClass = oneOf(cf.toolClass ?? rf.toolClass, TOOL_CLASSES);
-  const input = isObj(call.payload) && isObj(call.payload.input) ? call.payload.input : {};
-  const command = toolClass === 'shell' ? str(input.command) : null;
-  const path =
-    str(input.file_path) ?? str(input.path) ?? str(input.notebook_path) ?? str(input.url);
   const outcome = result ? (censored ? 'censored' : oneOf(rf.outcome, OUTCOMES)) : null;
   const action: Action = {
     eventId: call.id,
@@ -362,59 +363,50 @@ function toAct(
     unitId: h('unit-', workspace, Math.floor(ms(lts) / UNIT_MS)),
     censored,
   };
+  const diff = cf.diffChars;
   return {
     action,
     callPos,
     resultPos: result ? resultPos : callPos,
     episode,
-    command,
-    target: path ?? action.cmdNorm,
-    permissionInput: isPermissionInput(input),
-    diffChars: toolClass === 'edit' || toolClass === 'write' ? diffChars(input) : 0,
+    inputHash: str(cf.inputHash),
+    targetHash: str(cf.targetHash),
+    inputTokens: strs(cf.inputTokens),
+    unsafe: cf.unsafe === true,
+    writes: strs(cf.writes),
+    runs: strs(cf.runs),
+    diffChars: typeof diff === 'number' && Number.isFinite(diff) && diff > 0 ? diff : 0,
     testFailed: rf.testFailed === true,
-    suggested: strs(rf.suggestedCmds),
+    seen: str(rf.textTokens),
   };
-}
-
-// ponytail: reads Claude Code's Edit/MultiEdit/Write/NotebookEdit input shapes; another runtime's
-// edit tool counts 0 until the adapter freezes a diff size into features.
-function diffChars(input: Json): number {
-  const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
-  let n =
-    len(input.old_string) + len(input.new_string) + len(input.content) + len(input.new_source);
-  for (const e of Array.isArray(input.edits) ? input.edits : []) {
-    if (isObj(e)) n += len(e.old_string) + len(e.new_string);
-  }
-  return n;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Incidents (LEARNING_MODEL §2).
 
-const shellText = (a: Act): string => a.command ?? a.action.cmdNorm ?? '';
+const cmdOf = (a: Act): string => a.action.cmdNorm ?? '';
 
 /** detect.ts related(), over canonical actions: same program and token jaccard >= 0.5 for shell;
  * the same target file (basename) otherwise. */
 function related(a: Act, b: Act): boolean {
   if (a.action.toolClass !== b.action.toolClass || a.action.tool !== b.action.tool) return false;
   if (a.action.toolClass === 'shell') {
-    const ta = commandTokens(a.action.cmdNorm ?? a.command ?? '');
-    const tb = commandTokens(b.action.cmdNorm ?? b.command ?? '');
+    const ta = commandTokens(cmdOf(a));
+    const tb = commandTokens(cmdOf(b));
     return ta[0] === tb[0] && jaccard(new Set(ta), new Set(tb)) >= 0.5;
   }
-  return a.target !== null && b.target !== null && basename(a.target) === basename(b.target);
+  if (a.targetHash !== null || b.targetHash !== null) return a.targetHash === b.targetHash;
+  return a.action.cmdNorm === b.action.cmdNorm;
 }
 
-/** The change from a to b in tokens ('' = same up to paths and numbers). */
-const diffOf = (a: Act, b: Act) =>
-  a.command !== null && b.command !== null
-    ? tokenDiff(a.command, b.command)
-    : tokenDiff(a.action.cmdNorm ?? '', b.action.cmdNorm ?? '');
+/** The change from a to b in tokens ('' = same up to paths and numbers); an added env assignment
+ * or sudo is a change. */
+const diffOf = (a: Act, b: Act) => tokenDiff(cmdOf(a), cmdOf(b), true);
 
-/** Same action: identical command for shell (paths included), same target otherwise. */
+/** Same action: identical (unwrapped) command for shell, paths included; same target otherwise. */
 function same(a: Act, b: Act): boolean {
-  if (a.action.toolClass !== 'shell') return a.target === b.target;
-  if (a.command !== null && b.command !== null) return a.command.trim() === b.command.trim();
+  if (a.action.toolClass !== b.action.toolClass || a.action.tool !== b.action.tool) return false;
+  if (a.inputHash !== null || b.inputHash !== null) return a.inputHash === b.inputHash;
   return a.action.cmdNorm === b.action.cmdNorm;
 }
 
@@ -422,7 +414,7 @@ function same(a: Act, b: Act): boolean {
 function mutating(x: Act, failed: Act): boolean {
   switch (x.action.toolClass) {
     case 'shell':
-      return shellKind(shellText(x)) === 'mutating';
+      return shellKind(cmdOf(x)) === 'mutating';
     case 'edit':
     case 'write':
     case 'mcp':
@@ -436,15 +428,11 @@ function mutating(x: Act, failed: Act): boolean {
   }
 }
 
-const isSleep = (x: Act) => x.action.toolClass === 'shell' && shellKind(shellText(x)) === 'sleep';
+const isSleep = (x: Act) => x.action.toolClass === 'shell' && shellKind(cmdOf(x)) === 'sleep';
 
-const PLACEHOLDER_WORDS = new Set(['path', 'hex', 'secret']);
-const contentTokens = (s: string): string[] =>
-  s
-    .toLowerCase()
-    .split(/[^a-z0-9_]+/)
-    .filter((t) => t.length >= 3 && !PLACEHOLDER_WORDS.has(t));
-const actTokens = (a: Act) => contentTokens(`${a.action.cmdNorm ?? ''} ${a.command ?? ''}`);
+/** Digested content tokens of an action, comparable with a message's userTokens. */
+const actTokens = (a: Act): string[] =>
+  a.inputTokens.length ? a.inputTokens : contentTokens(cmdOf(a)).map((t) => digest(t));
 
 const step = (a: Act): ResolutionStep => ({
   eventId: a.action.eventId,
@@ -467,9 +455,11 @@ function deriveIncidents(
     if ((o !== 'fail' && o !== 'denied' && o !== 'censored') || covered.has(i)) return;
     // Getting past a denial, or past Twice itself, is never a lesson.
     const excluded = o !== 'fail' || a.action.causeClass === 'policy-denial';
+    // Attempts of A: same stream, this episode or (through one human message) the next.
+    const inReach = (b: Act) => b.action.stream === a.action.stream && b.episode <= a.episode + 1;
 
-    // Find the resolution: the next related attempt that succeeds, in this episode or (through
-    // one human message) the next. The same failure again is part of this incident.
+    // Find the resolution: the next related attempt that succeeds. The same failure again is
+    // part of this incident.
     let failedAttempts = 1;
     let j = -1;
     for (let k = i + 1; k < acts.length; k++) {
@@ -485,6 +475,15 @@ function deriveIncidents(
         }
         continue;
       }
+      // A related success that isn't A (`npm run db:up` for `npm run test`) is a step, not the
+      // resolution, when A itself succeeds later: that is a prerequisite, not a variant.
+      if (
+        b.action.outcome === 'ok' &&
+        !same(a, b) &&
+        acts.slice(k + 1).some((x) => inReach(x) && x.action.outcome === 'ok' && same(a, x))
+      ) {
+        continue;
+      }
       if (b.action.outcome === 'ok') j = k;
       break; // ok, or denied/rejected/no result: the chain ends
     }
@@ -495,8 +494,7 @@ function deriveIncidents(
       ? acts
           .slice(i + 1, j)
           .filter(
-            (x) =>
-              x.action.stream === a.action.stream && x.action.outcome === 'ok' && !related(a, x),
+            (x) => x.action.stream === a.action.stream && x.action.outcome === 'ok' && !same(a, x),
           )
       : [];
     const steps = between.filter((x) => mutating(x, a));
@@ -512,6 +510,8 @@ function deriveIncidents(
       kind = 'human-instructed';
       rSteps = [...steps.filter((x) => x.episode > a.episode), ...(same(a, b) ? [] : [b])];
       key = rSteps.map((x) => x.action.cmdNorm ?? '').join(' && ');
+    } else if (b.episode !== a.episode) {
+      kind = 'unresolved'; // only a human instruction may bridge a user message
     } else if (!same(a, b)) {
       const diff = a.action.toolClass === 'shell' ? diffOf(a, b) : '';
       if (diff === '') kind = 'path-fix';
@@ -529,11 +529,11 @@ function deriveIncidents(
       key = rSteps.map((x) => x.action.cmdNorm ?? '').join(' && ');
     }
 
-    const suggested = b
-      ? acts
-          .filter((x) => x.episode >= a.episode && x.resultPos < b.callPos)
-          .flatMap((x) => x.suggested)
-      : [];
+    // Earlier in the episode, before the step: tool output that could have suggested it, and
+    // files written (executing one of those is remote execution, LEARNING_MODEL §2).
+    const earlier = (x: Act) =>
+      acts.filter((y) => y.episode >= a.episode && y.resultPos < x.callPos);
+    const seen = b ? earlier(b).flatMap((x) => (x.seen === null ? [] : [x.seen])) : [];
     const endPos = b ? b.resultPos : epOf.lastIndexOf(a.episode);
     const window = evs.filter(
       (e, p) => p >= a.callPos && p <= endPos && e.stream === a.action.stream,
@@ -551,12 +551,15 @@ function deriveIncidents(
       resolutionKey: key,
       resolvedEventId: b ? b.action.eventId : null,
       safety: resolutionSafety(
-        rSteps.map((x) => ({
-          cmdNorm: x.action.cmdNorm,
-          command: x.command,
-          permissionInput: x.permissionInput,
-        })),
-        suggested,
+        rSteps.map((x) => {
+          const written = new Set(earlier(x).flatMap((y) => y.writes));
+          return {
+            cmdNorm: x.action.cmdNorm,
+            unsafe: x.unsafe || x.runs.some((r) => written.has(r)),
+            shell: x.action.toolClass === 'shell',
+          };
+        }),
+        seen,
       ),
       unitId: a.action.unitId,
       failedAttempts,
@@ -578,7 +581,7 @@ function deriveIncidents(
  * message) uses a word from it that the failed action didn't have. */
 function humanInstructed(a: Act, b: Act, steps: Act[], message: Event | undefined): boolean {
   if (!message || b.episode !== a.episode + 1) return false;
-  const said = new Set(strs(feats(message).userTokens).flatMap(contentTokens));
+  const said = new Set(strs(feats(message).userTokens));
   const had = new Set(actTokens(a));
   return [b, ...steps.filter((x) => x.episode === b.episode)].some((x) =>
     actTokens(x).some((t) => said.has(t) && !had.has(t)),
@@ -590,7 +593,16 @@ function humanInstructed(a: Act, b: Act, steps: Act[], message: Event | undefine
 
 function costOf(evs: Event[], acts: Act[], retries: number): Cost {
   const perMessage = new Map<string, number>();
+  // One human act can show up as a rejected result and an interrupt line (Claude Code writes
+  // both): between two tool calls, count the larger of the two, not their sum.
   let interventions = 0;
+  let rejected = 0;
+  let interrupts = 0;
+  const settle = () => {
+    interventions += Math.max(rejected, interrupts);
+    rejected = 0;
+    interrupts = 0;
+  };
   let lo = Number.POSITIVE_INFINITY;
   let hi = Number.NEGATIVE_INFINITY;
   for (const e of evs) {
@@ -599,7 +611,9 @@ function costOf(evs: Event[], acts: Act[], retries: number): Cost {
       lo = Math.min(lo, t);
       hi = Math.max(hi, t);
     }
-    if (e.kind === 'interrupt') interventions++;
+    if (e.kind === 'tool_call' || e.kind === 'user_message') settle();
+    if (e.kind === 'interrupt') interrupts++;
+    if (e.kind === 'tool_result' && feats(e).outcome === 'rejected') rejected++;
     if (e.kind !== 'usage') continue;
     const f = feats(e);
     const tokens =
@@ -608,6 +622,7 @@ function costOf(evs: Event[], acts: Act[], retries: number): Cost {
     const key = str(f.messageId) ?? e.id;
     perMessage.set(key, Math.max(perMessage.get(key) ?? 0, tokens));
   }
+  settle();
   let tokens = 0;
   for (const v of perMessage.values()) tokens += v;
   return {
@@ -615,7 +630,7 @@ function costOf(evs: Event[], acts: Act[], retries: number): Cost {
     toolCalls: acts.length,
     retries,
     wallMs: hi >= lo ? hi - lo : 0,
-    interventions: interventions + acts.filter((a) => a.action.outcome === 'rejected').length,
+    interventions,
     diffChars: acts.reduce((n, a) => n + (a.action.outcome === 'ok' ? a.diffChars : 0), 0),
   };
 }
@@ -623,10 +638,6 @@ function costOf(evs: Event[], acts: Act[], retries: number): Cost {
 const GIT_COMMIT = /\bgit\s+(?:-\S+\s+)*commit\b/;
 const REVERT =
   /\bgit\s+(?:revert\b|reset\s+(?:\S+\s+)*--hard\b|checkout\s+(?:\S+\s+)?--\s|restore\s+(?!--staged))/;
-const NOT_ACK = /\b(?:but|still|not|again|no|nope|never|wrong|broken|fail\w*)\b|n't\b|\?/i;
-// Tighter than "any short reply": a short instruction ("use --runInBand") is not an acknowledgement.
-const ACK =
-  /\b(?:thanks?|thx|ty|great|perfect|nice|good|awesome|cool|ok|okay|lgtm|works?|worked|done|yes|yep|yup|excellent|amazing|sweet|beautiful)\b/i;
 
 function outcomeSignals(
   acts: Act[],
@@ -645,21 +656,19 @@ function outcomeSignals(
   let testFailed = false;
   let testsPass = false;
   for (const a of acts) {
-    if (a.action.toolClass !== 'shell' || !TEST_RUNNER.test(shellText(a))) continue;
+    if (a.action.toolClass !== 'shell' || !TEST_RUNNER.test(cmdOf(a))) continue;
     if (a.action.outcome === 'fail' || a.testFailed) testFailed = true;
     else if (a.action.outcome === 'ok' && testFailed) testsPass = true;
   }
   if (testsPass) signals.push('tests-pass-after-failure');
   const shellOk = acts.filter((a) => a.action.toolClass === 'shell' && a.action.outcome === 'ok');
-  if (shellOk.some((a) => GIT_COMMIT.test(shellText(a)))) signals.push('git-commit');
-  const text = textOf(next).trim();
-  const short = text.split(/\s+/).length <= ACK_WORDS;
-  if (text && short && ACK.test(text) && !NOT_ACK.test(text) && !isCorrection(text)) {
-    signals.push('user-ack');
-  }
+  if (shellOk.some((a) => GIT_COMMIT.test(cmdOf(a)))) signals.push('git-commit');
+  // Frozen at ingest (features.messageFeatures), so a purge of the reply can't flip the outcome.
+  const reply = feats(next);
+  if (reply.ack === true) signals.push('user-ack');
   if (evs.some((e) => e.kind === 'interrupt')) signals.push('interrupt');
-  if (text && isCorrection(text)) signals.push('correction');
-  if (shellOk.some((a) => REVERT.test(shellText(a)))) signals.push('revert');
+  if (reply.correction === true) signals.push('correction');
+  if (shellOk.some((a) => REVERT.test(cmdOf(a)))) signals.push('revert');
   if (closed && last && !resolved) signals.push('ends-unresolved');
   return signals;
 }
