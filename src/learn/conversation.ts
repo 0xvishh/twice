@@ -307,6 +307,9 @@ interface Pol extends PolicyRow {
 
 const GLOBAL_WS = '*';
 
+/** Formed from an attested channel (a user's instruction or correction). */
+const byUser = (p: { authority: string }) => p.authority === 'user' || p.authority === 'correction';
+
 const conflicts = (a: Record<string, number>, b: Record<string, number>) =>
   Object.keys(a).some((e) => b[e] !== undefined && b[e] === -(a[e] as number));
 
@@ -437,7 +440,8 @@ export function foldConversation(input: {
       if (p.state !== 'active') continue;
       if (
         opposed ||
-        (p.subjectKey !== '' && p.subjectKey === q.subjectKey && p.polarity === q.polarity)
+        (p.subjectKey !== '' && p.subjectKey === q.subjectKey && p.polarity === q.polarity) ||
+        (q.state === 'candidate' && !byUser(q) && byUser(p) && sameInstruction(p, q))
       ) {
         setPol(q, 'superseded', lts, `superseded by ${p.id}`, eventId);
       }
@@ -454,10 +458,13 @@ export function foldConversation(input: {
     const ws = x.global || src.workspace === null ? GLOBAL_WS : src.workspace;
     const tokens = new Set(contentTokens(x.body));
     const member = { eventId: src.eventId, unit: src.unit, lts: src.lts, attested: user };
+    // The user's words never promote someone else's: an attested instruction near an agent-relayed
+    // or backfilled candidate forms its own policy (and supersedes that candidate once active).
     const same = pols.find(
       (p) =>
         p.workspace === ws &&
         (p.state === 'active' || p.state === 'candidate') &&
+        (!user || byUser(p)) &&
         sameInstruction(p, { polarity: x.polarity, tokens, stance: x.stance }),
     );
     if (same) {
@@ -576,27 +583,53 @@ export function foldConversation(input: {
       list.push(m);
     }
     const relayed = m.provenance === 'agent-relayed';
-    // An agent's relayed teaching is the user's only if the user said it in the same session.
-    const toks = new Set(contentTokens(m.text));
-    const echoed =
-      relayed &&
-      (prompts.get(m.sessionId) ?? []).some(
-        (p) => jaccard(new Set(contentTokens(p.text)), toks) >= 0.5,
-      );
-    const user = attested || echoed;
+    // An agent's relayed teaching is the user's only where the user said the same thing on an
+    // attested channel in this session: then it is what the user said (their words, strength and
+    // source event), and the relay adds nothing. Word overlap alone is not enough: "never X" is not
+    // "always X", and a question is no instruction.
+    const own = relayed
+      ? (prompts.get(m.sessionId) ?? []).flatMap((p) => sources.get(p.eventId) ?? [])
+      : [];
+    const live = (y: Pol | FactRow) => y.state === 'active' || y.state === 'candidate';
     extract(m.text, { teach: m.kind === 'teach' }).forEach((x, i) => {
       if (x.type === 'fact') {
-        addFact(x, m, i, user, user ? 'user' : relayed ? 'agent-relayed' : 'user-unattested');
-      } else {
-        const authority = !user
-          ? relayed
-            ? 'agent-relayed'
-            : 'user-unattested'
-          : x.strength === 'strong'
-            ? 'user'
-            : 'correction';
-        addPolicy(x, m, i, user, authority);
+        const echo = own.find(
+          (y) =>
+            live(y) &&
+            'value' in y &&
+            y.subjectKey === x.subjectKey &&
+            y.value.toLowerCase() === x.value.toLowerCase(),
+        );
+        if (echo) anchor(m.eventId, echo);
+        else
+          addFact(
+            x,
+            m,
+            i,
+            attested,
+            attested ? 'user' : relayed ? 'agent-relayed' : 'user-unattested',
+          );
+        return;
       }
+      const tokens = new Set(contentTokens(x.body));
+      const echo = own.find(
+        (y) =>
+          live(y) &&
+          'polarity' in y &&
+          sameInstruction(y, { polarity: x.polarity, tokens, stance: x.stance }),
+      );
+      if (echo) {
+        anchor(m.eventId, echo);
+        return;
+      }
+      const authority = !attested
+        ? relayed
+          ? 'agent-relayed'
+          : 'user-unattested'
+        : x.strength === 'strong'
+          ? 'user'
+          : 'correction';
+      addPolicy(x, m, i, attested, authority);
     });
   };
 

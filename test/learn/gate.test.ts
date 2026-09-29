@@ -57,6 +57,9 @@ test('pooled prior: with c + d < 2, service-unavailable needs 5 clean held-out s
   close(at(5).pu, (1 + 2 * p) / 4);
   // one untreated success is added to the pooled prior, not ignored
   assert.equal(gate({ a: 5, b: 0, c: 1, d: 0 }, p).pass, false);
+  // ...and so is one untreated failure (LEARNING_MODEL §4): 3 clean successes then pass, 2 don't
+  assert.equal(gate({ a: 3, b: 0, c: 0, d: 1 }, p).pass, true);
+  assert.equal(gate({ a: 2, b: 0, c: 0, d: 1 }, p).pass, false);
 });
 
 test('wrong fixes fail on b: treated attempts that still fail', () => {

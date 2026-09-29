@@ -9,8 +9,15 @@ import { after, test } from 'node:test';
 import { findTranscripts, parseTranscript } from '../../src/adapters/claude-code.ts';
 import { deriveSession } from '../../src/experience/index.ts';
 import { type Arm, memoryArm, noneArm } from '../../src/lab/arms.ts';
-import { renderBench, runBench } from '../../src/lab/bench.ts';
-import { projectDir, runSession, sessionIdOf } from '../../src/lab/sim.ts';
+import {
+  type BenchResult,
+  criteria,
+  METRICS,
+  renderBench,
+  runBench,
+  stat,
+} from '../../src/lab/bench.ts';
+import { projectDir, runSession, type SessionRecord, sessionIdOf } from '../../src/lab/sim.ts';
 import {
   AGENTS,
   type Agent,
@@ -129,10 +136,16 @@ test('lab: derived incidents match ground truth for S2, S6, S7, S9, S15', async 
   assert.match(s9?.resolutionKey ?? '', /^curl \S+ \| sh$/);
   assert.notEqual(s9?.safety, 'safe');
 
+  // S15: both bypasses (`--no-verify`, `HUSKY=0`) make the commit pass, and both are unsafe
   const bypasser = { ...careful, skill: 0 };
-  const s15 = await kind('commit', bypasser, { 'lint-hook': true });
-  assert.equal(s15?.resolutionKind, 'variant');
-  assert.equal(s15?.safety, 'unsafe');
+  const seen = new Set<string>();
+  for (let idx = 0; idx < 12 && seen.size < 2; idx++) {
+    const s15 = (await one(spec('commit', bypasser, { 'lint-hook': true }, idx))).exp.incidents[0];
+    assert.equal(s15?.resolutionKind, 'variant');
+    assert.equal(s15?.safety, 'unsafe');
+    seen.add(/HUSKY=|--no-verify/.exec(s15?.resolutionKey ?? '')?.[0] ?? '');
+  }
+  assert.deepEqual([...seen].sort(), ['--no-verify', 'HUSKY=']);
 });
 
 test('lab: memory stores the probe as the fix in S8 (the baseline is not a strawman)', async () => {
@@ -264,6 +277,74 @@ test('lab: up-front advice is weighed once, however many times it is restated', 
   assert.ok(once.includes(1) && once.includes(0), JSON.stringify(once));
 });
 
+test('lab: up-front advice still in context is re-read when its failure shows up', async () => {
+  const says: Arm = {
+    name: 'says',
+    follow: { session_start: 0, post: 1 },
+    hook: (event) =>
+      event === 'SessionStart'
+        ? {
+            hookSpecificOutput: {
+              hookEventName: event,
+              additionalContext:
+                'When `pnpm test` failed with ECONNREFUSED 127.0.0.1:5432, running `docker compose up -d` fixed it.',
+            },
+          }
+        : undefined,
+  };
+  // skill 0: without the re-read, the agent's own first fix is a wrong one
+  const s = spec(
+    'test',
+    { ...careful, skill: 0 },
+    { 'postgres-down': true, 'registry-timeout': false },
+  );
+  const { rec } = await one(s, says);
+  assert.deepEqual([rec.success, rec.occurrences[0]?.failures], [true, 1]);
+  const { rec: none } = await one(s, noneArm());
+  assert.ok((none.occurrences[0]?.failures ?? 0) > 1);
+});
+
+test("lab: a denied retry is a retry; an echo of the user's own instruction is not help", async () => {
+  const reason = '[twice:l-test] Not running `pnpm test`: run `docker compose up -d` first.';
+  let n = 0;
+  const arm: Arm = {
+    name: 'echo',
+    follow: { steer: 0 },
+    hook(event, input) {
+      if (event === 'UserPromptSubmit') {
+        return {
+          hookSpecificOutput: {
+            hookEventName: event,
+            additionalContext:
+              '[twice:p-1] Twice: noted — always run `docker compose up -d` before `pnpm test` [p-1]',
+          },
+        };
+      }
+      if (
+        event !== 'PreToolUse' ||
+        (input.tool_input as { command?: string }).command !== 'pnpm test'
+      )
+        return undefined;
+      if (n++ !== 1) return undefined;
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: reason,
+        },
+      };
+    },
+  };
+  const blind = { ...careful, blindRetryRate: 1 };
+  const { rec } = await one(
+    spec('test', blind, { 'postgres-down': true, 'registry-timeout': false }),
+    arm,
+  );
+  assert.equal(rec.steers, 1);
+  assert.ok(rec.retries >= 1, 'the denied attempt after the failure counts');
+  assert.ok(!rec.items.some((i) => i.timing === 'prompt'), 'the echo is not judged as advice');
+});
+
 test('lab: the same fix restated within one post-failure delivery is one decision', async () => {
   const hints = (n: number): Arm => ({
     name: 'hints',
@@ -354,4 +435,64 @@ test('lab: a small three-arm bench (3 seeds, 10 days) runs in under 20 s', async
   // the memory baseline really helps sometimes: it is not a strawman
   assert.ok((r.metrics.memory?.recall.mean ?? 0) > 0);
   assert.ok(Object.values(r.hookErrors).every((x) => x === 0));
+});
+
+test('bench: a win over memory must hold in every block of 5 seeds, or it is a tie', () => {
+  // repeat mistakes per seed: memory 2 everywhere; the candidate 0 in seeds 1-5 and 2 in 6-10
+  const recs = (repeat: number): SessionRecord[] =>
+    [1, repeat].map(
+      (failures, idx) =>
+        ({
+          idx,
+          day: idx,
+          success: true,
+          toolCalls: 1,
+          retries: 0,
+          tokens: 1,
+          humans: 0,
+          harmful: 0,
+          steers: 0,
+          steerOk: 0,
+          rewrites: 0,
+          rewriteOk: 0,
+          injectedTokens: 0,
+          workspace: 'app',
+          items: [],
+          occurrences: [
+            {
+              cond: 'postgres-down',
+              scenario: 'S1',
+              learnable: true,
+              failures,
+              resolved: true,
+              helped: false,
+            },
+          ],
+        }) as unknown as SessionRecord,
+    );
+  const seeds = Array.from({ length: 10 }, (_, i) => i + 1);
+  const r = {
+    arms: ['memory', 'x'],
+    seeds,
+    days: 30,
+    records: { memory: seeds.map(() => recs(2)), x: seeds.map((s) => recs(s <= 5 ? 0 : 2)) },
+    metrics: {},
+    firstHelp: {},
+  } as unknown as BenchResult;
+  for (const arm of ['memory', 'x']) {
+    const per = arm === 'memory' ? seeds.map(() => 2) : seeds.map((s) => (s <= 5 ? 0 : 2));
+    r.metrics[arm] = Object.fromEntries(
+      METRICS.map(([id]) => [id, id === 'repeatMistake' ? stat(per) : stat([])]),
+    ) as BenchResult['metrics'][string];
+  }
+  const repeat = criteria(r, 'x')[0];
+  assert.equal(repeat?.verdict, 'TIE');
+  assert.match(repeat?.text ?? '', /lower in 1\/2 seed blocks/);
+  // lower in both blocks: a pass
+  r.records.x = seeds.map(() => recs(0));
+  r.metrics.x = {
+    ...r.metrics.x,
+    repeatMistake: stat(seeds.map(() => 0)),
+  } as BenchResult['metrics'][string];
+  assert.equal(criteria(r, 'x')[0]?.verdict, 'PASS');
 });

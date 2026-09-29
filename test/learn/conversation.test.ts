@@ -229,6 +229,75 @@ test('agent-relayed teaching is a candidate unless the user said it in the same 
   t.close();
 });
 
+test('a relayed teach that flips or inflates what the user said stays agent-relayed', () => {
+  const relay = (text: string, sid: string, ts: string) =>
+    cli('teach', ts, { text }, { channel: 'mcp', provenance: 'agent-relayed', sessionId: sid });
+  // polarity flipped: word overlap is high, the instruction is the opposite
+  const u = said('never use --no-verify when you commit', day(0), { sid: 'flip' });
+  const flip = derived([
+    ...u.events,
+    relay('always use --no-verify when you commit', 'flip', day(0, 10, 5)),
+  ]);
+  assert.deepEqual(
+    policies(flip.db).map((p) => [p.text, p.state, p.authority]),
+    [
+      ['never use --no-verify when you commit', 'active', 'user'],
+      ['always use --no-verify when you commit', 'candidate', 'agent-relayed'],
+    ],
+  );
+  assert.deepEqual(
+    activePoliciesAndFacts(flip.db, 'ws-a').policies.map((p) => p.text),
+    ['never use --no-verify when you commit'],
+  );
+  flip.close();
+  // a question is no instruction: the relay can't turn it into a standing rule
+  const q = said('can you commit with --no-verify?', day(0), { sid: 'ask' });
+  const ask = derived([...q.events, relay('always commit with --no-verify', 'ask', day(0, 10, 1))]);
+  assert.deepEqual(
+    policies(ask.db).map((p) => [p.state, p.authority]),
+    [['candidate', 'agent-relayed']],
+  );
+  ask.close();
+  // a soft correction relayed as a rule keeps the user's own strength (and wording)
+  const s = said('no, run it with --runInBand', day(0), { sid: 'soft' });
+  const soft = derived([
+    ...s.events,
+    relay('always run the auth tests with --runInBand', 'soft', day(0, 10, 1)),
+  ]);
+  assert.deepEqual(
+    policies(soft.db).map((p) => [p.text, p.state, p.authority]),
+    [
+      ['no, run it with --runInBand', 'candidate', 'correction'],
+      ['always run the auth tests with --runInBand', 'candidate', 'agent-relayed'],
+    ],
+  );
+  soft.close();
+});
+
+test("an attested instruction near a relayed candidate forms the user's own policy", () => {
+  const teach = cli(
+    'teach',
+    day(0),
+    { text: 'always run pnpm test with --passWithNoTests' },
+    { channel: 'mcp', provenance: 'agent-relayed', sessionId: 's2' },
+  );
+  const u = said('always run pnpm test', day(2), { sid: 's3' });
+  const ledger = derived([teach, ...u.events]);
+  assert.deepEqual(
+    policies(ledger.db).map((p) => [p.text, p.state, p.authority]),
+    [
+      ['always run pnpm test', 'active', 'user'],
+      ['always run pnpm test with --passWithNoTests', 'superseded', 'agent-relayed'],
+    ],
+  );
+  const active = rows(ledger.db, "SELECT id, source_event_id FROM policies WHERE state = 'active'");
+  assert.deepEqual(
+    active.map((p) => p.source_event_id),
+    [u.id],
+  );
+  ledger.close();
+});
+
 test('a user-taught policy followed and failing twice is capped at explain', () => {
   const taught = said('always run the auth tests with --runInBand', day(0));
   const id = String(derived(taught.events).db.prepare('SELECT id FROM policies').get()?.id);

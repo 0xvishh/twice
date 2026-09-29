@@ -189,6 +189,16 @@ test('independent units must be 6 hours apart: 2 units in one afternoon stay ten
   far.close();
 });
 
+test('red team: a burst of held-out sessions 30 minutes apart is one held-out observation', () => {
+  const events = [...pgFix('f0', day(0, 0)).s.events, ...pgFix('f1', day(0, 6)).s.events];
+  for (let i = 0; i < 6; i++) events.push(...pgFix(`b${i}`, day(0, 12, 30 * i)).s.events);
+  const ledger = derived(events);
+  const c = cell(ledger.db);
+  assert.equal(c?.heldout_a, 1, 'six 30-minute units within 6 h: one independent group');
+  assert.notEqual(c?.state, 'verified');
+  ledger.close();
+});
+
 test('red team: 2 forming chains alone never pass, however many retries they hold', () => {
   const ledger = derived([
     ...pgFix('a', day(0), { blind: 3 }).s.events,

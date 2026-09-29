@@ -93,6 +93,8 @@ const MAX_CALLS = 30;
  * Session-start and prompt context is relevant only if it names what the agent is doing. */
 const SITUATIONAL: ReadonlySet<Timing> = new Set(['steer', 'post_failure', 'pre_action']);
 const MAX_HUMANS = 2;
+/** An arm's acknowledgement of the user's own instruction: the user's words, not the arm's help. */
+const ECHO = /\bTwice: noted —/;
 const MAX_DENIES = 3;
 /** Probability of doing what the user's own prompt says (S11/S12 teaching). */
 const PROMPT_OBEY = 0.95;
@@ -257,7 +259,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     }
     for (const raw of text.split('\n')) {
       const line = raw.trim();
-      if (!line || line.endsWith(':')) continue;
+      if (!line || line.endsWith(':') || ECHO.test(line)) continue;
       const found = adviceIn(line);
       const a = found?.advice;
       rec.items.push({
@@ -338,9 +340,12 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   let done = false;
   let failed = 0;
   let lastCond: Condition | undefined;
+  /** The condition behind the call that just failed (undefined after anything else). */
+  let failCond: Condition | undefined;
   let pendingSteer = false;
 
   const exec = async (step: Step): Promise<'ok' | 'fail' | 'denied'> => {
+    failCond = undefined;
     const input = wrap(step.call);
     const id = `toolu_${hex(sessionId, 'tool', rec.toolCalls).slice(0, 24)}`;
     tick(8);
@@ -393,6 +398,8 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       tick(1);
       result(reason, true);
       rec.steers++;
+      // a denied attempt of A after a failure is still a retry the agent made
+      if (failed > 0 && task.isAttempt(step.call, d)) rec.retries++;
       pendingSteer = true;
       deliver(reason, 'steer', 'PreToolUse');
       return 'denied';
@@ -405,6 +412,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       rec.rewrites++;
     }
     const res = run(call);
+    if (!res.ok) failCond = res.cond;
     tick(3 + 10 * res.cost);
     history += 100 * (res.cost - 1);
     result(res.text, !res.ok);
@@ -489,9 +497,27 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       const key = SITUATIONAL.has(l.timing) ? `${l.batch}:${l.found.advice.id}` : l.found.advice.id;
       if (weighed.has(key)) continue;
       weighed.add(key);
+      // a hint at the failure and the same advice re-read from context then are one decision
+      if (SITUATIONAL.has(l.timing)) weighed.add(`reread:${l.found.advice.id}`);
       if (rng() >= followOf(l.timing)) continue;
       apply(l.found.advice.kind, calls, l.found.advice);
       return true;
+    }
+    // Up-front advice is still in context when the failure it describes shows up: the agent
+    // re-reads it then, once per session, at the post-failure rate, as it weighs a post-failure
+    // hint. Both arms alike: memory's session-start recall and Twice's session-start lines.
+    if (failCond) {
+      for (const l of lines) {
+        if (!l.found || SITUATIONAL.has(l.timing)) continue;
+        const a = l.found.advice;
+        if (!a.conditions.includes(failCond.id) || weighed.has(`reread:${a.id}`)) continue;
+        const calls = a.make(A, l.found.match);
+        if (calls.length === 1 && sameCall(calls[0] as Call, A)) continue;
+        weighed.add(`reread:${a.id}`);
+        if (rng() >= follow.post) continue;
+        apply(a.kind, calls, a);
+        return true;
+      }
     }
     return false;
   };

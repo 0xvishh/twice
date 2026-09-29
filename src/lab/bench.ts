@@ -396,14 +396,41 @@ function versus(c: Stat | undefined, m: Stat | undefined, dir: 'low' | 'high'): 
 const bound = (x: number | undefined, ok: (v: number) => boolean): Verdict =>
   x === undefined || Number.isNaN(x) ? 'N/A' : ok(x) ? 'PASS' : 'FAIL';
 
-/** The Phase 2 pass criteria (docs/BENCHMARK.md) for `candidate` against the memory arm. */
+/** Disjoint blocks of consecutive seeds (the last one takes the remainder). */
+export const SEED_BLOCK = 5;
+
+/** Per block of SEED_BLOCK seeds, whether `candidate`'s mean is below memory's. */
+function blocks(r: BenchResult, candidate: string, id: MetricId): boolean[] {
+  const per = (name: string) =>
+    (r.records[name] ?? []).map((recs) => seedMetrics(recs, r.days)[id]);
+  const [c, m] = [per(candidate), per('memory')];
+  const k = Math.max(1, Math.floor(c.length / SEED_BLOCK));
+  const mean = (xs: number[]) => stat(xs).mean;
+  return Array.from({ length: k }, (_, i) => {
+    const to = i === k - 1 ? c.length : (i + 1) * SEED_BLOCK;
+    return mean(c.slice(i * SEED_BLOCK, to)) < mean(m.slice(i * SEED_BLOCK, to));
+  });
+}
+
+/**
+ * The Phase 2 pass criteria (docs/BENCHMARK.md) for `candidate` against the memory arm. A
+ * comparison with memory passes (or fails) only if the 95% intervals over all seeds don't overlap
+ * AND every disjoint block of SEED_BLOCK seeds leans the same way; otherwise it is a tie. The
+ * repeat-mistake verdict was seed-set sensitive (seeds 1-20 PASS, 21-40 TIE).
+ */
 export function criteria(r: BenchResult, candidate: string): { verdict: Verdict; text: string }[] {
   const c = r.metrics[candidate];
   const m = r.metrics.memory;
-  const vs = (id: MetricId, label: string) => ({
-    verdict: versus(c?.[id], m?.[id], 'low'),
-    text: `${label}: ${cell(c?.[id], RATES.has(id))} vs memory ${cell(m?.[id], RATES.has(id))}`,
-  });
+  const vs = (id: MetricId, label: string) => {
+    const overall = versus(c?.[id], m?.[id], 'low');
+    const b = blocks(r, candidate, id);
+    const lower = b.filter(Boolean).length;
+    const holds = overall === 'PASS' ? lower === b.length : overall === 'FAIL' ? lower === 0 : true;
+    return {
+      verdict: holds ? overall : 'TIE',
+      text: `${label}: ${cell(c?.[id], RATES.has(id))} vs memory ${cell(m?.[id], RATES.has(id))} (lower in ${lower}/${b.length} seed blocks)`,
+    };
+  };
   const at = (id: MetricId, label: string, ok: (v: number) => boolean) => ({
     verdict: bound(c?.[id].mean, ok),
     text: `${label}: ${cell(c?.[id], RATES.has(id))}`,

@@ -16,7 +16,10 @@ import { condStats } from './bench.ts';
 import { EPOCH, projectDir, runSession, type SessionRecord, sessionIdOf } from './sim.ts';
 import { AGENTS, type Agent, detailsFor, promptFor, type SessionSpec, TASKS } from './world.ts';
 
-/** Picked so every story beat happens; test/lab/demo.test.ts pins them. */
+/** Picked so every story beat happens (test/lab/demo.test.ts pins them), and for nothing else:
+ * the summary it prints is not a result. In this scripted world (Postgres down every day), memory
+ * makes fewer repeat mistakes than Twice in every one of seeds 1-60 (mean 5.1 vs 9.8); `twice
+ * bench` has the intervals. */
 export const DEMO_SEED = 41;
 const APP = '/home/dev/app';
 const [ADA, BO, CY] = AGENTS as [Agent, Agent, Agent];
@@ -451,7 +454,7 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
     // ---- Summary ---------------------------------------------------------------------------------
     say(
       '',
-      `━━ This seed, ${BEATS.length} sessions (one seed is an anecdote: \`twice bench\` has the intervals)`,
+      `━━ This seed, ${BEATS.length} sessions (one seed, picked for the story, is an anecdote: \`twice bench\` has the intervals)`,
     );
     for (const name of ARMS) {
       const r = recs[name];

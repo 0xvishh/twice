@@ -631,7 +631,11 @@ function postFailure(c: Ctx): HookOutput | undefined {
   const ref = str(c.input.tool_use_id);
   if (best) {
     const message = hintText(c, best);
-    spool(c, 'hint', best.lessonId, { lesson: best.lesson as unknown as Json, level: best.level });
+    spool(c, 'hint', best.lessonId, {
+      lesson: best.lesson as unknown as Json,
+      level: best.level,
+      firm: firm(best),
+    });
     intervention(c, 'PostToolUseFailure', ref, best.lessonId, {
       level: 'context',
       at: 'post_failure',
@@ -698,10 +702,12 @@ function preToolUse(c: Ctx): HookOutput | undefined {
   //    agent already retried it blind and failed the same way in this session (session-local,
   //    never persisted), or when the cell itself escalated (2 actionable ignored failures, §7).
   //    A sibling's R (another fix that resolved this failure before) treats it too: the agent
-  //    took a known fix, so the attempt is not a retry without one.
+  //    took a known fix, so the attempt is not a retry without one. Only a firm, local lesson
+  //    steers (§6, §7; ARCHITECTURE invariant 3): a tentative, unverified, revalidating or
+  //    transferred one stays the post-failure hint it was.
   for (const hint of spooled(c, 'hint')) {
     const l = hint.data.lesson as LessonView | undefined;
-    if (l?.safety !== 'safe' || steered.has(l.id)) continue;
+    if (l?.safety !== 'safe' || hint.data.firm !== true || steered.has(l.id)) continue;
     const m = matcherOf(l);
     if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
     const fixes = treatments(c, l, m);

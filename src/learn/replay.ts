@@ -248,6 +248,26 @@ export function independent(support: Support[]): Support[] {
   return out;
 }
 
+/**
+ * Trials relabeled by independent group: units at least INDEPENDENT_MS apart, greedily from the
+ * first failure, as for support (§2). A burst of 30-minute units (one outage, one flaky hour) is
+ * one group, so collapse() makes it one observation per arm, by majority.
+ */
+function grouped<T extends Pick<Trial, 'unit' | 'failLts'>>(trials: T[]): T[] {
+  const group = new Map<string, string>();
+  let start = '';
+  let label = '';
+  for (const t of [...trials].sort((x, y) => cmp(x.failLts, y.failLts))) {
+    if (group.has(t.unit)) continue;
+    if (!label || ms(t.failLts) - ms(start) >= INDEPENDENT_MS) {
+      start = t.failLts;
+      label = t.unit;
+    }
+    group.set(t.unit, label);
+  }
+  return trials.map((t) => ({ ...t, unit: group.get(t.unit) ?? t.unit }));
+}
+
 export function statsOf(c: Acc, confirmed: number, rejected: number, pbar: number): CellStats {
   const el = c.trials.filter((t) => t.treated).map((t) => t.elapsed);
   const min = el.length ? UNTREATED_ELAPSED * median(el) : 0;
@@ -258,7 +278,7 @@ export function statsOf(c: Acc, confirmed: number, rejected: number, pbar: numbe
   const heldOut = (t: Trial) =>
     f.every((x) => x.unit !== t.unit && Math.abs(ms(t.failLts) - ms(x.lts)) >= INDEPENDENT_MS);
   const full = collapse(trials);
-  const held = collapse(trials.filter(heldOut));
+  const held = collapse(grouped(trials.filter(heldOut)));
   // No lift: untreated A (sessions without a delivery, as for necessity: after an ignored hint the
   // agent's own other fix is no lesson yet) did as well as A with R, all trials counted.
   const quiet = gate(collapse(trials.filter((t) => t.treated || !t.delivered)), pbar);

@@ -350,9 +350,9 @@ test('post-failure: a failing call that goes against a user instruction gets it 
 
 test('spool: one hint per (session, lesson); a blind retry escalates to one steer; R prevents it', () => {
   const d = db();
-  lesson(d, [{ state: 'candidate' }]);
+  lesson(d, [{ state: 'active' }]);
   const sid = 's-blind';
-  assert.ok(textOf(run(d, fail(sid))).includes('not yet verified'));
+  assert.ok(textOf(run(d, fail(sid))).startsWith('[twice:l-pg] Known issue here:'));
   // the blind retry fails the same way: no second hint in this session
   assert.deepEqual(run(d, fail(sid)), { events: [] });
   // the next attempt of A is a steer: exact deny JSON
@@ -389,7 +389,7 @@ test('spool: one hint per (session, lesson); a blind retry escalates to one stee
   // A sibling's R (another fix that resolved the same failure before) treats it too: no steer.
   // A step no lesson knows (`pnpm install`) does not.
   const f = db();
-  lesson(f, [{ state: 'candidate' }]);
+  lesson(f, [{ state: 'verified' }]);
   lesson(f, [], {
     id: 'l-pg-rebuild',
     resolution_key: 'docker compose down && docker compose up --build -d',
@@ -422,6 +422,24 @@ test('spool: one hint per (session, lesson); a blind retry escalates to one stee
   lesson(e, [{ state: 'active', level: 'steer' }]);
   run(e, fail('s-esc'));
   assert.ok(textOf(run(e, pre('s-esc'))).includes('retries without the fix keep failing'));
+});
+
+test('a blind retry escalates only a firm, local lesson: unverified or transferred ones stay hints', () => {
+  for (const [state, ws] of [
+    ['tentative', WS],
+    ['candidate', WS],
+    ['shadow', WS],
+    ['revalidating', WS],
+    ['active', '/elsewhere'],
+    ['verified', '/elsewhere'],
+  ] as const) {
+    const d = db();
+    lesson(d, [{ state, workspace: ws, units: state === 'tentative' ? 1 : 3 }]);
+    const sid = `s-${state}-${ws.length}`;
+    assert.ok(textOf(run(d, fail(sid))).startsWith('[twice:l-pg]'), `${state} ${ws}: hinted`);
+    run(d, fail(sid)); // the blind retry
+    assert.deepEqual(run(d, pre(sid)), { events: [] }, `${state} ${ws}: no steer`);
+  }
 });
 
 test('pre-action emits decisions only, never context, whatever the knowledge says', () => {

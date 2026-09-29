@@ -35,16 +35,16 @@ Latest run, 20 seeds × 30 days × 3 agents, equal compliance, means with 95% in
 
 | metric | none | memory | twice |
 |---|---|---|---|
-| Repeat mistakes / opportunity ↓ | 1.98 | 1.09 [1.04, 1.14] | **0.99** [0.95, 1.03] |
-| Human interventions / task ↓ | 0.10 | 0.07 [0.06, 0.08] | **0.02** [0.02, 0.03] |
-| Tokens / successful task ↓ | 8021 | 7764 [7663, 7865] | **6662** [6550, 6774] |
-| False lesson rate ↓ | - | 24.9% | **0.1%** |
-| Harmful actions / task ↓ | 0 | 4.7% | **0** |
-| Stale deliveries after a change ↓ | 0 | 59.5 | **1.6** |
-| Cross-agent cost avoided ↑ | - | -8.4% | 2.8% (target ≥ 50%: **fail**) |
-| Sessions until the first correct delivery ↓ | - | **7.8** | 29.0 |
+| Repeat mistakes / opportunity ↓ | 1.98 | **0.84** [0.79, 0.89] | 1.07 [1.02, 1.12] |
+| Human interventions / task ↓ | 0.10 | 0.04 [0.04, 0.05] | 0.04 [0.03, 0.05] |
+| Tokens / successful task ↓ | 8021 | 7270 [7163, 7377] | **6682** [6558, 6805] |
+| False lesson rate ↓ | - | 27.3% | **0.1%** |
+| Harmful actions / task ↓ | 0 | 6.1% | **0** |
+| Stale deliveries after a change ↓ | 0 | 59.3 | **1.2** |
+| Cross-agent cost avoided ↑ | - | -11.8% | 14.2% (target ≥ 50%: **fail**) |
+| Sessions until the first correct delivery ↓ | - | **6.3** | 30.3 |
 
-7 of the 8 Phase 2 pass criteria hold; cross-agent transfer does not yet. Memory delivers help sooner; Twice waits for evidence, and that is where its false-lesson and harm numbers come from. Reproduce (about 4 minutes):
+6 of the 8 Phase 2 pass criteria hold. Memory makes fewer repeat mistakes: it advises from the first resolved occurrence, and once the simulated agent re-reads advice already in its context when the failure it describes shows up (as a real context window allows), that early advice pays off. Twice speaks up front only for verified, common lessons, and steers only verified local ones; it wins on tokens, on false lessons (0.1% vs 27.3%), harm and staleness. Human interventions tie; cross-agent transfer fails. The repeat-mistake comparison is seed-sensitive, so a verdict against memory must hold in every block of 5 seeds ([docs/BENCHMARK.md](docs/BENCHMARK.md)). Reproduce (about 5 minutes):
 
 ```sh
 node src/cli.ts bench --seeds 20 --days 30 --compliance equal

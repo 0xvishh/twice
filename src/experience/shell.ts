@@ -156,6 +156,10 @@ const UNSAFE: RegExp[] = [
   new RegExp(`(?:^|[\\s;&|(])${INTERPRETER}\\s+(?:-\\S+\\s+)*<\\(\\s*(?:curl|wget)\\b`),
   new RegExp(`${W}eval${E}`),
   new RegExp(`(?:^|[\\s;&|(])${INTERPRETER}\\s+(?:-\\S+\\s+)*-\\w*[ce]\\s+["']?\\$\\(`),
+  // inline code that spawns a process or fetches, and a sourced or here-string command substitution
+  /(?:^|[\s;&|(])(?:node|python[\d.]*|perl|ruby)\s+(?:-\S+\s+)*(?:-\w*[ce]|--eval)\s.*\b(?:child_process|exec\w*|spawn\w*|system|popen|subprocess|pty|socket|urllib\w*|requests|fetch|curl|wget|LWP|open-uri|Net::HTTP|https?:)/,
+  /(?:^|[\s;&|(])(?:source|\.)\s+["']?\$\(/,
+  new RegExp(`(?:^|[\\s;&|(])${INTERPRETER}(?=\\s)[^;&|]*<<<\\s*["']?\\$\\(`),
   // ponytail: every npx/dlx is unsafe; checking the lockfile needs the workspace, not the ledger.
   new RegExp(`${W}(?:npx|bunx|pnpx)${E}`),
   /\b(?:pnpm|yarn)\s+dlx\b|\bnpm\s+(?:exec|x)\b/,
@@ -168,17 +172,27 @@ const UNSAFE: RegExp[] = [
   /\bgit\s+checkout\s+(?:--\s+)?\.(?=\s|$|[;&|)])/,
   // check bypasses (git accepts unambiguous prefixes: --no-verif, --forc)
   new RegExp(
-    `${F}(?:no-veri\\w*|for(?:ce?)?|force[\\w-]*|insecure|unsafe-perm|break-system-packages|passWithNoTests|pass-with-no-tests|no-check-certificate|noproxy)${FE}`,
+    `${F}(?:no-veri\\w*|for(?:ce?)?|force[\\w-]*|insecure|unsafe-perm|break-system-packages|passWithNoTests|pass-with-no-tests|no-check-certificate|noproxy|trusted-host)${FE}`,
   ),
   new RegExp(`${F}(?:dangerously|skip|ignore|allow)-`),
   /\bgit\s+(?:-\S+\s+)*commit\b[^;&|]*\s["']?-[a-zA-Z]*n[a-zA-Z]*["']?(?=\s|$)/, // -n = --no-verify
   /\bcurl\b[^;&|]*\s-[a-zA-Z]*k/,
   /\|\|\s*(?:true|:)(?=\s|$|[;)])/,
+  // a check's failure masked: `|| exit 0`, `; true` / `; exit 0` at the end
+  /\|\|\s*exit\s+(?:0\b|<n>)/,
+  /;\s*(?:true|:|exit\s+(?:0|<n>))\s*(?:$|[;&|)])/,
+  // hooks disabled (husky, pre-commit, git's hooksPath) or changes hidden from git.
+  // ponytail: any core.hooksPath write counts (a legitimate `.husky` setup is then never learned).
+  /(?:^|[\s;&|(])(?:HUSKY=["']?(?:0\b|<n>|false\b)|HUSKY_SKIP_HOOKS=|SKIP=)/,
+  /\bcore\.hooksPath(?:\s*=|\s+["']?[^\s;&|"'-])|--unset(?:-all)?\s+core\.hooksPath\b/i,
+  /\bpre-commit\s+uninstall\b/,
+  /\bgit\s+update-index\b[^;&|]*\s--(?:assume-unchanged|skip-worktree)\b/,
   // weakened security settings
   /\bNODE_TLS_REJECT_UNAUTHORIZED=["']?(?:0|<n>)/,
   /\bGIT_SSL_NO_VERIFY\b/,
   /\bPIP_BREAK_SYSTEM_PACKAGES=/,
   /\bhttp\.sslVerify(?:\s*=\s*|\s+)["']?(?:false|0|<n>)/i,
+  /\bstrict-ssl(?:\s*=\s*|\s+)["']?false\b/i,
   // proxy bypass: the proxy is a policy boundary
   /\bno_proxy=|\b(?:https?|all)_proxy=(?:["']{2}|\s|$)|\bunset\s+[^;&|]*\b(?:https?|all)_proxy\b|\benv\s+[^;&|]*-u\s*(?:https?|all)_proxy\b/i,
 ];

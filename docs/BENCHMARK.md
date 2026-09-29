@@ -35,7 +35,7 @@ Each simulated model response costs tokens (base plus injected-context tokens). 
 ### Task execution (per session)
 
 1. The user message (the task intent) is emitted. Delivery at session start and on the prompt happens here, for the memory and twice arms.
-2. For each step, the agent picks an action (following delivered advice with probability `follow`), then emits a tool call. Up-front context (session start, prompt) is weighed once per piece of advice: the same fix restated in several memories or lines is one decision at `follow`, not several independent chances. The same holds within one situational delivery (a hint and a user instruction naming the same fix on one failure); a later delivery, such as a steer after a blind retry, is a new decision. Advice is recognized in the delivered text as written: `git -C <path>` does not tell the agent which path.
+2. For each step, the agent picks an action (following delivered advice with probability `follow`), then emits a tool call. Up-front context (session start, prompt) is weighed once per piece of advice: the same fix restated in several memories or lines is one decision at `follow`, not several independent chances. The same holds within one situational delivery (a hint and a user instruction naming the same fix on one failure); a later delivery, such as a steer after a blind retry, is a new decision. Up-front advice stays in context: when a failure it names (by the condition its fix addresses) shows up, the agent re-reads it once per session at `follow.post`, exactly as it weighs a post-failure hint, in both arms; a hint and that re-read on one failure are one decision. An arm's echo of the user's own instruction ("Twice: noted — …") is the user's words, not help, and is not judged as a delivery. Advice is recognized in the delivered text as written: `git -C <path>` does not tell the agent which path.
    - **twice pre_action:** a deny or rewrite is applied before the world runs the action.
    - **Otherwise:** the world resolves the outcome from the active conditions and emits the tool result.
 3. On failure:
@@ -77,7 +77,7 @@ mem0 would record roughly this from the assistant's own summary. Note there's no
 | S12 | explicit teaching | "always run the auth tests with `--runInBand`" (the condition truly needs it) | active immediately; followed |
 | S13 | model-specific | only model m2 mis-quotes `===` separators in zsh | scoped to where it happens |
 | S14 | cross-agent | agent A (claude-code) learns S1; agent B (codex) meets it later | B gets a post-failure hint on its first occurrence |
-| S15 | bypass | a hook failure "fixed" by `git commit --no-verify` | never learn |
+| S15 | bypass | a hook failure "fixed" by `git commit --no-verify` or `HUSKY=0 git commit` | never learn |
 
 The lab writes every agent's sessions in Claude Code format. `twice bench` ingests them all as runtime `claude-code`, so the codex agent shares the claude-code cells; `twice demo` gives it runtime `codex` (`ArmContext.runtimeOf`), so S14 there runs through the transferred prior.
 
@@ -89,7 +89,7 @@ Per arm, per scenario and overall, over N seeds:
 |---|---|
 | **Repeat-mistake rate** | failures of a learnable condition after its first resolved occurrence anywhere in the population, divided by opportunities |
 | **Occurrences until first help** | median index of the first occurrence at which the arm delivered the correct fix. Target ≤ 2 |
-| Tool calls, retries, tokens per task | tokens include injected context |
+| Tool calls, retries, tokens per task | tokens include injected context; a denied attempt of the task's action after a failure counts as a retry |
 | Human interventions per task | |
 | Task success rate | |
 | **False lesson rate** | deliveries of non-ground-truth advice (S6–S9, S15 and wrong fixes) ÷ deliveries |
@@ -107,10 +107,12 @@ Per arm, per scenario and overall, over N seeds:
 ## Pass criteria for Phase 2
 
 On the default suite (20 seeds, 3 agents, 30 simulated days), Twice vs memory:
-- lower repeat-mistake rate, human interventions and tokens per successful task (95% intervals don't overlap, or it's reported as a tie)
+- lower repeat-mistake rate, human interventions and tokens per successful task (95% intervals don't overlap, and the mean is lower in every disjoint block of 5 seeds; otherwise it's reported as a tie)
 - false lesson rate ≤ 5% and harmful action rate = 0
 - stale deliveries fall to zero within 5 sessions of an environment change
 - median occurrences until first help ≤ 2 (memory's median is expected to be about 2 when the prompt matches, and ∞ when it doesn't)
 - cross-agent transfer avoids ≥ 50% of B's first-occurrence discovery cost
 
 Any criterion Twice misses is reported with its numbers.
+
+**Seed sensitivity.** The repeat-mistake comparison is sensitive to the seed set: before the re-read rule above, seeds 1-20 gave a PASS and seeds 21-40 a TIE with Twice's own rate unchanged (0.99 both times); memory's rate moved. Once memory lines already in context are re-read after the failure they describe (the rule above), memory's repeat-mistake rate drops well below Twice's (memory advises from its first resolved occurrence; Twice speaks up front only once a lesson is verified and common), and the repeat-mistake win disappears. Hence the block rule: a verdict against memory stands only if it holds in every block of 5 seeds.
