@@ -1,0 +1,41 @@
+# Contributing
+
+Thanks for helping. Small, focused pull requests are easiest to review.
+
+## Setup
+
+Requires Node 22.18+ and pnpm.
+
+```sh
+pnpm install
+pnpm check      # lint, typecheck, test, build: run before every PR
+pnpm twice scan # run the CLI from source
+```
+
+Source runs directly with Node's built-in TypeScript support. `pnpm build` compiles to `dist/` for publishing.
+
+## Ground rules
+
+- **Never commit real transcripts.** Agent logs contain code, paths, secrets and conversations. Tests build synthetic transcripts with `test/transcript.ts`. `.gitignore` blocks `*.jsonl` outside `test/fixtures/`.
+- **No telemetry, no network calls** in the scanner or hooks.
+- **Hooks fail open** and stay dependency-free and fast (under 50 ms).
+- **Keep it small.** Prefer the standard library and existing code over new dependencies and abstractions.
+- Every behavior change comes with a test.
+
+## Layout
+
+```
+src/events.ts       canonical, agent-neutral event schema
+src/claude-code.ts  Claude Code adapter: find + normalize transcripts
+src/detect.ts       per-transcript detection: failure episodes, recoveries, corrections
+src/mine.ts         cross-session mining: clusters, rediscoveries, said-twice, candidate lessons
+src/scan.ts         pipeline
+src/render.ts       text / JSON output
+src/cli.ts          command line
+```
+
+New agents get a new adapter that emits the same events; nothing downstream should need to change.
+
+## Commits
+
+Use short imperative subjects ("Add Codex adapter"). By contributing you agree your work is licensed under Apache-2.0.
