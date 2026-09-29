@@ -199,6 +199,9 @@ const ms = (lts: string): number => {
   const t = Date.parse(lts);
   return Number.isFinite(t) ? t : 0;
 };
+/** Independence unit: workspace x 30-minute bucket of logical time (LEARNING_MODEL). */
+export const unitOf = (workspace: string | null, lts: string): string =>
+  h('unit-', workspace, Math.floor(ms(lts) / UNIT_MS));
 
 // Derivation order (lts, session_id, event_id), compared as the ledger's SQL compares TEXT.
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -382,7 +385,7 @@ function toAct(
     causeDetail: str(rf.causeDetail),
     errNorm: str(rf.errNorm),
     // ponytail: a missing workspace key shares units with every other keyless session (conservative).
-    unitId: h('unit-', workspace, Math.floor(ms(lts) / UNIT_MS)),
+    unitId: unitOf(workspace, lts),
     censored,
   };
   const diff = cf.diffChars;
@@ -660,9 +663,13 @@ function treatedByTwice(evs: Event[], acts: Act[], i: number, j: number): boolea
   const chain = acts.slice(i, j + 1).filter((x) => x.action.stream === a.action.stream);
   if (chain.some((x) => x.action.censored)) return true;
   const calls = new Set(chain.map((x) => x.action.eventId));
+  // Shadow and holdout interventions delivered nothing, so they don't treat the chain.
+  // ponytail: mode is read from the payload (Twice's own event, not user text); a purged
+  // intervention reads as live, the conservative side. Freeze it into features if that matters.
   return evs.some(
     (e, p) =>
       e.kind === 'intervention' &&
+      !(isObj(e.payload) && (e.payload.mode === 'shadow' || e.payload.mode === 'holdout')) &&
       ((p >= a.callPos && p <= b.resultPos) || calls.has(str(e.refCallId) ?? '')),
   );
 }

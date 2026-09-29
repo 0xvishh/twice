@@ -749,6 +749,43 @@ test('a tampered session (writes to the Twice db or transcripts) forms nothing l
   assert.equal(only(r.events).resolutionKind, 'prerequisite');
 });
 
+test('only a live intervention marks a chain as treated by Twice; shadow and holdout deliver nothing', () => {
+  const kinds: Record<string, string> = {};
+  for (const mode of ['live', 'shadow', 'holdout', undefined]) {
+    const id = `m-${mode}`;
+    const s = session(id);
+    s.user('run the tests');
+    const fail = s.sh('pnpm test', 'fail', refused);
+    s.events.push({
+      id: `twice:${id}:l-1:PostToolUseFailure`,
+      ts: s.events.at(-1)?.ts ?? '',
+      lts: s.events.at(-1)?.lts ?? '',
+      sessionId: id,
+      stream: 'main',
+      runtime: 'lab',
+      channel: 'hook-tool',
+      actor: 'twice',
+      kind: 'intervention',
+      provenance: 'twice',
+      sidechain: false,
+      refCallId: fail,
+      features: {},
+      featVer: 3,
+      payload: mode ? { objectId: 'l-1', level: 'hint', mode } : {},
+    });
+    s.sh('docker compose up -d');
+    s.sh('pnpm test');
+    kinds[String(mode)] = only(s.events).resolutionKind;
+  }
+  // a purged (modeless) intervention reads as live: the conservative side
+  assert.deepEqual(kinds, {
+    live: 'excluded',
+    shadow: 'prerequisite',
+    holdout: 'prerequisite',
+    undefined: 'excluded',
+  });
+});
+
 test('property: no learnable incident spans a censored attempt or a Twice intervention', () => {
   const ops = [
     'fail',

@@ -5,7 +5,7 @@
 
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { UNPLACED_LTS } from '../events.ts';
-import { h, KEY_VER, type ResolutionStep } from '../experience/index.ts';
+import { h, KEY_VER, type ResolutionStep, unitOf } from '../experience/index.ts';
 import {
   type ConvGov,
   type FactRow,
@@ -198,9 +198,6 @@ const parse = (v: unknown): unknown => {
     return null;
   }
 };
-const UNIT_MS = 30 * 60_000;
-const unitOf = (workspace: string | null, lts: string) =>
-  h('unit-', workspace, Math.floor((Date.parse(lts) || 0) / UNIT_MS));
 
 function readActions(db: DatabaseSync): ActionRow[] {
   return db
