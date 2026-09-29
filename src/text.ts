@@ -32,8 +32,16 @@ export function errorLine(output: string): string {
   const lines = output
     .split('\n')
     .map((l) => l.trim())
+    .map((l) => l.replace(/<\/?tool_use_error>/g, '').trim())
     .filter((l) => l && !/^Exit code \d+$/.test(l));
   return lines.find((l) => ERRORISH.test(l)) ?? lines[0] ?? '';
+}
+
+/** For `--share`: mask quoted text and anything that looks like a file, repo or package name. */
+export function maskNames(s: string): string {
+  return s
+    .replace(/(['"`]).*?\1/g, '<q>')
+    .replace(/(?<![<\w./-])[\w-]*[./][\w./-]*[\w-]/g, '<name>');
 }
 
 /** Shell-ish tokens of a command, without a leading `cd x &&`, env assignments or sudo. */

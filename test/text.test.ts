@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commandKey, errorLine, normalize, redactSecrets, tokenDiff } from '../src/text.ts';
+import {
+  commandKey,
+  errorLine,
+  maskNames,
+  normalize,
+  redactSecrets,
+  tokenDiff,
+} from '../src/text.ts';
 
 test('normalize collapses paths, hashes and numbers', () => {
   assert.equal(
@@ -30,4 +37,18 @@ test('commandKey ignores cd, env vars and sudo', () => {
 
 test('tokenDiff shows what the fix changed', () => {
   assert.equal(tokenDiff('git checkout main', 'git -C /wt checkout main'), '+-C +<path>');
+});
+
+test('errorLine drops tool_use_error tags', () => {
+  assert.equal(
+    errorLine('<tool_use_error>String to replace not found in file.</tool_use_error>'),
+    'String to replace not found in file.',
+  );
+});
+
+test('maskNames hides names and quotes but leaves placeholders alone', () => {
+  assert.equal(
+    maskNames("Read: cannot open src/app.ts in 'my-repo' at <path>"),
+    'Read: cannot open <name> in <q> at <path>',
+  );
 });

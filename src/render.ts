@@ -1,5 +1,6 @@
 import { styleText } from 'node:util';
 import type { ScanResult } from './mine.ts';
+import { maskNames } from './text.ts';
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const bold = (s: string) => (color ? styleText('bold', s) : s);
@@ -9,13 +10,9 @@ const k = (x: number) => new Intl.NumberFormat('en', { notation: 'compact' }).fo
 const plural = (x: number, word: string) => `${n(x)} ${word}${x === 1 ? '' : 's'}`;
 const pct = (a: number, b: number) => (b ? `${((100 * a) / b).toFixed(1)}%` : '0%');
 
-/** Share mode: mask quoted text and anything that looks like a file, repo or package name. */
-const mask = (s: string) =>
-  s.replace(/(['"`]).*?\1/g, '<q>').replace(/[\w-]*[./][\w./-]*[\w-]/g, '<name>');
-
 export function renderText(r: ScanResult, opts: { share: boolean; top: number }): string {
   const t = r.totals;
-  const m = opts.share ? mask : (s: string) => s;
+  const m = opts.share ? maskNames : (s: string) => s;
   const out: string[] = [];
   const say = (s = '') => out.push(s);
 
