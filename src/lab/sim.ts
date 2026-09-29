@@ -468,6 +468,10 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     else queue.push(...steps, { call: A });
   };
 
+  // Up-front context is weighed once per piece of advice: the same fix restated in five memories
+  // (or in a policy and a lesson) is one decision, not five chances at the compliance rate.
+  const weighed = new Set<string>();
+
   /** Act on the first relevant advice not yet considered, with the delivery's compliance. */
   const consult = (): boolean => {
     for (const l of lines) {
@@ -476,6 +480,10 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       if (!l.found || (!SITUATIONAL.has(l.timing) && !task.topics.test(l.text))) continue;
       const calls = l.found.advice.make(A, l.found.match);
       if (calls.length === 1 && sameCall(calls[0] as Call, A)) continue;
+      if (!SITUATIONAL.has(l.timing)) {
+        if (weighed.has(l.found.advice.id)) continue;
+        weighed.add(l.found.advice.id);
+      }
       if (rng() >= followOf(l.timing)) continue;
       apply(l.found.advice.kind, calls, l.found.advice);
       return true;

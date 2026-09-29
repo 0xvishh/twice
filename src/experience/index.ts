@@ -446,6 +446,13 @@ function diffOf(a: Act, b: Act): string | null {
     .join(' ');
 }
 
+/** A token diff that removes an operand (a non-flag token) and adds none. */
+function dropsOperand(diff: string): boolean {
+  const operand = (sign: string) =>
+    diff.split(' ').some((t) => t[0] === sign && t.length > 1 && t[1] !== '-');
+  return operand('-') && !operand('+');
+}
+
 /** Same action: identical (unwrapped) command for shell, paths included; same target otherwise. */
 function same(a: Act, b: Act): boolean {
   if (a.action.toolClass !== b.action.toolClass || a.action.tool !== b.action.tool) return false;
@@ -511,6 +518,7 @@ function deriveIncidents(
     // Find the resolution: the next related attempt that succeeds. The same failure again is
     // part of this incident.
     let failedAttempts = 1;
+    let lastFail = i;
     let j = -1;
     for (let k = i + 1; k < acts.length; k++) {
       const b = acts[k] as Act;
@@ -528,6 +536,7 @@ function deriveIncidents(
           covered.add(k);
           retried.add(b.action.eventId);
           failedAttempts++;
+          lastFail = k;
         }
         continue;
       }
@@ -564,7 +573,11 @@ function deriveIncidents(
             (x) => x.action.stream === a.action.stream && x.action.outcome === 'ok' && !same(a, x),
           )
       : [];
-    const steps = between.filter((x) => mutating(x, a));
+    // A step before the last failure of A was tried and A still failed the same way: refuted, it
+    // is not R (`pnpm install`, fail, `docker compose up -d`, ok: R is the compose step alone).
+    const steps = between.filter(
+      (x) => mutating(x, a) && x.callPos > (acts[lastFail] as Act).callPos,
+    );
     let kind: ResolutionKind;
     let rSteps: Act[] = [];
     let key: string | null = null;
@@ -584,7 +597,9 @@ function deriveIncidents(
       diff = a.action.toolClass === 'shell' ? diffOf(a, b) : '';
       // After mutating steps the change isn't shown to be the fix (it may be the steps), and a
       // dropped or added segment is a change no token diff shows: neither is a clean variant.
-      if (steps.length > 0 || diff === null) kind = 'exploration';
+      // So is a success that drops what A operates on without a replacement (`pnpm jest
+      // --clearCache` after `pnpm jest src/auth`): another command, not A changed.
+      if (steps.length > 0 || diff === null || dropsOperand(diff)) kind = 'exploration';
       else if (diff === '') kind = 'path-fix';
       else if (diff.split(' ').length <= MAX_VARIANT_TOKENS) {
         kind = 'variant';

@@ -250,6 +250,34 @@ test('post-failure hint: exact hook JSON, one intervention event, honest wording
   }
 });
 
+test('R is shown as the agent ran it: a path the lesson key masks stays actionable', () => {
+  const d = db();
+  // the call event behind the lesson's step, as the ledger stores it (redacted at ingest)
+  d.exec('CREATE TABLE events (id TEXT PRIMARY KEY, payload TEXT)');
+  const command = "bash -lc 'git -C /home/dev/wt/main checkout feature/login'";
+  d.prepare('INSERT INTO events (id, payload) VALUES (?, ?)').run(
+    'e-wt',
+    JSON.stringify({ input: { command } }),
+  );
+  lesson(d, [{ state: 'active' }], {
+    id: 'l-wt',
+    action_key: 'shell:git checkout',
+    cause_class: 'wrong-location',
+    cause_detail: null,
+    resolution_kind: 'variant',
+    resolution_key: '+-C +<path>',
+    resolution_steps: JSON.stringify([
+      { eventId: 'e-wt', actionKey: 'shell:git', cmdNorm: 'git -C <path> checkout feature/login' },
+    ]),
+  });
+  const err = 'Exit code 128\nfatal: this operation must be run in a work tree';
+  const x = run(d, fail(sessionWhere('l-wt', false), 'git checkout feature/cart', err));
+  assert.equal(
+    textOf(x),
+    '[twice:l-wt] Known issue here: `git checkout` fails with wrong-location. Resolved in 3 sessions by: `git -C /home/dev/wt/main checkout feature/login` instead.',
+  );
+});
+
 test('post-failure lookup is exact: another cause detail or action gets nothing', () => {
   const d = db();
   lesson(d, [{ state: 'active' }]);

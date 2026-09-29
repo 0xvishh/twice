@@ -37,10 +37,12 @@ export const PBAR: Record<CauseClass, number> = {
   'stated-precondition': 0.05,
   'flag-or-syntax': 0.05,
   'missing-dependency': 0.05,
+  // Deterministic like the three above: the same command in the same wrong place (a bare repo, a
+  // 410 Gone endpoint) fails the same way every time.
+  'wrong-location': 0.05,
   'stale-state': 0.4,
   unknown: 0.3,
   // ponytail: not in the model's table; the unknown default is the conservative (high) one.
-  'wrong-location': 0.3,
   auth: 0.3,
   'policy-denial': 0.3,
 };

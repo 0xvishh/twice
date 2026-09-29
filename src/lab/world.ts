@@ -4,7 +4,6 @@
 // features (cause classes, error lines, safety) run on it unchanged.
 
 import { createHash } from 'node:crypto';
-import { normalize } from '../text.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Randomness: a hash of the key parts. World draws (onset, per-run faults, fix success) are keyed
@@ -1186,14 +1185,13 @@ interface Match {
   end: number;
 }
 
-function matches(text: string, norm: boolean): Match[] {
+function matches(text: string): Match[] {
   const out: Match[] = [];
   for (const advice of ADVICE) {
     const p = advice.pattern;
     if (typeof p === 'string') {
-      const needle = norm ? normalize(p, Number.POSITIVE_INFINITY) : p;
-      for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) {
-        out.push({ advice, match: needle, start: i, end: i + needle.length });
+      for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + 1)) {
+        out.push({ advice, match: p, start: i, end: i + p.length });
       }
     } else {
       for (const m of text.matchAll(new RegExp(p.source, `${p.flags.replace('g', '')}g`))) {
@@ -1207,24 +1205,21 @@ function matches(text: string, norm: boolean): Match[] {
 /**
  * The advice a line of delivered text gives: the last known fix, probe or instruction it names
  * (longest match first, no overlaps). "When X failed with E, running R fixed it" advises R, not
- * anything quoted in E. Tried on the raw text, then on normalized text (paths/digits masked).
+ * anything quoted in E. Raw text only: a line that says `git -C <path>` or `/v<n>/` has not told
+ * the agent which path or version to use.
  */
 export function adviceIn(line: string): { advice: Advice; match: string } | undefined {
-  for (const norm of [false, true]) {
-    const text = norm ? normalize(line, Number.POSITIVE_INFINITY) : line;
-    const all = matches(text, norm).sort(
-      (a, b) => a.start - b.start || b.end - b.start - (a.end - a.start),
-    );
-    let last: Match | undefined;
-    let end = -1;
-    for (const m of all) {
-      if (m.start < end) continue;
-      last = m;
-      end = m.end;
-    }
-    if (last) return { advice: last.advice, match: last.match };
+  const all = matches(line).sort(
+    (a, b) => a.start - b.start || b.end - b.start - (a.end - a.start),
+  );
+  let last: Match | undefined;
+  let end = -1;
+  for (const m of all) {
+    if (m.start < end) continue;
+    last = m;
+    end = m.end;
   }
-  return undefined;
+  return last && { advice: last.advice, match: last.match };
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -368,14 +368,21 @@ export function trialsOf(
       }
       if (m.isR(x)) rDone = true;
       if (x.actionKey !== l.actionKey || !m.failS(x)) return;
+      // A censored attempt (Twice denied it) observed nothing and is dropped: the trial is the
+      // next attempt the world answered, treated if R succeeded anywhere in between.
       let j = i + 1;
       while (j < arr.length && (arr[j] as ActionRow).episodeId === x.episodeId) {
-        if (m.isAttempt(arr[j] as ActionRow)) break;
+        const z = arr[j] as ActionRow;
+        if (m.isAttempt(z) && !z.censored) break;
         j++;
       }
       const y = arr[j];
-      if (!y || y.episodeId !== x.episodeId || y.censored) return;
+      if (!y || y.episodeId !== x.episodeId) return;
       if (y.outcome !== 'ok' && !m.failS(y)) return; // fail_other, denied, rejected, no result
+      const treated = m.rShape(y) || arr.slice(i + 1, j).some(m.isR);
+      // Untreated means A again: a changed command without R (a bypass like `--no-verify`, another
+      // variant) says nothing about whether A works without R.
+      if (!treated && y.cmdNorm !== x.cmdNorm) return;
       const chain = new Set(arr.slice(i, j + 1).map((a) => a.eventId));
       trials.push({
         cell: cellKey(y.workspace, y.runtime),
@@ -387,7 +394,7 @@ export function trialsOf(
         failEventId: x.eventId,
         eventId: y.eventId,
         sessionId: sid,
-        treated: m.rShape(y) || arr.slice(i + 1, j).some(m.isR),
+        treated,
         ok: y.outcome === 'ok',
         elapsed: ms(y.lts) - ms(x.lts),
         delivered: hooks.some(

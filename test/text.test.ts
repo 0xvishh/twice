@@ -71,6 +71,22 @@ test('commandKey ignores cd, env vars and sudo', () => {
   assert.equal(commandKey('(apt-get install -y foo || true)'), 'apt-get install');
 });
 
+test('normalize keeps a URL as an endpoint: only its ids are volatile', () => {
+  assert.equal(
+    normalize('curl -sS https://api.x.dev/v1/orders/48213?page=2', 500),
+    'curl -sS https://api.x.dev/v1/orders/<n>?page=2',
+  );
+  assert.equal(
+    normalize('see /home/dev/x.ts:12 and http://localhost:3000/a', 500),
+    'see <path>:<n> and http://localhost:<n>/a',
+  );
+  assert.equal(
+    tokenDiff('curl https://api.x.dev/v1/orders', 'curl https://api.x.dev/v2/orders'),
+    '+https://api.x.dev/v2/orders -https://api.x.dev/v1/orders',
+  );
+  assert.equal(tokenDiff('curl https://x.dev/orders/4821', 'curl https://x.dev/orders/4822'), '');
+});
+
 test('tokenDiff shows what the fix changed', () => {
   assert.equal(tokenDiff('git checkout main', 'git -C /wt checkout main'), '+-C +<path>');
   // an added env assignment or sudo is a change only when asked for (variant detection)

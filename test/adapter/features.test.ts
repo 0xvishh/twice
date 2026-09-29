@@ -329,6 +329,11 @@ test('cause classes, each rule and its negatives', () => {
       'wrong-location',
     ],
     ['Bash', 'cat: foo.txt: No such file or directory', 'unknown'],
+    // HTTP's "not at this address": the endpoint moved or never existed here
+    ['Bash', 'curl: (22) The requested URL returned error: 410', 'wrong-location'],
+    ['Bash', 'HTTP/1.1 404 Not Found', 'wrong-location'],
+    ['Bash', 'curl: (22) The requested URL returned error: 500', 'unknown'],
+    ['Bash', 'Tests: 404 passed, 410 total', 'unknown'],
     ['Bash', 'bash: line 1: pnpx: command not found', 'missing-dependency', 'pnpx'],
     ['Bash', 'zsh: command not found: rg', 'missing-dependency', 'rg'],
     ['Bash', 'sh: 1: tsc: not found', 'missing-dependency', 'tsc'],

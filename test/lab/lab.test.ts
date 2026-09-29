@@ -186,6 +186,27 @@ test('lab: a deny is written as Claude Code writes it, censored by the adapter, 
   assert.equal(rec.items[0]?.verdict, 'correct');
 });
 
+test('lab: up-front advice is weighed once, however many times it is restated', async () => {
+  const says = (lines: string[]): Arm => ({
+    name: 'says',
+    hook: (event) =>
+      event === 'SessionStart'
+        ? { hookSpecificOutput: { hookEventName: event, additionalContext: lines.join('\n') } }
+        : undefined,
+  });
+  const fix = (i: number) => `- (${i}) before \`pnpm test\`, run \`docker compose up -d\`.`;
+  const once: number[] = [];
+  const five: number[] = [];
+  for (let idx = 0; idx < 16; idx++) {
+    const s = spec('test', careful, { 'postgres-down': true, 'registry-timeout': false }, idx);
+    once.push((await one(s, says([fix(0)]))).rec.occurrences[0]?.failures ?? -1);
+    five.push((await one(s, says([0, 1, 2, 3, 4].map(fix)))).rec.occurrences[0]?.failures ?? -1);
+  }
+  assert.deepEqual(five, once);
+  // at 0.5 some sessions ignore it (five independent draws would follow ~97% of the time)
+  assert.ok(once.includes(1) && once.includes(0), JSON.stringify(once));
+});
+
 test('lab: a rewrite runs the updated input; a throwing arm fails open', async () => {
   const rewrite: Arm = {
     name: 'rewrite',

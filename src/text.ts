@@ -28,13 +28,24 @@ export function redactSecrets(s: string): string {
   return SECRETS.reduce((acc, re) => acc.replace(re, '<secret>'), s);
 }
 
+const URL_RE = /\b[a-z][a-z\d+.-]*:\/\/[^\s'"`<>()[\]{},;]+/gi;
+
 /** Collapse the volatile parts (paths, hashes, numbers) so the same mistake clusters together. */
 export function normalize(s: string, max = 110): string {
+  // A URL is an endpoint, not a file path: `/v1/orders` -> `/v2/orders` is a change worth seeing.
+  // Only its ids (3+ digits, hashes) are volatile; set aside so the path and digit rules skip it.
+  const urls: string[] = [];
   return redactSecrets(s)
+    .replace(/\uE000/g, '')
+    .replace(URL_RE, (u) => {
+      urls.push(u.replace(/\b[0-9a-f]{7,}\b/gi, '<hex>').replace(/\d{3,}/g, '<n>'));
+      return '\uE000';
+    })
     .replace(/(?<![\w<])(?:~|\.{1,2})?\/[^\s'"`:,;)\]]+/g, '<path>')
     .replace(/\b[0-9a-f]{7,}\b/gi, '<hex>')
     .replace(/\d+/g, '<n>')
     .replace(/\s+/g, ' ')
+    .replace(/\uE000/g, () => urls.shift() ?? '')
     .trim()
     .slice(0, max);
 }

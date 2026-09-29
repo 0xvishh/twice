@@ -13,8 +13,8 @@ import { basename, delimiter, join } from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { workspaceOf } from '../adapters/claude-code.ts';
 import { type Event, FEAT_VER, type Features } from '../events.ts';
-import { h } from '../experience/index.ts';
-import { callFeatures, messageFeatures, resultFeatures } from '../features.ts';
+import { h, type ResolutionStep } from '../experience/index.ts';
+import { callFeatures, messageFeatures, resultFeatures, unwrapShell } from '../features.ts';
 import { sameInstruction } from '../learn/conversation.ts';
 import { PRE_ACTION_BASE_RATE, PROACTIVE_BASE_RATE } from '../learn/gate.ts';
 import {
@@ -226,9 +226,24 @@ function display(actionKey: string): string {
 const causeText = (l: LessonView) =>
   `${l.causeClass ?? 'an unknown cause'}${l.causeDetail ? ` (${l.causeDetail})` : ''}`;
 
+/** A step as the agent typed it: the command it ran (redacted at ingest), so a path or a
+ * version the normalized key masks (`git -C <path>`, `/v<n>/`) is actionable; else its key. */
+function stepText(c: Ctx, s: ResolutionStep): string {
+  let input: unknown;
+  try {
+    const r = c.db.prepare('SELECT payload FROM events WHERE id = ?').get(s.eventId);
+    input = (JSON.parse(str(r?.payload)) as Json).input;
+  } catch {
+    // no ledger here, or a purged or missing call: its key is all there is
+  }
+  const cmd = isObj(input) ? input.command : undefined;
+  if (typeof cmd === 'string' && cmd.trim()) return unwrapShell(cmd);
+  return s.cmdNorm ?? display(s.actionKey ?? '');
+}
+
 /** R as a command: the variant's successful call, or the prerequisite steps in order. */
-function fixText(l: LessonView): string {
-  const steps = l.resolutionSteps.map((s) => s.cmdNorm ?? display(s.actionKey ?? ''));
+function fixText(c: Ctx, l: LessonView): string {
+  const steps = l.resolutionSteps.map((s) => stepText(c, s));
   return clip(
     l.resolutionKind === 'variant' ? (steps.at(-1) ?? l.resolutionKey) : steps.join(' && '),
     160,
@@ -239,10 +254,10 @@ const sessions = (n: number) => (n === 1 ? '1 session' : `${n} sessions`);
 const rateOf = (cell: CellView) => (cell.baseRateN ? cell.baseRateHits / cell.baseRateN : 0);
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** How to apply R, with R last on the line (a reader acts on the last command named). */
-const howTo = (l: LessonView, a: string) =>
+const howTo = (c: Ctx, l: LessonView, a: string) =>
   l.resolutionKind === 'variant'
-    ? `Use \`${fixText(l)}\` instead.`
-    : `Run \`${fixText(l)}\` first, then retry \`${a}\`.`;
+    ? `Use \`${fixText(c, l)}\` instead.`
+    : `Run \`${fixText(c, l)}\` first, then retry \`${a}\`.`;
 
 function hintText(c: Ctx, cell: CellView): string {
   const l = cell.lesson;
@@ -258,8 +273,8 @@ function hintText(c: Ctx, cell: CellView): string {
   } else if (cell.effective === 'revalidating') head = 'May be outdated: known issue here';
   const done =
     l.resolutionKind === 'variant'
-      ? `Resolved in ${sessions(n)} by: \`${fixText(l)}\` instead.`
-      : `Resolved in ${sessions(n)} by: \`${fixText(l)}\`. Then retry \`${a}\`.`;
+      ? `Resolved in ${sessions(n)} by: \`${fixText(c, l)}\` instead.`
+      : `Resolved in ${sessions(n)} by: \`${fixText(c, l)}\`. Then retry \`${a}\`.`;
   return clip(
     `[twice:${l.id}] ${head}: \`${a}\` fails with ${causeText(l)}. ${done}`,
     2 * LINE_CHARS,
@@ -299,11 +314,11 @@ function proactiveLessons(c: Ctx): CellView[] {
     .sort((x, y) => rateOf(y) - rateOf(x) || (x.lessonId < y.lessonId ? -1 : 1));
 }
 
-function lessonLine(cell: CellView): string {
+function lessonLine(c: Ctx, cell: CellView): string {
   const l = cell.lesson;
   const a = display(l.actionKey);
   return clip(
-    `[twice:${l.id}] Known issue here: \`${a}\` fails with ${causeText(l)} in ${pct(rateOf(cell))} of sessions. ${howTo(l, a)}`,
+    `[twice:${l.id}] Known issue here: \`${a}\` fails with ${causeText(l)} in ${pct(rateOf(cell))} of sessions. ${howTo(c, l, a)}`,
     LINE_CHARS,
   );
 }
@@ -336,7 +351,7 @@ function known(c: Ctx, policies: PolicyRow[], facts: FactRow[]): Item[] {
   for (const cell of proactiveLessons(c)) {
     items.push({
       id: cell.lessonId,
-      line: lessonLine(cell),
+      line: lessonLine(c, cell),
       match: cell.lesson.text,
       lesson: cell,
     });
@@ -639,7 +654,7 @@ function preToolUse(c: Ctx): HookOutput | undefined {
   const steer = (l: LessonView, why: string, probe?: 'present'): HookOutput => {
     const a = display(l.actionKey);
     const message = clip(
-      `[twice:${l.id}] Not running \`${a}\`: ${why}. ${howTo(l, a)}`,
+      `[twice:${l.id}] Not running \`${a}\`: ${why}. ${howTo(c, l, a)}`,
       2 * LINE_CHARS,
     );
     spool(c, 'steer', l.id);

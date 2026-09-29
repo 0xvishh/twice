@@ -291,6 +291,39 @@ test('fail_other and censored attempts are dropped from the trials', () => {
   ledger.close();
 });
 
+test('a censored attempt is skipped: the trial is the next attempt the world answered', () => {
+  const c = session('c', { start: day(4) });
+  c.user('go');
+  c.sh('pnpm test', 'fail', REFUSED);
+  c.sh('pnpm test', 'fail', { resultText: '[twice:l-x] blocked' });
+  c.sh('docker compose up -d');
+  c.sh('pnpm test');
+  const ledger = derived([
+    ...pgFix('a', day(0)).s.events,
+    ...pgFix('b', day(1)).s.events,
+    ...c.events,
+  ]);
+  const x = cell(ledger.db);
+  assert.deepEqual([x?.a, x?.b, x?.c, x?.d], [3, 0, 0, 0]);
+  ledger.close();
+});
+
+test('untreated means A again: a changed command without R is no trial', () => {
+  const v = session('v', { start: day(4) });
+  v.user('go');
+  v.sh('pnpm test', 'fail', REFUSED);
+  v.sh('pnpm test --bail');
+  const ledger = derived([
+    ...pgFix('a', day(0)).s.events,
+    ...pgFix('b', day(1)).s.events,
+    ...v.events,
+    ...pgBlind('r', day(5), true).s.events,
+  ]);
+  const x = cell(ledger.db);
+  assert.deepEqual([x?.a, x?.b, x?.c, x?.d], [2, 0, 1, 0]);
+  ledger.close();
+});
+
 test('base rate: the fraction of units whose first A (R not done) failed with S', () => {
   const ok = (id: string, d: number) => {
     const s = session(id, { start: day(d) });
@@ -327,6 +360,18 @@ test('pooled p̄: the ledger blind-retry rate replaces the default at 20 trials'
   assert.equal(pooledRates(many.db)['service-unavailable'], 0.5);
   assert.equal(pooledRates(many.db)['stale-state'], 0.4);
   many.close();
+  // a changed command that works is a variant, not a blind retry
+  const variants = derived(
+    Array.from({ length: 20 }, (_, i) => {
+      const s = session(`v${i}`, { start: day(i) });
+      s.user('go');
+      s.sh('pnpm test', 'fail', REFUSED);
+      s.sh('pnpm test --runInBand');
+      return s.events;
+    }).flat(),
+  );
+  assert.equal(pooledRates(variants.db)['service-unavailable'], 0.15);
+  variants.close();
 });
 
 test('transfer: a verified lesson gives a new (workspace, runtime) a capped prior and a hint', () => {

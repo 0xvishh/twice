@@ -229,6 +229,20 @@ test('escalation: 2 actionable ignored failures make a verified lesson a steer; 
   three.close();
 });
 
+test('degrading takes 2 followed failures in a row: a followed success resets the run', () => {
+  const base = verifiedCorpus(3);
+  const id = onlyLesson(derived(base).db);
+  const ledger = derived([
+    ...base,
+    ...delivered('f1', day(11), id, ['docker compose up -d', 'FAIL']),
+    ...delivered('s1', day(12), id, ['docker compose up -d', 'pnpm test']),
+    ...delivered('f2', day(13), id, ['docker compose up -d', 'FAIL']),
+  ]);
+  const c = cell(ledger.db);
+  assert.deepEqual([c?.followed_failure, c?.followed_success, c?.state], [2, 1, 'revalidating']);
+  ledger.close();
+});
+
 test('a tentative lesson retracts to observed on its first followed failure', () => {
   const first = pgFix('a', day(0)).s.events;
   const id = onlyLesson(derived(first).db);

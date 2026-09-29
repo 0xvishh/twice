@@ -257,19 +257,21 @@ function readIncidents(db: DatabaseSync): IncidentRow[] {
 }
 
 /** Per cause class, the ledger's blind-retry success rate once it has POOLED_MIN_TRIALS, else
- * the default p̄ (LEARNING_MODEL §4). A blind retry is the very next call of the same action. */
+ * the default p̄ (LEARNING_MODEL §4). A blind retry is the very next call, the same command: a
+ * changed one (`/v1/` -> `/v2/`, `--runInBand`) is a variant, not a retry. */
 export function pooledRates(
   db: DatabaseSync,
   tampered = tamperedSessions(db),
 ): Record<string, number> {
   const rows = db
     .prepare(
-      `WITH s AS (SELECT session_id, action_key, outcome, cause_class, censored,
-         LEAD(action_key) OVER w AS nk, LEAD(outcome) OVER w AS no,
+      `WITH s AS (SELECT session_id, action_key, cmd_norm, outcome, cause_class, censored,
+         LEAD(action_key) OVER w AS nk, LEAD(cmd_norm) OVER w AS ncmd, LEAD(outcome) OVER w AS no,
          LEAD(cause_class) OVER w AS nc, LEAD(censored) OVER w AS ncen
        FROM actions WINDOW w AS (PARTITION BY session_id, stream ORDER BY ord))
        SELECT session_id, cause_class, no FROM s
        WHERE outcome = 'fail' AND censored = 0 AND cause_class IS NOT NULL AND nk = action_key
+       AND ncmd IS cmd_norm
        AND ncen = 0 AND (no = 'ok' OR (no = 'fail' AND nc = cause_class))`,
     )
     .all();
@@ -893,7 +895,7 @@ const INVALIDATES: Record<string, string> = {
 const ALWAYS_INVALIDATES = [
   'belief < 0.5',
   'necessity < 0.3 over the last 5 untreated trials',
-  '2 followed failures',
+  '2 followed failures in a row',
   'a followed failure or R failing after delivery (revalidating)',
   'untreated successes in 2 of the last 5 holdout sessions (revalidating)',
   'a probe reporting the condition absent in 3 of the last 5 matches (revalidating)',

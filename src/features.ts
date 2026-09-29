@@ -243,6 +243,9 @@ const FLAG =
   /unknown option|unrecognized|invalid (?:argument|option)|\(eval\):\d+: =\S* not found/i;
 const LOCATION =
   /not a git repository|not a (?:git )?work(?:ing)? tree|must be run in a work tree|(?:\bcd\b|cwd|chdir)[^\n]*no such file or directory|no such file or directory[^\n]*(?:cwd|chdir)|no package\.json|ENOENT[^\n]*package\.json/i;
+// HTTP's own words for "not at this address": the endpoint moved or never existed here.
+const GONE =
+  /\breturned error: 4(?:04|10)\b|\b(?:HTTP\/[\d.]+|status(?: code)?:?) 4(?:04|10)\b|\b(?:404 Not Found|410 Gone)\b/i;
 const AUTH = /(?<![:\d.])\b401\b(?![:\d.])|unauthori[sz]ed|invalid[ _-]?token/i;
 
 /** Harness tools state preconditions; shell, MCP and web text never can (THREAT_MODEL.md). */
@@ -283,7 +286,7 @@ export function causeOf(
       : { causeClass: 'missing-dependency' };
   }
   if (STALE.test(redacted)) return { causeClass: 'stale-state' };
-  if (LOCATION.test(redacted)) return { causeClass: 'wrong-location' };
+  if (LOCATION.test(redacted) || GONE.test(redacted)) return { causeClass: 'wrong-location' };
   if (AUTH.test(redacted)) return { causeClass: 'auth' };
   return { causeClass: 'unknown' };
 }

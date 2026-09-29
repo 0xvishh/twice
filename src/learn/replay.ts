@@ -142,6 +142,8 @@ export interface Acc {
   wf: number;
   fs: number;
   ff: number;
+  /** Followed failures since the last followed success (degrade counts these, not the total). */
+  ffRun: number;
   is: number;
   if: number;
   esc: number;
@@ -171,6 +173,7 @@ export const fresh = (x: { cell: string; workspace: string; runtime: string }): 
   wf: 0,
   fs: 0,
   ff: 0,
+  ffRun: 0,
   is: 0,
   if: 0,
   esc: 0,
@@ -436,8 +439,8 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
       const degrade =
         s.belief < DEGRADED_BELIEF
           ? `belief ${s.belief.toFixed(3)} < ${DEGRADED_BELIEF}`
-          : c.ff >= DEGRADE_FOLLOWED_FAILURES
-            ? `${c.ff} followed failures`
+          : c.ffRun >= DEGRADE_FOLLOWED_FAILURES
+            ? `${c.ffRun} followed failures in a row`
             : s.necessityLow
               ? `necessity < ${NECESSITY_MIN} over the last ${NECESSITY_WINDOW} untreated trials`
               : '';
@@ -550,12 +553,14 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
     evid(c, `delivered_${comp}_${o.outcome}`, o.attemptId, unit, it.lts);
     if (comp === 'followed' && o.outcome === 'success') {
       c.fs++;
+      c.ffRun = 0;
       c.wf += v.at === 'post_failure' ? 2 : 2 * stats(c).baseRate;
       support(c, unit, it.lts);
       c.lastEvidence = it.lts;
       sig.supporting = true;
     } else if (comp === 'followed') {
       c.ff++;
+      c.ffRun++;
       sig.followedFailure = true;
       c.escalated = false; // de-escalate one level
       c.esc = 0;

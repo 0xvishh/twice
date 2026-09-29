@@ -45,8 +45,8 @@ An **incident** is `fail_S(A)` → … → resolution, inside one episode:
 
 - **Probes are never resolutions.** These are read-only commands, status checks, `--version`/`--help`, echo, which, env, `git status/log/diff`, `docker ps/logs`, `pg_isready`, `ps`, `lsof` and similar. `sleep`/`wait` may be a suffix of R but never all of R.
 - **Resolution kinds:**
-  - `prerequisite`: an ordered list of 1–3 successful mutating actions, then the *same* A succeeds.
-  - `variant`: a change of ≤ 4 tokens to A, and it succeeds.
+  - `prerequisite`: an ordered list of 1–3 successful mutating actions, then the *same* A succeeds. A step taken before A failed the same way again was tried and refuted: it is not part of R (`pnpm install`, fail, `docker compose up -d`, ok: R is the compose step).
+  - `variant`: a change of ≤ 4 tokens to A, and it succeeds. A success that drops A's operand without a replacement (`pnpm jest --clearCache` after `pnpm jest src/auth`) is another command, not A changed: exploration. Paths and numbers are masked in the diff (a different file is a path-fix), except inside a URL, where only ids (3+ digits, hashes) are: `/v1/orders` → `/v2/orders` is a variant.
   - `human-instructed`: a user message arrives between the failure and the success, and the successful action contains a token of ≥ 3 characters that appears in the message but not in A.
   - `path-fix`, `code-change`, `retry`, `unresolved`, `exploration` (more than 3 mutating steps): recorded, never learned from.
 - **Excluded.** Incidents whose failure is `denied` (permission, classifier, sandbox EPERM/"Operation not permitted", proxy 403/407, any hook block) or `censored` never form candidates.
@@ -54,7 +54,7 @@ An **incident** is `fail_S(A)` → … → resolution, inside one episode:
 **Cause classes** (deterministic rules):
 - `service-unavailable`: connection refused plus host:port. `cause_detail` names the port, and well-known ports name the service.
 - `stated-precondition`: only from built-in harness tool errors such as "Read it first" or "use navigate first". Never from shell, MCP or web text.
-- `wrong-location`, `missing-dependency`, `stale-state`, `flag-or-syntax`, `auth`, `policy-denial` (excluded), `unknown`.
+- `wrong-location` (includes HTTP 404/410: the resource is not at that address), `missing-dependency`, `stale-state`, `flag-or-syntax`, `auth`, `policy-denial` (excluded), `unknown`.
 
 **Safety of R.** R is classed `unsafe` if it contains any of:
 - privilege escalation: sudo, doas, su
@@ -78,8 +78,8 @@ State lives in **lesson cells**: one per `(lesson, workspace, runtime)`. The sam
 
 **Trial population.** For a lesson cell, a trial is the **next attempt of A after a `fail_S(A)`** in the same episode.
 - `treated`: at least one step of R succeeded between that failure and the attempt. No action-count window.
-- `untreated`: no R in between.
-- `fail_other` attempts and censored attempts are dropped.
+- `untreated`: no R in between, and the attempt repeats A's command. A changed command without R (a bypass like `--no-verify`, another variant) is not A untreated: dropped.
+- `fail_other` attempts are dropped. A censored attempt (Twice denied it) observed nothing and is skipped: the trial is the next attempt the world answered.
 - An untreated retry counts only if the time between failure and retry is at least half the median time of the treated chains. A 1-second blind retry says little about a slow-starting service.
 
 | | attempt ok | attempt fail_S |
@@ -87,7 +87,7 @@ State lives in **lesson cells**: one per `(lesson, workspace, runtime)`. The sam
 | treated | a | b |
 | untreated | c | d |
 
-**Pooled prior.** Good agents rarely retry blind, so `c + d` is often 0–1. When `c + d < 2`, `p_u` uses `Beta(1 + 2p̄, 1 + 2(1 − p̄))`, where `p̄` is this cause class's blind-retry success rate over the whole ledger. Defaults, refit in the lab:
+**Pooled prior.** Good agents rarely retry blind, so `c + d` is often 0–1. When `c + d < 2`, `p_u` uses `Beta(1 + 2p̄, 1 + 2(1 − p̄))`, where `p̄` is this cause class's blind-retry success rate over the whole ledger (a blind retry is the very next call with the same command; a changed command is a variant). Defaults, refit in the lab:
 
 | cause class | p̄ |
 |---|---|
@@ -95,6 +95,7 @@ State lives in **lesson cells**: one per `(lesson, workspace, runtime)`. The sam
 | stated-precondition | 0.05 |
 | flag-or-syntax | 0.05 |
 | missing-dependency | 0.05 |
+| wrong-location | 0.05 |
 | stale-state | 0.40 |
 | unknown | 0.30 |
 
@@ -160,7 +161,7 @@ observed → tentative → candidate → shadow → verified → active
 | verified | contrastive gate passes and `belief ≥ 0.75` | post-failure at its level; proactive only if `base_rate ≥ 0.3` |
 | active | verified, level ≤ steer and reactive (or probe-gated); rewrite, validate, block and proactive steer need `twice approve` | at its level and timing |
 | revalidating | see below | post-failure context, prefixed "may be outdated" |
-| degraded | `belief < 0.5`, necessity < 0.3 over the last 5 untreated trials, or 2 followed_failure | nothing (visible in `why`) |
+| degraded | `belief < 0.5`, necessity < 0.3 over the last 5 untreated trials, or 2 followed_failure in a row (a followed success resets the run; an occasional failure of a 95% fix is belief's business, not a verdict) | nothing (visible in `why`) |
 | retired | degraded for 30 days (evaluated at read time from `state_since_lts`), `twice off`, or forgotten | nothing |
 
 Revalidating is entered on any of:

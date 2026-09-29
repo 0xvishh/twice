@@ -989,3 +989,63 @@ test('a read-only MCP probe is never a prerequisite step', () => {
   s.sh('pnpm test');
   assert.equal(only(s.events).resolutionKind, 'prerequisite');
 });
+
+test('a step refuted by a later failure of A is not R', () => {
+  const s = session();
+  s.user('go');
+  s.sh('pnpm test', 'fail', refused);
+  s.sh('pnpm install');
+  s.sh('pnpm test', 'fail', refused);
+  const up = s.sh('docker compose up -d');
+  s.sh('pnpm test');
+  const inc = only(s.events);
+  assert.equal(inc.resolutionKind, 'prerequisite');
+  assert.equal(inc.failedAttempts, 2);
+  assert.deepEqual(
+    inc.resolutionSteps.map((x) => x.eventId),
+    [up],
+  );
+
+  // refuted steps, then a change to A: the change is the fix
+  const gone = { errNorm: 'fatal: not a work tree', causeClass: 'wrong-location' } as const;
+  const v = session('s2');
+  v.user('go');
+  v.sh('git checkout main', 'fail', gone);
+  v.sh('git fetch origin');
+  v.sh('git checkout main', 'fail', gone);
+  v.sh('git -C /wt checkout main');
+  assert.equal(only(v.events).resolutionKind, 'variant');
+
+  // only refuted steps, then A works: a retry, never a lesson
+  const r = session('s3');
+  r.user('go');
+  r.sh('pnpm test', 'fail', refused);
+  r.sh('pnpm install');
+  r.sh('pnpm test', 'fail', refused);
+  r.sh('pnpm test');
+  assert.equal(only(r.events).resolutionKind, 'retry');
+});
+
+test('a success that drops what A operates on is another command, not a variant', () => {
+  const s = session();
+  s.user('go');
+  s.sh('pnpm jest src/auth', 'fail', { causeClass: 'stale-state' });
+  s.sh('pnpm jest --clearCache');
+  assert.equal(only(s.events).resolutionKind, 'exploration');
+});
+
+test('a URL is an endpoint: a version change is a variant, an id change a path-fix', () => {
+  const v = session();
+  v.user('go');
+  v.sh('curl -sS https://api.x.dev/v1/orders', 'fail', { causeClass: 'wrong-location' });
+  v.sh('curl -sS https://api.x.dev/v2/orders');
+  const inc = only(v.events);
+  assert.equal(inc.resolutionKind, 'variant');
+  assert.equal(inc.resolutionKey, '+https://api.x.dev/v2/orders -https://api.x.dev/v1/orders');
+
+  const id = session('s2');
+  id.user('go');
+  id.sh('curl -sS https://api.x.dev/orders/4821', 'fail', { causeClass: 'wrong-location' });
+  id.sh('curl -sS https://api.x.dev/orders/4822');
+  assert.equal(only(id.events).resolutionKind, 'path-fix');
+});
