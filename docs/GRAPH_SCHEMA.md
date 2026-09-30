@@ -93,6 +93,8 @@ lesson_cells(lesson_id, workspace, runtime, state, level, at, approved,
              PRIMARY KEY (lesson_id, workspace, runtime))
 exposures(lesson_id, workspace, arg, op /* >= | <= | = */, value, hits, misses,
           PRIMARY KEY (lesson_id, workspace))  -- the calls of A its condition catches here (LEARNING_MODEL §4)
+strategies(id PK, workspace, action_key, from_cmd, to_cmd, n_from, n_to, ms_from, ms_to)
+                                           -- a cheaper form of a call that reached the same pass (§4)
 evidence(object_id, cell_key, dimension, event_id, unit_id, runtime, lts,
          UNIQUE(object_id, cell_key, dimension, event_id))       -- discrete dimensions only
 interventions(event_id PK, object_id, session_id, ref_call_id, level, at, mode /* live | shadow | holdout */,

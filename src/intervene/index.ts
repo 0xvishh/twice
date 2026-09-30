@@ -724,6 +724,29 @@ function predicted(c: Ctx, prompt: string): Item[] {
     });
 }
 
+/** This workspace's strategies whose habit this prompt predicts (P(A) >= PREDICT_MIN). */
+function strategiesFor(c: Ctx, prompt: string): Item[] {
+  let rows: Record<string, SQLInputValue>[];
+  try {
+    rows = c.db.prepare('SELECT * FROM strategies WHERE workspace = ? ORDER BY id').all(c.ws);
+  } catch {
+    return [];
+  }
+  if (!rows.length) return [];
+  const p = predictor(c.db, c.ws, c.sid, prompt);
+  return rows
+    .filter((r) => p(str(r.action_key)) >= PREDICT_MIN)
+    .map((r) => {
+      const share = Number(r.ms_to) / Math.max(1, Number(r.ms_from));
+      const pctOf = share < 0.1 ? 'under a tenth' : `about ${Math.round(share * 10)}/10`;
+      const line = clip(
+        `[twice:${str(r.id)}] In this repo, \`${str(r.to_cmd)}\` passed where \`${str(r.from_cmd)}\` did, in ${pctOf} of the time (${sessions(Number(r.n_to))} and ${sessions(Number(r.n_from))}). If this task runs \`${str(r.from_cmd)}\`, the faster way is \`${str(r.to_cmd)}\`.`,
+        2 * LINE_CHARS,
+      );
+      return { id: str(r.id), line, match: `${str(r.from_cmd)} ${str(r.to_cmd)}` };
+    });
+}
+
 // ---------------------------------------------------------------------------------------------
 // SessionStart: the brief.
 
@@ -862,8 +885,21 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
     });
     return false;
   });
+  // Strategies (§4): a cheaper form of a call this prompt predicts, learned from passes.
+  const faster = strategiesFor(c, text).filter((it) => {
+    if (shown.has(it.id)) return false;
+    if (!holdout(c.sid, it.id)) return true;
+    spool(c, 'shown', it.id);
+    intervention(c, 'UserPromptSubmit', pid, it.id, {
+      level: 'context',
+      at: 'prompt',
+      mode: 'holdout',
+      message: it.line,
+    });
+    return false;
+  });
   const budget = PROMPT_CHARS - lines.reduce((n, l) => n + l.length + 1, 0);
-  for (const it of pack([...items, ...guess], budget, PROMPT_ITEMS)) {
+  for (const it of pack([...items, ...guess, ...faster], budget, PROMPT_ITEMS)) {
     spool(c, 'shown', it.id);
     intervention(c, 'UserPromptSubmit', pid, it.id, {
       level: 'context',

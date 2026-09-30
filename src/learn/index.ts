@@ -50,6 +50,7 @@ import {
   replayLesson,
   TRANSFERS,
 } from './replay.ts';
+import { type Strategy, strategiesOf } from './strategy.ts';
 
 export { extract } from './conversation.ts';
 export { gate, PBAR } from './gate.ts';
@@ -135,6 +136,18 @@ export const LEARN_TABLES = {
   evidence: ['object_id', 'cell_key', 'dimension', 'event_id', 'unit_id', 'runtime', 'lts'],
   /** The calls of A a lesson's condition catches here, from its first attempts' arguments. */
   exposures: ['lesson_id', 'workspace', 'arg', 'op', 'value', 'hits', 'misses'],
+  /** A cheaper form of a call that reached the same pass (learned from successes). */
+  strategies: [
+    'id',
+    'workspace',
+    'action_key',
+    'from_cmd',
+    'to_cmd',
+    'n_from',
+    'n_to',
+    'ms_from',
+    'ms_to',
+  ],
   interventions: [
     'event_id',
     'object_id',
@@ -175,6 +188,8 @@ CREATE TABLE IF NOT EXISTS policies(id TEXT PRIMARY KEY, ${LEARN_TABLES.policies
 CREATE INDEX IF NOT EXISTS policies_scope ON policies(workspace, state);
 CREATE TABLE IF NOT EXISTS exposures(${LEARN_TABLES.exposures.join(', ')},
   PRIMARY KEY (lesson_id, workspace));
+CREATE TABLE IF NOT EXISTS strategies(id TEXT PRIMARY KEY, ${LEARN_TABLES.strategies.slice(1).join(', ')});
+CREATE INDEX IF NOT EXISTS strategies_scope ON strategies(workspace, action_key);
 CREATE TABLE IF NOT EXISTS evidence(${LEARN_TABLES.evidence.join(', ')},
   UNIQUE(object_id, cell_key, dimension, event_id));
 CREATE TABLE IF NOT EXISTS interventions(event_id TEXT PRIMARY KEY,
@@ -339,6 +354,7 @@ interface Out {
   lessons: Lesson[];
   cells: CellRow[];
   exposures: ExposureRow[];
+  strategies: Strategy[];
   evidence: EvidenceRow[];
   changes: ChangeRow[];
   interventions: Record<string, unknown>[];
@@ -350,6 +366,19 @@ interface Out {
 export interface ExposureRow extends Exposure {
   lessonId: string;
   workspace: string;
+}
+
+/** A tool call's time to its result (ms), from the ledger's call and result events. */
+function elapsedReader(db: DatabaseSync): (eventId: string) => number | undefined {
+  const q = db.prepare(
+    "SELECT c.lts AS a, r.lts AS b FROM events r JOIN events c ON c.id = r.ref_call_id WHERE r.kind = 'tool_result' AND r.ref_call_id = ?",
+  );
+  return (id) => {
+    const r = q.get(id);
+    if (!r) return undefined;
+    const t = Date.parse(s(r.b)) - Date.parse(s(r.a));
+    return Number.isFinite(t) && t >= 0 ? t : undefined;
+  };
 }
 
 /** A tool call's arguments as the ledger holds them (object inputs only: MCP, SDK, proxy). */
@@ -550,6 +579,7 @@ export function derive(db: DatabaseSync): Out {
     lessons: [],
     cells: [],
     exposures: [],
+    strategies: strategiesOf(actions, elapsedReader(db), (...p) => h('s-', ...p)),
     evidence: [],
     changes,
     interventions: [],
@@ -651,6 +681,7 @@ export function fold(db: DatabaseSync, derived?: Out): void {
     lessons: x.lessons.map((l) => ({ ...l })),
     lesson_cells: x.cells as unknown as Record<string, unknown>[],
     exposures: x.exposures as unknown as Record<string, unknown>[],
+    strategies: x.strategies as unknown as Record<string, unknown>[],
     facts: x.facts as unknown as Record<string, unknown>[],
     policies: x.policies as unknown as Record<string, unknown>[],
     evidence: x.evidence as unknown as Record<string, unknown>[],

@@ -884,3 +884,20 @@ The latency metric counts sessions of the whole population from a condition's fi
 | Occurrences until first help (mean; 1 = the next time it happens) | 1.04 | 1.07 | 1.45 | 1.22 |
 
 By occurrences Twice is within about a fifth of an occurrence of the memory systems (and ahead of Supermemory); on the dev seeds it helps at the next occurrence in 88 of 96 cases. The session count mostly measures how widely a system repeats a fix. **For the benchmark (Phase 2):** a relevance-aware latency (sessions or occurrences until the first help *in a session that meets the condition*) would measure learning speed without rewarding a brief sent to every session.
+
+### P3-11: strategies, learned from work that succeeded (kept)
+
+**Hypothesis** (HYPOTHESES H4; founder target: less work on recurring tasks). Twice learned only from failures, so a task that never fails taught it nothing, while agents keep paying for a habit when a cheaper form of the same call reaches the same pass. Learn it from successes (LEARNING_MODEL §4, strategies): per (workspace, action), a form that is the habit plus flags, that always passed, and whose time to a result never reached the habit's; never one that is unsafe or skips a check. Built and unit-tested on synthetic actions (`test/learn/strategy.test.ts`: thin evidence, overlapping times, a failure, a check-skipping flag, another command: none; a habit that fails now and then for its own reasons still compares its passes), not on any benchmark world. The coding, support and ops worlds have no success-only families: every number there is unchanged (dev seeds, coding: identical to the digit; nothing forms).
+
+**Evaluation on the held-out studio world** (3 seeds × 40 days, `--cap --v2`, never traced while building), Twice before → after:
+
+| property | before | after | memory | memory + situational |
+|---|---|---|---|---|
+| Strategy sessions on the cheap strategy, k ≥ 5 ↑ | 23.2% | **43.4%** (44% / 32% / 53%) | 23.2% | 23.2% |
+| Negative-control sessions on the bad (check-skipping) one ↓ | 10.4% | 10.4% (never said) | 10.4% | 10.4% |
+| Tokens / strategy-family task, k ≥ 5 ↓ | 5301 | **5174** | 5736 | 5862 |
+| Repeat mistakes / opportunity ↓ | 0.824 | 0.824 | 1.05 | 1.01 |
+| False lesson rate | 0% | 0% | 0% | 0% |
+| Context tokens / task | 56.1 | 59.8 | 162 | 307 |
+
+The agents' own habit picks the cheap form 20% of the time; a line followed half the time lifts that to about 60% once learned, which takes a few sessions of the cheap form (at 20%, about 15 sessions of the task), hence 43% over 40 days. The token saving is small in this lab's cost model (the full suite adds about 1,100 tokens to the session); the property it measures, positive strategy reuse without pushing the negative control, moves from zero to a clear gain in all three seeds, and no memory arm moves it at all.
