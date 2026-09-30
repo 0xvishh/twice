@@ -59,6 +59,8 @@ export interface ArmContext {
  * Only the Twice arm probes: a memory layer stores and retrieves text, it has no probes. */
 export interface WorldPort {
   probe?: (p: Probe) => ProbeResult;
+  /** A read-only call Twice makes itself (a declared check), answered from the world's state. */
+  call?: (c: Call) => string;
 }
 
 export type ArmFactory = (ctx: ArmContext) => Arm;

@@ -61,8 +61,22 @@ export type Probe =
   | { kind: 'tcp'; host: string; port: number }
   | { kind: 'binary'; name: string; cwd: string }
   | { kind: 'path'; path: string }
-  | { kind: 'env'; name: string; cwd: string };
+  | { kind: 'env'; name: string; cwd: string }
+  /** A check the user declared (a read-only tool call, an allowlisted GET): the caller runs it
+   * before decide() and answers for it by id. */
+  | { kind: 'declared'; id: string };
 export type ProbeResult = 'present' | 'absent' | undefined;
+/** A user-declared probe (LEARNING_MODEL §7, declared probes): when a lesson about `when`
+ * (an action key) with this cause (and detail) is about to deny or speak, this check says whether
+ * the condition holds for the call at hand. Declared by the user, never taken from error text. */
+export interface DeclaredProbe {
+  id: string;
+  when: string;
+  cause?: string;
+  detail?: string;
+  /** What is checked, in Twice's words (`crm/get_account_status`). */
+  how: string;
+}
 export interface DecideOptions {
   /** ISO time of the hook call; the only clock decide() reads. */
   now: string;
@@ -72,6 +86,11 @@ export interface DecideOptions {
   runtime?: Runtime;
   /** A declared workspace key (the proxy's and SDK's namespace); default: cwd's git toplevel. */
   workspace?: string;
+  /** Only lessons about tools named with this prefix go in the brief (a proxy fronts one MCP
+   * server: `mcp__crm__`); default: every lesson here. */
+  scope?: string;
+  /** Probes the user declared for this workspace; `probe` answers them (pre-action only). */
+  declared?: DeclaredProbe[];
 }
 
 const BRIEF_CHARS = 1500;
@@ -90,7 +109,14 @@ const SAFE_ID = /^[\w.-]{1,128}$/;
 /** Probe time per PreToolUse, by worst case (a TCP probe's timeout), so the budget is exact and
  * deterministic: one TCP probe and a few filesystem ones at most. */
 const PROBE_BUDGET_MS = 50;
-const PROBE_COST_MS: Record<Probe['kind'], number> = { tcp: 30, binary: 2, path: 1, env: 2 };
+const PROBE_COST_MS: Record<Probe['kind'], number> = {
+  tcp: 30,
+  binary: 2,
+  path: 1,
+  env: 2,
+  // run by the caller before decide(), within its own budget
+  declared: 0,
+};
 const FIRM = new Set(['verified', 'active']);
 const SPEAKS = new Set(['context', 'steer']);
 /** Tools that only read: the only ones a rewrite may touch (THREAT_MODEL.md). */
@@ -126,6 +152,8 @@ interface Ctx {
   sid: string;
   ws: string;
   runtime: Runtime;
+  scope: string;
+  declared: DeclaredProbe[];
   input: Json;
   probe: (p: Probe) => ProbeResult;
   /** Probe milliseconds left in this hook call. */
@@ -186,6 +214,8 @@ export function decide(db: DatabaseSync, hookInput: unknown, opts: DecideOptions
       sid,
       ws: opts.workspace || workspaceOf(cwd),
       runtime: opts.runtime ?? 'claude-code',
+      scope: opts.scope ?? '',
+      declared: opts.declared ?? [],
       input: hookInput,
       probe: opts.probe ?? realProbe,
       budget: PROBE_BUDGET_MS,
@@ -376,6 +406,7 @@ function proactiveLessons(c: Ctx): CellView[] {
   return keys
     .flatMap((k) => cellsForAction(c.db, c.ws, c.runtime, k, c.now))
     .filter((x) => firm(x) && SPEAKS.has(x.level) && rateOf(x) >= PROACTIVE_BASE_RATE)
+    .filter((x) => display(x.lesson.actionKey).startsWith(c.scope))
     .sort((x, y) => rateOf(y) - rateOf(x) || (x.lessonId < y.lessonId ? -1 : 1));
 }
 
@@ -1188,6 +1219,22 @@ function probeFor(
 ): { probe: Probe; what: string; how: string } | undefined {
   const d = detailOf(l);
   const cwd = str(c.input.cwd);
+  // A check the user declared for this action and cause: it sees the call's own target, so only
+  // before a call (never on a prompt, where there is no call yet).
+  const declared = c.declared.find(
+    (x) =>
+      x.when === l.actionKey &&
+      (!x.cause || x.cause === l.causeClass) &&
+      (!x.detail || x.detail === l.causeDetail),
+  );
+  if (declared) {
+    if (str(c.input.hook_event_name) !== 'PreToolUse') return undefined;
+    return {
+      probe: { kind: 'declared', id: declared.id },
+      what: `${causeText(l)} holds for this call`,
+      how: declared.how,
+    };
+  }
   if (l.causeClass === 'service-unavailable') {
     // Only a local service (`:5432`): a detail that names a remote host (`db:5432`) is not probed.
     const port = Number(/^:(\d{2,5})\b/.exec(d)?.[1]);
@@ -1298,6 +1345,7 @@ function toolDirs(cwd: string): string[] {
 /** Real probes: TCP connect (30 ms), PATH and project tool lookup, path existence, an environment
  * variable (this process's environment, then a key in the workspace's .env files). */
 export function realProbe(p: Probe): ProbeResult {
+  if (p.kind === 'declared') return undefined; // the caller runs declared checks
   if (p.kind === 'path') return existsSync(p.path) ? 'absent' : 'present';
   if (p.kind === 'env') {
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(p.name)) return undefined;

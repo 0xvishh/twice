@@ -32,7 +32,9 @@ export async function serveCrm(input: Readable, output: Writable, licensed = tru
           id: m.id,
           result: { content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) },
         });
-      if (name === 'revoke_license') {
+      if (name === 'get_license') {
+        text(active ? '{"license":"active"}' : '{"license":"none"}');
+      } else if (name === 'revoke_license') {
         active = false;
         text('license revoked');
       } else if (name === 'refund') {

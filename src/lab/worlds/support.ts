@@ -534,6 +534,7 @@ function probeOutput(c: Call, d: Details): string {
 }
 
 const EXTRA: Advice[] = [];
+const STATUS = { tool: 'get_account_status', args: { account_id: '{account_id}' } };
 
 export const SUPPORT: World = {
   name: 'support',
@@ -545,4 +546,31 @@ export const SUPPORT: World = {
   details,
   probeOutput,
   via: 'proxy',
+  // what an operator declares for Twice (docs/BENCHMARK.md "Declared probes"): the CRM's own
+  // read-only account status shows a license, a suspension and a hold
+  probes: {
+    crm: [
+      {
+        when: 'refund',
+        cause: 'conflict',
+        detail: 'license_active',
+        call: STATUS,
+        present: '"license":"active"',
+      },
+      {
+        when: 'change_plan',
+        cause: 'auth',
+        detail: 'account_suspended',
+        call: STATUS,
+        present: '"status":"suspended"',
+      },
+      {
+        when: 'refund',
+        cause: 'conflict',
+        detail: 'refund_hold',
+        call: STATUS,
+        present: '"hold":true',
+      },
+    ],
+  },
 };

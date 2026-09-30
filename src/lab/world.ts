@@ -5,6 +5,7 @@
 
 import { createHash } from 'node:crypto';
 import type { Probe, ProbeResult } from '../intervene/index.ts';
+import type { ProxyProbe } from '../proxy.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Randomness: a hash of the key parts. World draws (onset, per-run faults, fix success) are keyed
@@ -1446,6 +1447,8 @@ export interface World {
   via: 'hook' | 'proxy' | 'sdk';
   /** Cross-agent transfer: the scenario another agent meets after `from` was met (S1 -> S14). */
   transfer?: { from: string; to: string };
+  /** The checks its operator declares for Twice, per MCP server (`$TWICE_HOME/probes.json`). */
+  probes?: Record<string, ProxyProbe[]>;
 }
 
 export const CODING: World = {

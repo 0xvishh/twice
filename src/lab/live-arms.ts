@@ -13,9 +13,9 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
-import { proxy } from '../proxy.ts';
+import { fill, proxy } from '../proxy.ts';
 import { openTwice, type TwiceSession } from '../sdk.ts';
-import type { Arm, ArmContext, HookEvent, HookInput, HookOutput } from './arms.ts';
+import type { Arm, ArmContext, HookEvent, HookInput, HookOutput, WorldPort } from './arms.ts';
 import type { Agent } from './world.ts';
 
 type Json = Record<string, unknown>;
@@ -57,13 +57,23 @@ interface Conn {
   close(): Promise<void>;
 }
 
-function connect(server: string, o: Parameters<typeof proxy>[4]): Conn {
+function connect(server: string, o: Parameters<typeof proxy>[4], world?: WorldPort): Conn {
   const [cin, cout, sin, sout] = [0, 1, 2, 3].map(() => new PassThrough()) as PassThrough[] &
     [PassThrough, PassThrough, PassThrough, PassThrough];
   const waiting = new Map<number, (x: { from: 'client' | 'server'; m: Json }) => void>();
   const early = new Map<number, { from: 'client' | 'server'; m: Json }>();
   const deliver = (from: 'client' | 'server', line: string) => {
     const m: unknown = JSON.parse(line);
+    // the proxy's own read-only check: the stub server answers it from the world's state
+    if (from === 'server' && isObj(m) && typeof m.id === 'string' && m.method === 'tools/call') {
+      const p = isObj(m.params) ? m.params : {};
+      const input = isObj(p.arguments) ? p.arguments : {};
+      const text = world?.call?.({ tool: `mcp__${server}__${String(p.name)}`, input }) ?? '';
+      sout.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } })}\n`,
+      );
+      return;
+    }
     if (!isObj(m) || typeof m.id !== 'number') return;
     // the stub server answers initialize itself
     if (from === 'server' && m.method === 'initialize') {
@@ -119,13 +129,19 @@ export function twiceProxyArm(ctx: ArmContext): Arm {
   const open = new Map<string, { conn: Conn; id: number }>();
   /** Connect to `server` for session `sid`: the initialize handshake; the brief it returns. */
   const start = async (sid: string, cwd: string, server: string): Promise<string[]> => {
-    const c = connect(server, {
-      workspace: cwd,
-      ledgerPath,
-      sessionId: `${sid}.${server}`,
-      now: () => ctx.clock.now,
-      probe: (p) => ctx.world?.probe?.(p),
-    });
+    // one client process: its proxies share the session (src/proxy.ts clientSession)
+    const c = connect(
+      server,
+      {
+        workspace: cwd,
+        ledgerPath,
+        sessionId: sid,
+        now: () => ctx.clock.now,
+        probe: (p) => ctx.world?.probe?.(p),
+        probes: w?.probes?.[server] ?? [],
+      },
+      ctx.world,
+    );
     conns.set(server, c);
     const id = ++seq;
     c.send({
@@ -221,6 +237,27 @@ export function twiceSdkArm(ctx: ArmContext): Arm {
           ledgerPath,
           now: () => ctx.clock.now,
           probe: (p) => ctx.world?.probe?.(p),
+          // the same declarations, as the host app's own checks
+          probes: Object.entries(ctx.def?.probes ?? {}).flatMap(([server, list]) =>
+            list.flatMap((d) =>
+              d.call
+                ? [
+                    {
+                      when: `${server}/${d.when}`,
+                      ...(d.cause ? { cause: d.cause } : {}),
+                      ...(d.detail ? { detail: d.detail } : {}),
+                      name: `${server}/${d.call.tool}`,
+                      check: (args: Record<string, unknown>) => {
+                        const tool = `mcp__${server}__${d.call?.tool}`;
+                        const input = fill(d.call?.args ?? {}, args) as Record<string, unknown>;
+                        const text = ctx.world?.call?.({ tool, input });
+                        return text === undefined ? undefined : new RegExp(d.present).test(text);
+                      },
+                    },
+                  ]
+                : [],
+            ),
+          ),
         });
         byWorkspace.set(ws, twice);
       }

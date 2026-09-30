@@ -31,7 +31,7 @@ import { WORLDS } from './lab/worlds/index.ts';
 import { why } from './learn/index.ts';
 import { defaultLedgerPath, type Ledger, openLedger } from './ledger/index.ts';
 import { serve } from './mcp.ts';
-import { runProxy } from './proxy.ts';
+import { clientSession, runProxy } from './proxy.ts';
 import { renderJson, renderText, renderWhy } from './render.ts';
 import { renderReport, report } from './report.ts';
 import { scan } from './scan.ts';
@@ -89,6 +89,7 @@ Options:
                        SUPERMEMORY_API_KEY); without it, the tapes are replayed
   --workspace <ns>     proxy: the workspace (namespace) lessons belong to (default: cwd's repo)
   --name <server>      proxy: the server's name in tool keys (default: its serverInfo.name)
+  --probes <file>      proxy: checks you declare per server (default: $TWICE_HOME/probes.json)
   --tag <name>         bench --live: remote namespace tag (default: lab)
   --resume             bench --live: continue an interrupted recording (same settings)
   -v, --version
@@ -117,6 +118,7 @@ const { values, positionals } = parseArgs({
     via: { type: 'string' },
     agent: { type: 'string', default: 'claude-code' },
     name: { type: 'string' },
+    probes: { type: 'string' },
     arms: { type: 'string', default: 'none,memory,twice' },
     tapes: { type: 'string' },
     live: { type: 'boolean', default: false },
@@ -152,8 +154,11 @@ if (values.version) {
 } else if (cmd === 'mcp') {
   await serve(process.stdin, process.stdout, { cwd: process.cwd(), version: version() });
 } else if (cmd === 'proxy') {
+  const probesFile = values.probes ?? join(dirname(defaultLedgerPath()), 'probes.json');
   const code = await runProxy(positionals.slice(1), {
     workspace: values.workspace ?? workspaceOf(process.cwd()),
+    sessionId: clientSession(),
+    probesFile,
     ...(values.name ? { name: values.name } : {}),
   }).catch((e: Error) => fail(e.message));
   process.exit(code);

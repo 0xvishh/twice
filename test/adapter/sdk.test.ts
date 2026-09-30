@@ -125,3 +125,54 @@ test('sdk: a returned failure (failed option) is observed and its hint delivered
   );
   twice.close();
 });
+
+test('sdk: a check the host declares denies before the call while it sees the condition', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'twice-sdk-'));
+  let t = Date.UTC(2026, 8, 1, 9);
+  let down = true;
+  const seen: Record<string, unknown>[] = [];
+  const twice = openTwice({
+    workspace: 'ops',
+    ledgerPath: join(home, 'twice.db'),
+    now: () => {
+      t += 60_000;
+      return new Date(t).toISOString();
+    },
+    probes: [
+      {
+        when: 'deploy/release',
+        cause: 'service-unavailable',
+        name: 'deploy/get_release_checks',
+        check: (args) => {
+          seen.push(args);
+          return down;
+        },
+      },
+    ],
+  });
+  const outcomes: string[] = [];
+  for (const sid of ['a', 'b', 'c']) {
+    down = sid !== 'c'; // in session c the dependency is healthy: no deny, the release just runs
+    const s = twice.session(sid);
+    const release = s.guard('deploy/release', async (_: { service: string }) => {
+      if (down) throw Object.assign(new Error('dependency payments-db unhealthy'), { status: 503 });
+      return 'released';
+    });
+    const restart = s.guard('ops/restart', async (_: { service: string }) => {
+      down = false;
+      return 'ok';
+    });
+    try {
+      outcomes.push(await release({ service: 'api' }));
+    } catch (e) {
+      outcomes.push((e as Error).name);
+    }
+    await restart({ service: 'payments-db' });
+    await release({ service: 'api' });
+    s.end();
+    t += 86_400_000;
+  }
+  assert.deepEqual(outcomes, ['Error', 'TwiceDenied', 'released']);
+  assert.deepEqual(seen[0], { service: 'api' }, 'the check sees the call');
+  twice.close();
+});

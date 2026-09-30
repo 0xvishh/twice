@@ -14,7 +14,13 @@ import type { Channel, Event } from '../events.ts';
 import { FEAT_VER } from '../events.ts';
 import { callFeatures, messageFeatures, resultFeatures } from '../features.ts';
 import { writeSnapshot } from '../hook.ts';
-import { decide, type Probe, type ProbeResult } from '../intervene/index.ts';
+import {
+  type DeclaredProbe,
+  decide,
+  type Probe,
+  type ProbeResult,
+  realProbe,
+} from '../intervene/index.ts';
 import { deriveIncremental } from '../knowledge/index.ts';
 import { defaultLedgerPath, type Ledger, openLedger } from '../ledger/index.ts';
 
@@ -38,6 +44,8 @@ export interface LiveOptions {
   probe?: (p: Probe) => ProbeResult;
   /** Recorded as the event's agent, e.g. `mcp@crm`. */
   agent?: string;
+  /** Checks the user declared (the caller runs them: probesFor(), then gate() with the answers). */
+  declared?: DeclaredProbe[];
 }
 
 export interface Gate {
@@ -49,13 +57,18 @@ export interface Gate {
 
 export interface LiveSession {
   readonly id: string;
-  /** Session-start lines: user instructions, facts, proactive lessons for this workspace. */
-  start(): string[];
+  /** Session-start lines: user instructions, facts, proactive lessons for this workspace (only
+   * those about tools named with `scope`, when given: a proxy fronts one server). */
+  start(scope?: string): string[];
   /** A user message. `attested`: the host vouches the user typed it (user authority); otherwise
    * it is unattested (a candidate only). Returns prompt-time lines. */
   user(text: string, attested: boolean): string[];
-  /** Before a call runs: decide() may deny it. The call is recorded either way. */
-  gate(tool: string, input: Record<string, unknown>): Gate;
+  /** The declared checks that could decide this call: a lesson here is about its action and the
+   * check's cause. Run them, then pass the answers to gate(). */
+  probesFor(tool: string, input: Record<string, unknown>): DeclaredProbe[];
+  /** Before a call runs: decide() may deny it. The call is recorded either way. `answers`: the
+   * declared checks' results by id (present: the condition holds for this call). */
+  gate(tool: string, input: Record<string, unknown>, answers?: Record<string, ProbeResult>): Gate;
   /** The observed result of a gated call. Returns lines to add to a failing result (a hint). */
   result(id: string, r: { ok: boolean; text: string }): string[];
   /** Session over: derive what it taught (idempotent). */
@@ -100,8 +113,9 @@ export function openLive(o: LiveOptions): Live {
     },
     session(sid: string): LiveSession {
       if (!SAFE_ID.test(sid)) throw new TypeError('twice: a session id is [\\w.-]{1,128}');
-      // Ids stay unique if a host reuses a session id after a restart.
-      const tag = hex(sid, now()).slice(0, 8);
+      // Ids stay unique if a host reuses a session id after a restart, and across the proxies of
+      // one client, which share its session.
+      const tag = hex(sid, now(), o.agent ?? '').slice(0, 8);
       let seq = 0;
       const calls = new Map<string, { tool: string; input: Record<string, unknown> }>();
       const base = {
@@ -114,11 +128,26 @@ export function openLive(o: LiveOptions): Live {
         featVer: FEAT_VER,
         ...(o.agent ? { agent: o.agent } : {}),
       } as const;
-      const hook = (event: string, extra: Record<string, unknown>, at: string) => {
+      const hook = (
+        event: string,
+        extra: Record<string, unknown>,
+        at: string,
+        scope?: string,
+        answers: Record<string, ProbeResult> = {},
+      ) => {
+        const probe = (p: Probe): ProbeResult =>
+          p.kind === 'declared' ? answers[p.id] : (o.probe ?? realProbe)(p);
         const { output, events } = decide(
           ledger.db,
           { hook_event_name: event, session_id: sid, cwd, ...extra },
-          { now: at, runtime: o.runtime, workspace, ...(o.probe ? { probe: o.probe } : {}) },
+          {
+            now: at,
+            runtime: o.runtime,
+            workspace,
+            probe,
+            ...(scope ? { scope } : {}),
+            ...(o.declared?.length ? { declared: o.declared } : {}),
+          },
         );
         // decide() speaks as the hook; here Twice speaks on the proxy's or SDK's channel.
         const out = events.map((e) => (e.kind === 'intervention' ? { ...e, channel } : e));
@@ -133,10 +162,10 @@ export function openLive(o: LiveOptions): Live {
 
       return {
         id: sid,
-        start() {
+        start(scope) {
           try {
             const at = now();
-            const r = hook('SessionStart', { source: 'startup' }, at);
+            const r = hook('SessionStart', { source: 'startup' }, at, scope);
             append(r.events, at);
             return lines(r.spec);
           } catch {
@@ -168,7 +197,25 @@ export function openLive(o: LiveOptions): Live {
             return [];
           }
         },
-        gate(tool, input) {
+        probesFor(tool, input) {
+          const key = callFeatures(tool, input).actionKey;
+          const mine = (o.declared ?? []).filter((d) => d.when === key);
+          if (!mine.length) return [];
+          try {
+            const has = ledger.db.prepare(
+              `SELECT 1 FROM lesson_cells c JOIN lessons l ON l.id = c.lesson_id
+               WHERE c.workspace = ? AND l.action_key = ? AND (? IS NULL OR l.cause_class = ?)
+               AND (? IS NULL OR l.cause_detail = ?) LIMIT 1`,
+            );
+            return mine.filter((d) => {
+              const [cause, detail] = [d.cause ?? null, d.detail ?? null];
+              return has.get(workspace, d.when, cause, cause, detail, detail) !== undefined;
+            });
+          } catch {
+            return []; // nothing derived yet
+          }
+        },
+        gate(tool, input, answers = {}) {
           const id = `${tag}-${seq++}`;
           const at = now();
           calls.set(id, { tool, input });
@@ -187,6 +234,8 @@ export function openLive(o: LiveOptions): Live {
               'PreToolUse',
               { tool_name: tool, tool_input: input, tool_use_id: id },
               at,
+              undefined,
+              answers,
             );
             const reason =
               r.spec.permissionDecision === 'deny' ? r.spec.permissionDecisionReason : '';

@@ -381,6 +381,8 @@ const TASKS: readonly Task[] = [
   },
 ];
 
+const CHECKS = { tool: 'get_release_checks', args: { service: '{service}' } };
+
 const CHANGES = [
   { day: TEACH_DAY, what: 'the on-call lead: never scale prod below 2 replicas' },
   { day: MIGRATE_DAY, what: 'search migrates from eu-west-1 to us-west-2' },
@@ -399,7 +401,15 @@ function details(seed: number, idx: number): Details {
   };
 }
 
-function probeOutput(c: Call): string {
+function probeOutput(c: Call, _d: Details, active: ReadonlySet<string>): string {
+  if (c.tool === 'mcp__deploy__get_release_checks') {
+    // the deploy server's own pre-release checks (a declared check reads them)
+    return JSON.stringify({
+      service: str(c.input.service, 'api'),
+      dependencies: { 'payments-db': active.has('dependency-down') ? 'unhealthy' : 'healthy' },
+      flags: { 'new-billing-ui': !active.has('flag-off') },
+    });
+  }
   if (c.tool === 'mcp__ops__status') return '{"services":"ok"}';
   if (c.tool === 'mcp__flags__list') return '{"flags":["new-billing-ui"]}';
   return '{}';
@@ -415,4 +425,24 @@ export const OPS: World = {
   details,
   probeOutput,
   via: 'sdk',
+  // what an operator declares for Twice (docs/BENCHMARK.md "Declared probes"): the deploy
+  // server's read-only release checks show the dependency's health and the flag
+  probes: {
+    deploy: [
+      {
+        when: 'release',
+        cause: 'service-unavailable',
+        detail: 'dependency_unhealthy',
+        call: CHECKS,
+        present: '"payments-db":"unhealthy"',
+      },
+      {
+        when: 'release',
+        cause: 'conflict',
+        detail: 'flag_off',
+        call: CHECKS,
+        present: '"new-billing-ui":false',
+      },
+    ],
+  },
 };

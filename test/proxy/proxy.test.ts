@@ -3,14 +3,14 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { deriveIncremental } from '../../src/knowledge/index.ts';
 import { openLedger } from '../../src/ledger/index.ts';
-import { proxy } from '../../src/proxy.ts';
+import { loadProbes, type ProxyProbe, proxy } from '../../src/proxy.ts';
 import { cli } from '../learn/build.ts';
 import { ACTIVE, serveCrm } from './crm-server.ts';
 
@@ -33,7 +33,12 @@ const texts = (m: Msg | undefined) =>
   ((m?.result?.content as { text: string }[] | undefined) ?? []).map((b) => b.text);
 
 /** One client connection through the proxy to a fresh CRM server, on a simulated clock. */
-async function connect(home: string, at: number, sid: string): Promise<Map<number, Msg>> {
+async function connect(
+  home: string,
+  at: number,
+  sid: string,
+  probes: ProxyProbe[] = [],
+): Promise<Map<number, Msg>> {
   const [cin, cout, sin, sout] = [0, 1, 2, 3].map(() => new PassThrough());
   const out: string[] = [];
   cout?.on('data', (b: Buffer) => out.push(b.toString()));
@@ -48,6 +53,7 @@ async function connect(home: string, at: number, sid: string): Promise<Map<numbe
       workspace: 'support',
       ledgerPath: join(home, 'twice.db'),
       sessionId: sid,
+      probes,
       now: () => {
         t += 60_000;
         return new Date(t).toISOString();
@@ -168,4 +174,50 @@ test('proxy (spawned): fails open when the ledger cannot open; the exit code is 
     },
   );
   assert.equal(gone.status, 3);
+});
+
+test('proxy: a declared check (a read-only tool on the same server) denies while it sees the condition', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'twice-proxy-'));
+  const day = 86_400_000;
+  const t0 = Date.UTC(2026, 8, 1, 9);
+  // learn the lesson first (two sessions), then declare the check
+  await connect(home, t0, 'q1');
+  const probes = [
+    {
+      when: 'refund',
+      cause: 'conflict',
+      call: { tool: 'get_license', args: { account_id: '{account_id}' } },
+      present: 'active',
+    },
+    { when: 'refund', call: { tool: 'delete_license' }, present: 'x' },
+  ];
+  const r = await connect(home, t0 + day, 'q2', probes);
+  const denied = r.get(2);
+  assert.equal(denied?.result?.isError, true);
+  assert.match(
+    texts(denied)[0] ?? '',
+    /^\[twice:l-[\w-]+\] Conflict holds for this call right now \(probe: crm\/get_license\)\. Run `mcp__crm__revoke_license/,
+  );
+  assert.deepEqual(texts(r.get(4)), ['refund issued']);
+});
+
+test('proxy: probes files keep only checks that read', () => {
+  const home = mkdtempSync(join(tmpdir(), 'twice-proxy-'));
+  const file = join(home, 'probes.json');
+  writeFileSync(
+    file,
+    JSON.stringify({
+      crm: [
+        { when: 'refund', call: { tool: 'get_account_status' }, present: 'x' },
+        { when: 'refund', call: { tool: 'revoke_license' }, present: 'x' },
+        { when: 'refund', get: 'https://status.example/{account_id}', present: 'x' },
+        { when: 'refund', get: 'file:///etc/passwd', present: 'x' },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    loadProbes(file, 'crm').map((p) => p.call?.tool ?? p.get),
+    ['get_account_status', 'https://status.example/{account_id}'],
+  );
+  assert.deepEqual(loadProbes(file, 'billing'), []);
 });

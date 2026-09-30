@@ -16,8 +16,47 @@
 // is never authority. Python agents: run their MCP tools through `twice proxy`.
 
 import { type LiveOptions, type LiveSession, openLive, toolName } from './adapters/live.ts';
+import { callFeatures } from './features.ts';
+import type { ProbeResult } from './intervene/index.ts';
 
-export interface TwiceOptions extends Omit<LiveOptions, 'runtime'> {}
+/** A declared check's answer: within PROBE_MS, and a throw is unknown (fail open). */
+async function ask(p: SdkProbe, args: Record<string, unknown>): Promise<ProbeResult> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const r = await Promise.race([
+      Promise.resolve().then(() => p.check(args)),
+      new Promise<undefined>((done) => {
+        timer = setTimeout(() => done(undefined), PROBE_MS);
+      }),
+    ]);
+    return r === true ? 'present' : r === false ? 'absent' : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A check you declare for a condition no failure text can prove, run before a call Twice would
+ * deny or speak about: `check` sees the call's arguments and says whether the condition holds
+ * (true), does not (false), or can't tell (undefined). Read-only, yours: never from error text. */
+export interface SdkProbe {
+  /** The tool it guards, as guard() names it: `server/tool` or `tool`. */
+  when: string;
+  /** Only for lessons with this cause class (and detail), e.g. `auth`, `account_suspended`. */
+  cause?: string;
+  detail?: string;
+  /** What it checks, in Twice's words (default: the tool). */
+  name?: string;
+  check: (args: Record<string, unknown>) => boolean | undefined | Promise<boolean | undefined>;
+}
+
+export interface TwiceOptions extends Omit<LiveOptions, 'runtime' | 'declared'> {
+  probes?: SdkProbe[];
+}
+
+/** A declared check gets this long; past it the answer is unknown (nothing is denied). */
+const PROBE_MS = 1000;
 
 /** Thrown by a guarded tool that Twice denied. Its message is what the model should see. */
 export class TwiceDenied extends Error {
@@ -88,8 +127,22 @@ const asText = (v: unknown): string => {
   }
 };
 
+const keyOf = (name: string) => {
+  const [server, tool] = name.includes('/') ? name.split('/', 2) : ['app', name];
+  return toolName(server ?? 'app', tool ?? name);
+};
+
 export function openTwice(o: TwiceOptions): Twice {
-  const live = openLive({ ...o, runtime: 'sdk' });
+  const probes = (o.probes ?? []).map((p, i) => ({ ...p, id: `sdk${i}` }));
+  const declared = probes.map((p) => ({
+    id: p.id,
+    when: callFeatures(keyOf(p.when), {}).actionKey ?? '',
+    ...(p.cause ? { cause: p.cause } : {}),
+    ...(p.detail ? { detail: p.detail } : {}),
+    how: p.name ?? p.when,
+  }));
+  const { probes: _, ...rest } = o;
+  const live = openLive({ ...rest, runtime: 'sdk', declared });
   return {
     close: () => live.close(),
     session(id: string): TwiceSession {
@@ -103,10 +156,14 @@ export function openTwice(o: TwiceOptions): Twice {
         },
         user: (text, u) => s.user(text, u.attested === true),
         guard(name, fn, g = {}) {
-          const [server, tool] = name.includes('/') ? name.split('/', 2) : ['app', name];
-          const key = toolName(server ?? 'app', tool ?? name);
+          const key = keyOf(name);
           return async (args) => {
-            const gate = s.gate(key, args);
+            const answers: Record<string, ProbeResult> = {};
+            for (const d of s.probesFor(key, args)) {
+              const p = probes.find((x) => x.id === d.id);
+              if (p) answers[d.id] = await ask(p, args);
+            }
+            const gate = s.gate(key, args, answers);
             if (gate.deny) throw new TwiceDenied(gate.deny);
             let result: Awaited<ReturnType<typeof fn>>;
             try {

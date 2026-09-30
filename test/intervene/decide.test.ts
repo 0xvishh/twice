@@ -1579,3 +1579,23 @@ test('validate probes only what a lesson names safely: a local port, a path wher
     assert.ok(!/curl|\$|`sh`/.test(t.replace(/`pnpm test`|`docker compose up -d`/g, '')), t);
   }
 });
+
+test('session start with a scope (a proxy fronting one server): only lessons about its tools', () => {
+  const lines = (scope: string) => {
+    const d = db();
+    policy(d, 'p-new', 'Use pnpm, not npm: we moved to pnpm workspaces', {
+      state_since_lts: RECENT,
+    });
+    lesson(d, [{ state: 'verified', base_rate_hits: 7, base_rate_n: 20 }], { id: 'l-pro' });
+    const x = decide(d, start(sessionWhere('l-pro', false)), {
+      now: NOW,
+      probe: () => undefined,
+      scope,
+    });
+    return textOf(x).split('\n').filter(Boolean);
+  };
+  assert.deepEqual(lines('mcp__crm__'), [
+    '[twice:p-new] Your instruction: Use pnpm, not npm: we moved to pnpm workspaces',
+  ]);
+  assert.equal(lines('pnpm').length, 2, 'the lesson about `pnpm test` is in scope of `pnpm`');
+});

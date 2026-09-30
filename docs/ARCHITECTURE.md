@@ -51,7 +51,7 @@ A fact is not a lesson, a lesson is not a procedure, a procedure is not a policy
 ## Canonical model (portability)
 
 Runtimes are adapters. Each one normalizes its native trace into canonical `Event`s. An event carries:
-- `runtime` (claude-code, codex, lab, mcp, sdk) and `channel` (how the event reached Twice, which decides authority)
+- `runtime` (claude-code, codex, gemini, lab, mcp, sdk) and `channel` (how the event reached Twice, which decides authority: `proxy` and `sdk` for calls observed in the call path, `sdk-user` for the host app's attested user input)
 - `agent` and `model`
 - the `workspace` key
 - `actor` (user, agent, tool, environment, twice), `kind` and `provenance`
@@ -61,6 +61,7 @@ Tool events carry frozen features:
 - `action_key` such as `shell:pnpm test` or `mcp:browser/navigate`, with commands unwrapped from `bash -lc`
 - `outcome`, `exit_code`
 - normalized error, `cause_class` and `cause_detail`
+- for an MCP (proxy, SDK) call, its arguments as `key=value` tokens in `cmd_norm`, ids masked (so `api_version=v1` → `v2` is a variant, another account id is not)
 
 A lesson learned in Claude Code therefore matches the same situation in Codex. Only shell and MCP lessons transfer across runtimes; harness-internal tools stay runtime-scoped. Nothing downstream of the adapter reads a vendor format.
 
@@ -96,7 +97,7 @@ Levels, weakest first:
 - `context`: inject a short lesson
 - `steer`: deny with the verified resolution; the agent retries
 - `rewrite`: change the action in transit; read-only tools only
-- `validate`: probe a precondition, deny only if unmet (safe lessons, from tentative on; the probe is the evidence). Probes check only what they can see locally (a loopback port, a path in the workspace, `/usr` or `/opt`, a project's tool dirs, a regular `.env`) and fail open otherwise
+- `validate`: probe a precondition, deny only if unmet (safe lessons, from tentative on; the probe is the evidence). Probes check only what they can see locally (a loopback port, a path in the workspace, `/usr` or `/opt`, a project's tool dirs, a regular `.env`), or what the user declared a read-only check for (proxy, SDK: below), and fail open otherwise
 - `block`: irreversible danger templates only
 
 Rewrite and block require approval.
@@ -104,6 +105,41 @@ Rewrite and block require approval.
 **Timing is part of the policy.** The default is **post_failure**: "known issue here; resolved N times by R". It needs no prediction, because the failure was observed. Proactive delivery (session start, prompt, pre_action) requires evidence that the failure is common (`base_rate`) or a live probe that confirms the condition. An unverified lesson (two independent units, common failure) speaks up front only on a prompt from which the ledger predicts the task runs the failing action, worded "not yet verified", and withdraws on the first sign the prediction wasn't needed (LEARNING_MODEL §6, §7). Levels **escalate on evidence**: an actionable context delivery that the agent ignored and then failed on becomes a steer. They never escalate on frequency.
 
 **Closing the loop honestly.** Every hook output carries a `[twice:<id>]` marker. When the transcript is ingested, results carrying that marker are **censored**: they are Twice's own interventions, not observations of the world, and never count as evidence. A deterministic 10% holdout and environment probes keep the "what happens without Twice" side of the comparison alive, so lessons can still go stale.
+
+## Integration tiers: any agent that acts
+
+Twice needs two things from a runtime: to see what the agent's tool calls did (observed outcomes are the only evidence, besides attested user statements) and to be in the path before a call (to deny it). Where it sits decides what it can do:
+
+| tier | how | sees | can deny before a call | post-failure hint | session-start brief | prompt-time context, user authority | verified on |
+|---|---|---|---|---|---|---|---|
+| **plugin / hook** | `twice install [--agent codex\|gemini]`: the agent's own hooks; learning from its own session log at the turn's end | every tool call and result, the user's prompts | **yes** | **yes** | **yes** | **yes** | Claude Code 2.1.285, Codex CLI 0.159.2, Gemini CLI 0.62.0 (real CLIs, below) |
+| **proxy** | `twice proxy -- <mcp server>`: an MCP server behind Twice | that server's tool calls and results | **yes** (an `isError` result) | **yes** (appended to the failing result) | **yes** (the initialize `instructions`) | **no**: MCP carries no user prompt, so no prompt-time context and no user authority | its tests (JSON-RPC over real pipes, a spawned server) and the support and ops worlds |
+| **SDK** | `import { openTwice } from 'twice/sdk'`: the host app wraps its tools in `guard()` | the host's tool calls and results, the user's turns the host passes | **yes** (throws `TwiceDenied`) | **yes** (on the error, or `onHint`) | **yes** (`context()`) | **yes**: `user(text, {attested: true})`; the host app is the trust boundary | its tests and the support and ops worlds |
+| **MCP server** | `twice mcp`: tools the agent may call (`recall`, `teach`, …) | only what the agent chooses to tell it | no | no | no | agent-relayed teaching: candidates only | its tests |
+| **backfill** | `twice ingest` of Claude Code, Codex and Gemini CLI logs | past sessions | no | no | no | unattested: candidates only | real Claude Code transcripts; Codex and Gemini logs from real runs |
+
+Cursor: its hooks are documented (`~/.cursor/hooks.json`: `preToolUse`, `postToolUse`, `postToolUseFailure`, …) but a turn can't run here without its backend, so nothing is verified and it is not supported. Cursor also loads Claude Code's hooks file; there it sends its own event names (`preToolUse`), which Twice ignores (tested), so an existing Claude Code install does nothing in Cursor.
+
+Python agents: through `twice proxy` for their MCP tools; there is no Python SDK yet.
+
+**Declared probes** (LEARNING_MODEL §7): on the proxy and SDK tiers the user can declare a check for a condition no failure text can prove (a license, a suspension, a dependency's health, a flag): a read-only tool of the same MCP server, or an allowlisted HTTP GET, in `$TWICE_HOME/probes.json` (`{"<server>": [{"when": "refund", "cause": "conflict", "call": {"tool": "get_account_status", "args": {"account_id": "{account_id}"}}, "present": "\"license\":\"active\""}]}`); in the SDK, `openTwice({ probes: [{ when, cause, check(args) }] })`. Twice runs it only before a call that a lesson about that action and cause would deny, and only its answer (present, absent, unknown) reaches `decide()`, which treats it as it treats a built-in probe. A check whose tool doesn't read by name (`get`, `list`, `status`, …) or whose URL isn't http(s) is dropped; nothing is ever probed from error text.
+
+## Proxy (`twice proxy`)
+
+A pass-through between an MCP client and the server it spawns, newline-delimited JSON-RPC 2.0 both ways (`src/proxy.ts`). Every `tools/call` goes through the live adapter (`src/adapters/live.ts`): the call and its result become canonical events (runtime `mcp`, channel `proxy`, provenance `agent-action` / `observed-outcome`), `decide()` runs unchanged on a Claude Code-shaped input, and a deny is answered to the client as the tool's result, so the server never sees the call. The workspace is declared (`--workspace`, default the cwd's repo). A session is the client's connection; the proxies one client process spawns (same parent pid and start time, Linux) share it, so a fix on one server for a failure on another is one incident; each proxy's brief carries only its own server's lessons. It fails open: a line it can't parse, a ledger that won't open, any error, passes through. Measured (`test/proxy/latency.test.ts`, a lesson naming the tool so `decide()` runs): p50 ~3 ms, p95 ~7 ms added per `tools/call` (budget 30 ms).
+
+## SDK (`twice/sdk`)
+
+`openTwice({ workspace, probes? }).session(id)` gives `context()` (the brief), `user(text, { attested })`, `guard(name, fn, { failed?, onHint? })` and `end()` (`src/sdk.ts`, runtime `sdk`). `guard` gates each call (a deny throws `TwiceDenied` and `fn` never runs) and records its real outcome: a throw is a failure, its message gets the hint appended; `errorText()` gives the cause rules an error's HTTP status, message and explicit code. Learning happens at `end()`.
+
+## Hooks (Codex CLI, Gemini CLI)
+
+Verified by running the real CLIs (npm, Codex 0.159.2 and Gemini CLI 0.62.0) against a local mock model so their hooks fired and their logs were written for real, first with a hook that recorded every payload, then with Twice's own hooks installed by `twice install --agent …`: a lesson learned in session 1 (a missing tool, fixed by an install step) was said on the prompt of session 2 and denied the call before it ran ("Command blocked by PreToolUse hook: [twice:l-…] …" in Codex, "Tool execution blocked: [twice:…]" in Gemini); a flag variant learned in one session got its post-failure hint in the next; `twice lessons` counted each delivery followed. Both CLIs learned the same lesson ids (same features and action keys as Claude Code). `src/adapters/hooks.ts` translates:
+
+- **Codex** (`~/.codex/hooks.json`, the same shape as Claude Code's): SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop; `Bash {command}`, `apply_patch`, `mcp__<server>__<tool>`. There is no PostToolUseFailure: PostToolUse fires for a non-zero exit too, with the output alone, so Twice reads the call's exit code from the session's rollout (`item_completed`, already written when the hook runs); a failing MCP call fires no PostToolUse at all, so it is learned at Stop but gets no hint. Codex runs a new or changed hook only once the user trusts it in `/hooks`; `twice install` says so and does not bypass it.
+- **Gemini CLI** (`~/.gemini/settings.json`): SessionStart, BeforeAgent (the prompt), BeforeTool (deny: `{"decision":"deny","reason"}`), AfterTool (a shell failure is `Exit Code: N` in `llmContent`, status stays "success"; context goes back as `hookSpecificOutput.additionalContext`), AfterAgent and SessionEnd (the turn's and session's end: its log is ingested). Tools map to Claude Code's (`run_shell_command` → `Bash`, `mcp_<server>_<tool>` → `mcp__<server>__<tool>` via `mcp_context`); calls carry no id, so Twice derives one from the call. Rewrite is not offered (its `read_file` takes other arguments).
+
+At the turn's end each reads only its own log, of the session's name under its own directory (`$CODEX_HOME/sessions/**/rollout-*-<session_id>.jsonl`, `~/.gemini/tmp/*/chats/session-*-<id8>.jsonl`), whatever the hook input says.
 
 ## Hooks (Claude Code)
 
@@ -130,7 +166,7 @@ Twice has to beat arm 2 on behavior (BENCHMARK.md).
 
 ## Trust invariants
 
-1. **Provenance tiers are hard, and authority needs a channel.** Every event records its `channel`. User authority requires an attested channel: the live prompt hook or the CLI on a TTY. Backfilled transcript text is `user-said-unattested`, and MCP/SDK teaching is `agent-relayed`: both are candidates only. Text the agent *read* never creates knowledge. An LLM may propose; only evidence promotes.
+1. **Provenance tiers are hard, and authority needs a channel.** Every event records its `channel`. User authority requires an attested channel: the live prompt hook, the CLI on a TTY, or an SDK host's `user(text, { attested: true })` (the host app vouches for its own user, as the hook does). Backfilled transcript text and an SDK `user()` the host doesn't attest are `user-said-unattested`, and MCP teaching is `agent-relayed`: candidates only. The proxy never sees a user. Text the agent *read* never creates knowledge. An LLM may propose; only evidence promotes.
 2. **Learned policies only narrow.** Resolutions are safety-classified: bypass flags, privilege escalation, destructive commands, remote-code execution and weakened security settings are capped at `explain` forever and never exported. Getting past any denial (permission, classifier, sandbox, proxy, hook) is never a lesson. A rewrite never auto-approves a non-read-only tool.
 3. **Other agents' experience is a prior, not an authority.** It gives a capped prior in a new (workspace, runtime) cell and may produce a post-failure hint immediately: from another workspace once verified there, from another runtime of the same workspace (the same environment, another agent) from any deliverable cell, worded as unverified, and then the new cell starts at tentative on its own outcomes. Stronger levels need that cell's own outcomes, with one exception: a validate from another runtime's cell of the same workspace, where the live probe or the workspace's own record, not the other agent, is the evidence (LEARNING_MODEL §7).
 4. **Frequency is not truth.** Promotion requires held-out, independent, contrastive evidence on recovery attempts.
@@ -149,7 +185,7 @@ Performance budgets: pre-action p95 ≤ 80 ms including process start, with no d
 
 ```
 src/events.ts            canonical Event (L0 contract)
-src/adapters/            claude-code, lab (codex later)
+src/adapters/            claude-code, codex, gemini (logs), hooks (Codex/Gemini hook JSON), live (proxy/SDK core)
 src/ledger/              append-only ledger, invalidation events
 src/experience/          episode + incident segmentation (L1), costs
 src/knowledge/           typed stores for L2–L5, edges, evidence, lifecycle, rebuild
@@ -157,6 +193,7 @@ src/learn/               candidate extraction, contrastive verification, evidenc
 src/retrieve/            situation → candidates → rerank → budget
 src/intervene/           policy IR, levels, templates, compile targets (hooks, MCP, exports)
 src/lab/                 Learning Lab: environments, simulated agents, arms, benchmark, demo
+src/proxy.ts, src/sdk.ts  the MCP proxy and the TypeScript SDK (the live adapter's call paths)
 src/cli.ts, src/commands/
 ```
 

@@ -320,19 +320,19 @@ const CHECK =
 // `"statusCode": 409`, `409 Conflict`): the domain-neutral part of a failure, whatever the tool.
 const STATUS = [
   /\b(?:HTTP(?:\/[\d.]+)?|status(?:[ _-]?code)?"?\s*[:=]?|returned error:|response code:?)\s*([45]\d\d)\b(?![.:]\d)/i,
-  /\b([45]\d\d) (?:Unauthorized|Forbidden|Not Found|Gone|Conflict|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i,
+  /\b([45]\d\d) (?:Unauthorized|Forbidden|Not Found|Gone|Conflict|Locked|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i,
 ];
 /** An API's own error code (`"code": "license_active"`, `(code: flag_off)`, `error_code=E42`). */
 const ERROR_CODE = /\b(?:error[_.]?)?code["']?\s*[:=]\s*["']?([A-Za-z][\w.-]{1,63})/i;
 
-/** HTTP status -> cause class (LEARNING_MODEL §2): 401/403 auth, 404/410 wrong-location, 409
- * conflict, 429 and 5xx service-unavailable (usually transient: blind retries clear them, so they
+/** HTTP status -> cause class (LEARNING_MODEL §2): 401/403 auth, 404/410 wrong-location, 409 and
+ * 423 (Locked) conflict, 429 and 5xx service-unavailable (usually transient: blind retries clear them, so they
  * rarely verify). Other 4xx: none (the text decides). */
 function statusCause(redacted: string): CauseClass | undefined {
   const code = Number(STATUS.map((re) => re.exec(redacted)?.[1]).find(Boolean));
   if (code === 401 || code === 403) return 'auth';
   if (code === 404 || code === 410) return 'wrong-location';
-  if (code === 409) return 'conflict';
+  if (code === 409 || code === 423) return 'conflict';
   if (code === 429 || (code >= 500 && code <= 599)) return 'service-unavailable';
   return undefined;
 }

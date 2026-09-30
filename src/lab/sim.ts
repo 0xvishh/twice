@@ -14,6 +14,7 @@ import {
   CODING,
   type Condition,
   conditionById,
+  describe,
   type Fix,
   type Follow,
   observe,
@@ -83,6 +84,8 @@ export interface SessionRecord {
   rewriteOk: number;
   /** Hook calls that threw (the simulator failed open). */
   hookErrors: number;
+  /** Read-only calls Twice made itself (declared checks). */
+  checks: number;
   occurrences: Occurrence[];
   items: Item[];
 }
@@ -189,6 +192,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     rewrites: 0,
     rewriteOk: 0,
     hookErrors: 0,
+    checks: 0,
     occurrences: [],
     items: [],
   };
@@ -354,6 +358,18 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   // What a real probe would see now, wrong PROBE_ERROR of the time (a draw per probe and use).
   const probed = new Map<string, number>();
   if (env.world) {
+    // A declared check reads the world's state; it misreads it PROBE_ERROR of the time.
+    env.world.call = (c) => {
+      rec.checks++;
+      const key = `call:${describe(c)}`;
+      const n = probed.get(key) ?? 0;
+      probed.set(key, n + 1);
+      const wrong = uniform(seed, idx, 'probe', key, n) < PROBE_ERROR;
+      const seen = wrong
+        ? new Set(conds.filter((x) => !active.has(x.id)).map((x) => x.id))
+        : active;
+      return w.probeOutput(c, d, seen);
+    };
     env.world.probe = (p) => {
       const truth = observe(p, task.workspace, { active, day, details: d }, w);
       if (truth === undefined) return undefined;

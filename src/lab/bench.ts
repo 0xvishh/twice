@@ -537,6 +537,18 @@ export function renderBench(
       table(['scenario', ...r.arms.flatMap((a) => [`${a} repeat`, `${a} tok/task`])], srows),
     );
   }
+  const checks = r.arms
+    .map((a) => {
+      const recs = (r.records[a] ?? []).flat();
+      const n = sum(recs, (x) => x.checks);
+      return n ? `${a} ${(n / recs.length).toFixed(2)}` : '';
+    })
+    .filter(Boolean);
+  if (checks.length)
+    out.push(
+      '',
+      `Read-only checks Twice made itself (declared probes) / task: ${checks.join(', ')}`,
+    );
   const errors = Object.entries(r.hookErrors).filter(([, n]) => n > 0);
   if (errors.length)
     out.push('', `hook errors (failed open): ${errors.map(([a, n]) => `${a} ${n}`).join(', ')}`);
