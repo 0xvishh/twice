@@ -1,0 +1,83 @@
+# Real-agent benchmark: industry benchmarks in continual mode
+
+The Learning Lab (BENCHMARK.md) is deterministic and cheap, but its simulated agents follow an informed oracle that caps repeat-mistake gains. This harness measures learning on real work instead: **real Claude Code, headless, works through a stream of tasks from an industry benchmark, graded by that benchmark's own grader**, with one memory arm installed. The arm's store carries over from task to task, and nothing else does.
+
+## One command per benchmark
+
+```sh
+# once: the harness's Python environments
+python3 -m venv /opt/swebench-venv && /opt/swebench-venv/bin/pip install swebench
+python3 -m venv /opt/mem0-venv && /opt/mem0-venv/bin/pip install "mem0ai[nlp]==2.2.1" fastembed
+dockerd > /tmp/dockerd.log 2>&1 &
+
+# SWE-bench Verified, continual: one arm through one stream (resumable with --resume)
+python3 scripts/realbench.py run --stream swe-django --arm twice [--twice <path|branch>] [--order 0] [--model sonnet]
+
+# the tables in this document
+python3 scripts/realbench.py report
+```
+
+`--twice` points the Twice arms at any build: a checkout path (built with `pnpm build` if it has no `dist/`), or a branch or commit of this repo, which is checked out in a worktree under `$RB_DATA/twice-builds/` and built. The run records the commit it installed. To measure another build on the same stream, give it a `--tag` (the run's name suffix) so its records sit beside the others.
+
+## What is held equal
+
+Every arm gets the same model, prompt, tools, budgets and task order. Per task:
+
+- **A fresh Claude Code** (`claude -p`, `--output-format stream-json --include-hook-events`, `--max-turns 150`, `--max-budget-usd 5`, 45 min wall clock), with a fresh config dir, Claude Code's auto memory off, web tools off, and a clean environment (`HOME`, `PATH` and the proxy only).
+- **A fresh repository and container**: `/testbed` is copied out of the task's **official SWE-bench image** (pulled through `mirror.gcr.io`), and the agent's Bash runs in a container of that image (`scripts/realbench-bash` is Claude Code's shell: `docker exec` in the same directory). Its file tools see the same `/testbed` through a private mount namespace, so every task runs at the same path. File tools are denied `/home`, where the harness keeps the dataset (gold patches) and other runs.
+- **Only the arm's store carries over**: Twice's `$TWICE_HOME`, mem0's namespace, Supermemory's container tag. Between tasks the harness waits until the arm has finished storing what the session sent it (Twice's detached derivation, mem0's flush worker, Supermemory's extraction), so the next task can recall it.
+
+| arm | what is installed | what carries over |
+|---|---|---|
+| `none` | nothing | nothing |
+| `twice` | `twice install` into the task's Claude Code config | `$TWICE_HOME`, across the whole stream |
+| `twice-off` | the same hooks | nothing: `$TWICE_HOME` is fresh every task (the channel without learning) |
+| `mem0` | **mem0's official Claude Code plugin** (`mem0ai/mem0` `integrations/claude-code-plugin` v0.3.3, commit `94c3fe9f`) against **self-hosted mem0** (`scripts/mem0-local.py`: mem0ai 2.2.1, Qdrant, fastembed `bge-small-en-v1.5`, **Sonnet 5.5 as extractor**), through `MEM0_API_URL` | the stream's `user_id` / `project_id` |
+| `supermemory` | **Supermemory's official Claude Code plugin** (`supermemoryai/claude-supermemory` v0.1.8, commit `915aba1b`), hosted | the stream's container tag (`SUPERMEMORY_REPO_TAG`) |
+
+Why self-hosted mem0: the hosted key in this environment returns HTTP 401. The official plugin calls platform paths (`/v3/memories/add/`, `/v3/memories/search/`, `/v1/event/<id>/`), which `mem0-local.py` serves; it passes the plugin's own extraction instructions (its project lane, `agent_custom_instructions`) to mem0's extractor, as the platform would.
+
+Settings that differ from each plugin's defaults, both toward seeing the same events as Twice:
+- **Supermemory** captures tool calls (`includeTools` in `~/.supermemory-claude/settings.json`, a documented option). By default it sends only user and assistant text, so it would never see a failed command.
+- **mem0**'s plugin already records failed commands.
+
+Neither plugin is otherwise tuned. Both recall on the session's first prompt, which is the only prompt in a `claude -p` task.
+
+## SWE-bench Verified, continual
+
+**Streams** (`realbench/streams.json`, from `python3 scripts/realbench.py streams`). For each repo, take its Verified tasks of the repo's most common version, in the order they were filed (`created_at`), and keep the first 15. Every task in a stream then shares one environment and the same conventions (how to run the tests, where the settings live), which is the kind of thing a real agent rediscovers every time:
+
+| stream | version | tasks |
+|---|---|---|
+| `swe-django` | 3.2 | 15 |
+| `swe-sympy` | 1.1 | 15 |
+| `swe-scikit-learn` | 0.22 | 12 |
+
+`--order 0` is chronological. `--order k` is a seeded shuffle, identical for every arm.
+
+**Grading** is the official harness (`swebench` 5.0.2, `swebench.harness.run_evaluation`, dataset `SWE-bench/SWE-bench_Verified`). It applies the patch the agent left in `/testbed` (`git diff` of everything it changed) to a fresh container of the same image. `python3 scripts/realbench.py gold --stream <s>` runs the harness on the gold patches first, to catch setup bugs: **django 15/15 resolved**.
+
+**Metrics per task**, from the agent's stream-json and the grader:
+- resolved;
+- tool calls;
+- tokens (all models, cache reads included);
+- cost (Claude Code's own `total_cost_usd`);
+- wall time;
+- turns;
+- **exploration before the first edit**: tool calls before the first Edit/Write or `sed -i`/`patch`/`git apply`;
+- **repeated failures**: failed tool calls whose signature (tool, command head, last error line with numbers and paths blurred) already failed in an earlier task of the stream;
+- characters the hooks returned to the agent.
+
+The report gives each run's means, the **learning curve** (resolved by position, windows of 5), and **paired differences against `none`** in the same order, with 95% bootstrap intervals over tasks.
+
+**What is recorded.** Everything is kept under `$RB_DATA` (default `~/realbench-data`, outside git), one directory per task:
+- `agent.jsonl`: the stream-json, every message, tool call, tool result and hook event;
+- `session-*.jsonl`: Claude Code's own session log;
+- `patch.diff`, `pred.json`;
+- the harness's `logs/` and `report.json`.
+
+The per-task records (`realbench/<stream>/<run>.json`) are small and committed. Re-scoring a run needs only these files: no agent reruns.
+
+## Results
+
+(filled in as streams complete)

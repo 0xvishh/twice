@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Self-hosted mem0 for the Learning Lab's `mem0-local` arm (docs/BENCHMARK.md).
 
-Serves the subset of mem0's platform API that src/lab/external.ts calls, backed by the open-source
+Serves the subset of mem0's platform API that src/lab/external.ts and mem0's official Claude Code plugin
+(MEM0_API_URL; scripts/realbench.py) call, backed by the open-source
 `mem0ai` package: an embedded Qdrant store per namespace, fastembed embeddings, and an LLM for
 extraction. No API key needed:
 
@@ -109,6 +110,16 @@ def store(ns):
         return stores[ns]
 
 
+def user_of(b):
+    """The request's user_id, wherever it sits: mem0's Claude Code plugin nests it in AND/OR filters."""
+    if isinstance(b, dict) and isinstance(b.get("user_id"), str):
+        return b["user_id"]
+    for v in b.values() if isinstance(b, dict) else b if isinstance(b, list) else []:
+        if u := user_of(v):
+            return u
+    return ""
+
+
 def results(r):
     return r.get("results", []) if isinstance(r, dict) else r
 
@@ -154,12 +165,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"id": "local", "object": "chat.completion", "created": int(time.time()),
                                    "model": MODEL, "choices": [{"index": 0, "finish_reason": "stop",
                                    "message": {"role": "assistant", "content": text}}]})
-            ns = (b.get("filters") or {}).get("user_id") or b.get("user_id", "")
+            ns = user_of(b)
             mem, lock = store(ns)
             with lock:
                 if path == "/v3/memories/add/":
                     t = time.time()
-                    r = mem.add(b["messages"], user_id=ns, metadata=b.get("metadata"))
+                    # a client's own extraction instructions win, as on the platform: the plugin's
+                    # project lane (agent_custom_instructions) is the one about the repository
+                    r = mem.add(b["messages"], user_id=ns, metadata=b.get("metadata"),
+                                infer=b.get("infer", True),
+                                prompt=b.get("agent_custom_instructions") or b.get("custom_instructions"))
                     print(f"add {ns}: {time.time() - t:.0f} s, {len(results(r))} changes", flush=True)
                     return self.reply({"results": results(r), "event_id": "local"})
                 if path == "/v3/memories/search/":

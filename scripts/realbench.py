@@ -317,6 +317,19 @@ def grade(inst, patch, run_id, task_dir):
     return bool(r.get("resolved")), {k: {s: len(v) for s, v in ts.get(k, {}).items()} for k in ts}
 
 
+def cmd_gold(o):
+    """The harness on the gold patches of a stream: every task must resolve, or the setup is wrong."""
+    insts, bad = verified(), []
+    for iid in stream_order(o.stream, 0):
+        task_dir = DATA / "gold" / iid
+        task_dir.mkdir(parents=True, exist_ok=True)
+        ensure_image(insts[iid]["image"])
+        ok, rep = grade(insts[iid], insts[iid]["patch"], "gold", task_dir)
+        log(iid, "resolved" if ok else f"NOT RESOLVED {rep}")
+        bad += [] if ok else [iid]
+    print(f"{o.stream}: gold resolves {len(stream_order(o.stream, 0)) - len(bad)}/{len(stream_order(o.stream, 0))}", bad)
+
+
 # --- metrics from the agent's stream-json ----------------------------------------------------------
 
 def failure_sig(tool, text, inp):
@@ -327,6 +340,17 @@ def failure_sig(tool, text, inp):
     last = re.sub(r"(/[\w.-]+)+", "<path>", last)[:120]
     head = " ".join(str(inp.get("command", "")).split()[:2]) if tool == "Bash" else ""
     return f"{tool}|{head}|{last}"
+
+
+def hook_text(out):
+    """What a hook put in front of the agent: its additionalContext, deny reason or system message."""
+    try:
+        j = json.loads(out)
+    except json.JSONDecodeError:
+        return out.strip()  # plain stdout is context on SessionStart and UserPromptSubmit
+    h = j.get("hookSpecificOutput") or {} if isinstance(j, dict) else {}
+    return "".join(str(x or "") for x in (h.get("additionalContext"), h.get("permissionDecisionReason"),
+                                          j.get("systemMessage") if isinstance(j, dict) else ""))
 
 
 def metrics(path):
@@ -353,7 +377,7 @@ def metrics(path):
                 text = " ".join(x.get("text", "") for x in text) if isinstance(text, list) else text
                 fails.append(failure_sig(tool, text, inp))
         if e.get("type") == "system" and e.get("subtype") == "hook_response":
-            ctx += len(str(e.get("output") or e.get("stdout") or ""))
+            ctx += len(hook_text(e.get("output") or ""))
     usage = result.get("modelUsage") or {}
     tokens = sum(u.get(k, 0) for u in usage.values() for k in ("inputTokens", "outputTokens",
                                                                    "cacheReadInputTokens", "cacheCreationInputTokens"))
@@ -362,6 +386,22 @@ def metrics(path):
             "output_tokens": sum(u.get("outputTokens", 0) for u in usage.values()),
             "cost_usd": round(result.get("total_cost_usd", 0), 4), "turns": result.get("num_turns"),
             "stop": result.get("subtype"), "api_ms": result.get("duration_api_ms"), "hook_chars": ctx}
+
+
+def cmd_selftest(_o):
+    """The metric parser on a synthetic stream-json (the one check this script keeps)."""
+    import tempfile
+    ev = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "python runtests.py x"}}]}},
+          {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "is_error": True, "content": "Exit code 1\nImportError: no module 42 in /x/y.py"}]}},
+          {"type": "system", "subtype": "hook_response", "output": json.dumps({"hookSpecificOutput": {"additionalContext": "hint"}})},
+          {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "b", "name": "Edit", "input": {}}]}},
+          {"type": "result", "total_cost_usd": 0.5, "modelUsage": {"m": {"inputTokens": 1, "outputTokens": 2}}}]
+    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+        f.write("\n".join(json.dumps(e) for e in ev))
+    m = metrics(f.name)
+    assert m["failures"] == ["Bash|python runtests.py|ImportError: no module # in <path>"], m
+    assert (m["tool_calls"], m["explore_before_edit"], m["tokens"], m["hook_chars"]) == (2, 1, 3, 4), m
+    print("ok")
 
 
 # --- run a stream ----------------------------------------------------------------------------------
@@ -431,21 +471,20 @@ def cmd_report(o):
             ts = sorted(r["tasks"], key=lambda t: t["pos"])
             wins = [ts[i:i + 5] for i in range(0, len(ts), 5)]
             print(f"- {name}: " + ", ".join(f"{w[0]['pos'] + 1}-{w[-1]['pos'] + 1}: {sum(t['resolved'] for t in w)}/{len(w)}" for w in wins))
-        print("\nPaired against the same order's `none` (mean difference per task, 95% bootstrap interval):\n")
+        print("\nPaired by task, same order and model (mean difference, 95% bootstrap interval over tasks):\n")
         for name, r in runs.items():
-            base = name.split("-o")[0].rsplit("-", 1)
-            ref = runs.get(name.replace(r["meta"]["arm"], "none", 1))
-            if not ref or ref is r:
-                continue
-            b = {t["task"]: t for t in ref["tasks"]}
-            pairs = [(t, b[t["task"]]) for t in r["tasks"] if t["task"] in b]
-            cells = []
-            for k, label in (("resolved", "resolved"), ("tool_calls", "tool calls"), ("tokens", "tokens"),
-                             ("cost_usd", "cost $"), ("explore_before_edit", "explore")):
-                m, lo, hi = boot_ci([float(x[k]) - float(y[k]) for x, y in pairs])
-                cells.append(f"{label} {m:+.3g} [{lo:+.3g}, {hi:+.3g}]")
-            print(f"- {name} vs none (n={len(pairs)}): " + "; ".join(cells))
-            del base
+            arm = r["meta"]["arm"]
+            for ref_arm in ("none", "twice-off") if arm == "twice" else ("none",):
+                ref = runs.get(name.replace(arm, ref_arm, 1))
+                if not ref or ref is r:
+                    continue
+                b = {t["task"]: t for t in ref["tasks"]}
+                pairs = [(t, b[t["task"]]) for t in r["tasks"] if t["task"] in b]
+                cells = []
+                for k in ("resolved", "tool_calls", "tokens", "cost_usd", "wall_s", "explore_before_edit"):
+                    m, lo, hi = boot_ci([float(x[k]) - float(y[k]) for x, y in pairs])
+                    cells.append(f"{k} {m:+.3g} [{lo:+.3g}, {hi:+.3g}]")
+                print(f"- {arm} − {ref_arm} ({name}, n={len(pairs)}): " + "; ".join(cells))
 
 
 def main():
@@ -466,10 +505,13 @@ def main():
     r.add_argument("--timeout", type=int, default=2700)
     r.add_argument("--tag", default="", help="suffix for the run's name")
     r.add_argument("--resume", action="store_true")
+    g = sub.add_parser("gold")
+    g.add_argument("--stream", required=True)
+    sub.add_parser("selftest")
     p = sub.add_parser("report")
     p.add_argument("--stream")
     o = ap.parse_args()
-    {"streams": cmd_streams, "run": cmd_run, "report": cmd_report}[o.cmd](o)
+    {"streams": cmd_streams, "run": cmd_run, "gold": cmd_gold, "report": cmd_report, "selftest": cmd_selftest}[o.cmd](o)
 
 
 if __name__ == "__main__":
