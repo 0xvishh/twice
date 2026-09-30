@@ -1281,10 +1281,17 @@ test('up-front gating: only lessons the learner marked, safe, local, first attem
     assert.deepEqual(run(d, start(sid)), { events: [] }, why);
     assert.equal(run(d, prompt(sid, TESTS)).events.length, 1, `${why}: only the prompt event`);
   }
-  // a verified lesson keeps its own rule (base rate >= 0.3), whatever the prediction
-  const v = history(PAST.slice(3));
-  lesson(v, [{ ...UPFRONT, state: 'verified' }]);
-  assert.match(textOf(run(v, start(sid))), /^\[twice:l-pg\] Known issue here: /);
+  // a verified lesson (base rate >= 0.3) is in the brief where sessions here usually run its
+  // action (4 of 10: P = 5/12); where they seldom do (1 of 7: P = 2/9), it waits for a prompt that
+  // predicts it: every other task's brief would carry it, stale after a change
+  const common = history(PAST);
+  lesson(common, [{ ...UPFRONT, state: 'verified' }]);
+  assert.match(textOf(run(common, start(sid))), /^\[twice:l-pg\] Known issue here: /);
+  const rare = history(PAST.slice(3));
+  lesson(rare, [{ ...UPFRONT, state: 'verified' }]);
+  assert.deepEqual(run(rare, start(sid)), { events: [] });
+  assert.match(textOf(run(rare, prompt(sid, BUILD))), /^$/);
+  assert.match(textOf(run(rare, prompt(sid, TESTS))), /^\[twice:l-pg\] Known issue here: /);
 });
 
 test('up-front budget: at most 3 items and 600 characters, shared with prompt recall', () => {

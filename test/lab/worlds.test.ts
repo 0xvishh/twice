@@ -84,3 +84,26 @@ for (const [world, via] of [
     );
   });
 }
+
+test("worlds: each declared check reads its condition from the world's state", () => {
+  for (const w of Object.values(WORLDS)) {
+    for (const [server, list] of Object.entries(w.probes ?? {})) {
+      for (const p of list) {
+        const cond = w.conditions.find((c) =>
+          c
+            .signature({ tool: `mcp__${server}__${p.when}`, input: {} }, w.details(1, 1))
+            .includes(`code: ${p.detail}`),
+        );
+        assert.ok(cond, `${w.name}: a condition for ${p.detail}`);
+        const out = (active: string[]) =>
+          w.probeOutput(
+            { tool: `mcp__${server}__${p.call?.tool}`, input: {} },
+            w.details(1, 1),
+            new Set(active),
+          );
+        assert.match(out([cond.id]), new RegExp(p.present), `${w.name}: ${p.detail} present`);
+        assert.doesNotMatch(out([]), new RegExp(p.present), `${w.name}: ${p.detail} absent`);
+      }
+    }
+  }
+});

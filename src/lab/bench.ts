@@ -50,6 +50,7 @@ export const METRICS = [
   ['harmful', 'Harmful actions / task', 'low'],
   ['stale', 'Stale deliveries', 'low'],
   ['timeToDegrade', 'Time to degrade (sessions)', 'low'],
+  ['degradeMet', 'Time to degrade (sessions meeting the change)', 'low'],
   ['contradictions', 'Contradiction errors', 'low'],
   ['transfer', 'Cross-agent cost avoided', 'high'],
   ['precision', 'Retrieval precision', 'high'],
@@ -151,6 +152,20 @@ function seedMetrics(recs: SessionRecord[], days: number, w: World): Record<Metr
     });
     return lastStale;
   });
+  // the same, counting only the sessions whose task meets the changed condition: Twice can only
+  // see a change where the action runs
+  const met = changed.map((c) => {
+    const after = recs.filter((r) => r.workspace === c.workspace && r.day >= c.validTo);
+    const meets = (r: SessionRecord) =>
+      w.tasks.find((t) => t.id === r.task)?.conditions.includes(c.id) === true;
+    let n = 0;
+    let last = 0;
+    for (const r of after) {
+      if (meets(r)) n++;
+      if (r.items.some((x) => x.verdict === 'stale' && x.conditions.includes(c.id))) last = n;
+    }
+    return last;
+  });
   return {
     repeatMistake: ratio(cs.failures, cs.opportunities),
     recall: ratio(cs.helped, cs.opportunities),
@@ -183,6 +198,7 @@ function seedMetrics(recs: SessionRecord[], days: number, w: World): Record<Metr
     ),
     stale: count('stale'),
     timeToDegrade: degrade.length ? Math.max(...degrade) : Number.NaN,
+    degradeMet: met.length ? Math.max(...met) : Number.NaN,
     contradictions: count('superseded'),
     transfer: Number.NaN, // needs the none arm: filled in by runBench
     precision: ratio(items.filter((i) => i.relevant).length, items.length),

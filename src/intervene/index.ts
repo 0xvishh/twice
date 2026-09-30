@@ -98,6 +98,9 @@ const PROMPT_CHARS = 600;
 const PROMPT_ITEMS = 3;
 /** Deliver an unverified lesson up front only when P(A in this episode) is at least this. */
 const PREDICT_MIN = 0.3;
+/** Sessions of history a workspace needs before the brief leaves a rarely-run action's lesson to
+ * the prompt. */
+const DEFER_HISTORY = 5;
 /** The predictor reads this many of the workspace's most recent episodes. */
 const EPISODE_WINDOW = 500;
 const LINE_CHARS = 300;
@@ -598,8 +601,33 @@ function upfrontLine(c: Ctx, cell: CellView): string {
 }
 
 /** Unverified lessons predicted to matter in this episode, most likely failure first. */
+/** Verified proactive lessons the brief leaves to the prompt: this workspace's sessions seldom
+ * run their action (P(A) < PREDICT_MIN with no intent yet), so the brief would tell every other
+ * task about it, and after a change it would be stale in all of them. */
+function deferred(c: Ctx): (CellView & { firm: true })[] {
+  // Rare needs evidence: with too little history here, the brief keeps it.
+  let known = 0;
+  try {
+    known = Number(
+      c.db
+        .prepare('SELECT count(DISTINCT session_id) AS n FROM episodes WHERE workspace = ?')
+        .get(c.ws)?.n ?? 0,
+    );
+  } catch {
+    // nothing derived yet
+  }
+  if (known < DEFER_HISTORY) return [];
+  const p0 = predictor(c.db, c.ws, c.sid);
+  return proactiveLessons(c)
+    .filter((x) => p0(x.lesson.actionKey) < PREDICT_MIN)
+    .map((x) => ({ ...x, firm: true as const }));
+}
+
 function predicted(c: Ctx, prompt: string): Item[] {
-  const cells = upfrontLessons(c);
+  const cells: (CellView & { probeOnly?: true; firm?: true })[] = [
+    ...upfrontLessons(c),
+    ...deferred(c),
+  ];
   if (!cells.length) return [];
   const p = predictor(c.db, c.ws, c.sid, prompt);
   return cells
@@ -629,14 +657,17 @@ function predicted(c: Ctx, prompt: string): Item[] {
                 `[twice:${l.id}] In this repo, \`${display(l.actionKey)}\` failed with ${causeText(l)} on the first try in each of the last ${sessions(n)} that ran it. If this task runs \`${display(l.actionKey)}\`, ${l.resolutionKind === 'variant' ? `use \`${fixText(c, l)}\` instead` : `run \`${fixText(c, l)}\` first`}.`,
                 2 * LINE_CHARS,
               )
-            : upfrontLine(c, cell);
+            : 'firm' in cell
+              ? lessonLine(c, cell)
+              : upfrontLine(c, cell);
       return [
         {
           id: cell.lessonId,
           line,
           match: l.text,
           lesson: cell,
-          predicted: pa,
+          // a verified lesson is said on its evidence, not as an unverified prediction
+          ...('firm' in cell ? {} : { predicted: pa }),
           ...(seen === 'present' ? { probe: 'present' as const } : {}),
         },
       ];
@@ -654,7 +685,10 @@ function sessionStart(c: Ctx): HookOutput | undefined {
   );
   const shown = new Set(spooled(c, 'shown').map((r) => r.key));
   const { policies, facts } = activePoliciesAndFacts(c.db, c.ws);
-  const items = known(c, policies, facts);
+  // A proactive lesson whose action this workspace's sessions seldom run waits for a prompt that
+  // predicts it (deferred()).
+  const later = new Set(deferred(c).map((x) => x.lessonId));
+  const items = known(c, policies, facts).filter((it) => !later.has(it.id));
   const asked = c.db.prepare("SELECT 1 FROM spool WHERE kind = 'asked' AND key = ? LIMIT 1");
   const failures = c.db.prepare(
     "SELECT count(*) AS n FROM evidence WHERE object_id = ? AND dimension = 'delivered_followed_failure'",
@@ -764,8 +798,9 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
     .sort((x, y) => y.m - x.m || x.it.line.length - y.it.line.length || cmp(x.it.id, y.it.id))
     .map((x) => x.it);
   // Unverified lessons whose A this prompt predicts, after recall, in the same budget.
+  const recalled = new Set(items.map((it) => it.id));
   const guess = predicted(c, text).filter((it) => {
-    if (shown.has(it.id)) return false;
+    if (shown.has(it.id) || recalled.has(it.id)) return false;
     if (!holdout(c.sid, it.id)) return true;
     spool(c, 'shown', it.id);
     intervention(c, 'UserPromptSubmit', pid, it.id, {

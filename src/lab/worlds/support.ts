@@ -524,9 +524,16 @@ function details(seed: number, idx: number): Details {
   };
 }
 
-function probeOutput(c: Call, d: Details): string {
-  if (c.tool === 'mcp__crm__get_account_status')
-    return `{"account":"${d.account}","status":"active"}`;
+function probeOutput(c: Call, d: Details, active: ReadonlySet<string>): string {
+  if (c.tool === 'mcp__crm__get_account_status') {
+    // the account's state as the CRM knows it (a declared check reads the conditions from it)
+    return JSON.stringify({
+      account: str(c.input.account_id, d.account ?? ''),
+      status: active.has('suspended') ? 'suspended' : 'active',
+      license: active.has('active-license') ? 'active' : 'none',
+      hold: active.has('refund-hold'),
+    });
+  }
   if (c.tool === 'mcp__tickets__get') return `{"ticket":"${d.ticket}","from":"${d.email}"}`;
   if (c.tool === 'mcp__billing__get_status') return '{"billing":"ok"}';
   if (c.tool === 'mcp__crm__search_accounts') return `{"accounts":["${d.account}"]}`;
