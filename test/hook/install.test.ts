@@ -493,3 +493,30 @@ test('openclaw plugin: answers become a prompt prefix, a block and an appended b
   assert.equal(await middleware?.({ toolName: 'exec', result: r }, ctx), undefined);
   delete process.env.ANSWER;
 });
+
+test('install --agent cursor: flat entries in a versioned ~/.cursor/hooks.json; the rest stays', () => {
+  writeFileSync(HOOK, '');
+  const file = join(tmp, 'cursor-home', '.cursor', 'hooks.json');
+  installCommand('install', { settings: file, hook: HOOK, agent: 'cursor' });
+  const j = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(j.version, 1);
+  assert.deepEqual(Object.keys(j.hooks).sort(), [
+    'beforeSubmitPrompt',
+    'postToolUse',
+    'postToolUseFailure',
+    'preToolUse',
+    'sessionEnd',
+    'sessionStart',
+    'stop',
+  ]);
+  const entry = j.hooks.preToolUse[0];
+  assert.equal(entry.timeout, 5);
+  assert.match(entry.command, /hook\.mjs hook preToolUse cursor 2>\/dev\/null \|\| true$/);
+  j.hooks.stop.push({ command: 'echo mine' });
+  writeFileSync(file, JSON.stringify(j));
+  installCommand('uninstall', { settings: file, hook: HOOK, agent: 'cursor' });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+    version: 1,
+    hooks: { stop: [{ command: 'echo mine' }] },
+  });
+});

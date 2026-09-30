@@ -277,6 +277,7 @@ const RUNTIMES = new Set([
   'muse',
   'hermes',
   'openclaw',
+  'cursor',
   'lab',
   'mcp',
   'sdk',
@@ -310,7 +311,7 @@ const HUMAN_ONLY = new Set(['correct', 'forget', 'approve', 'off', 'purge']);
 const ATTESTED = new Set(['cli-tty', 'hook-user-prompt', 'sdk-user']);
 /** Canonical ids of runtimes with transcripts: only the transcript writes them. */
 const TRANSCRIPT_ID =
-  /^(?:claude-code|codex|gemini|muse|hermes|openclaw):[^:]+:(?:call|result|user|usage|interrupt):/;
+  /^(?:claude-code|codex|gemini|muse|hermes|openclaw|cursor):[^:]+:(?:call|result|user|usage|interrupt):/;
 const TRANSCRIPT_RUNTIMES = new Set([
   'claude-code',
   'codex',
@@ -318,6 +319,7 @@ const TRANSCRIPT_RUNTIMES = new Set([
   'muse',
   'hermes',
   'openclaw',
+  'cursor',
 ]);
 /** Where Twice itself speaks: its hooks, the proxy and the SDK in the call path (and the lab). */
 const TWICE_CHANNELS = new Set(['hook-tool', 'hook-user-prompt', 'proxy', 'sdk', 'lab']);

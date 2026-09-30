@@ -62,7 +62,7 @@ Commands:
   proxy -- <cmd…>      run an MCP server behind Twice: its tool calls are gated and observed
   bench                Learning Lab: no memory vs conventional memory vs Twice, same seeds
   demo                 a narrated, seeded Learning Lab run through the real pipeline (~1 s)
-  install              add Twice's hooks to Claude Code (--agent codex|gemini|muse|hermes|openclaw); needs pnpm build
+  install              add Twice's hooks to Claude Code (--agent codex|gemini|muse|hermes|openclaw|cursor); needs pnpm build
   uninstall            remove Twice's hooks from the agent's hook config
   report               real compliance: what agents did with what Twice told them
 
@@ -83,7 +83,7 @@ Options:
   --without-declared   bench: the world without the checks its operator declares (ablation)
   --compliance <c>     bench: equal | realistic (default: equal)
   --steer <p>          bench: override how often agents follow a deny (preset: 0.95)
-  --agent <a>          install/uninstall: claude-code (default), codex, gemini, muse, hermes or openclaw
+  --agent <a>          install/uninstall: claude-code (default), codex, gemini, muse, hermes, openclaw or cursor
   --settings <file>    install/uninstall: the hook config file to change (default: the agent's own)
   --dry-run            install/uninstall: print what would change, write nothing
   --yes                teach without a terminal (recorded as a candidate, not as you)
@@ -206,11 +206,11 @@ if (values.version) {
     console.log(
       installCommand(cmd, {
         dryRun: values['dry-run'],
-        agent: ['claude-code', 'codex', 'gemini', 'muse', 'hermes', 'openclaw'].includes(
+        agent: ['claude-code', 'codex', 'gemini', 'muse', 'hermes', 'openclaw', 'cursor'].includes(
           values.agent,
         )
           ? (values.agent as HookRuntime)
-          : fail('--agent must be claude-code, codex, gemini, muse, hermes or openclaw'),
+          : fail('--agent must be claude-code, codex, gemini, muse, hermes, openclaw or cursor'),
         ...(values.settings ? { settings: values.settings } : {}),
       }),
     );

@@ -13,16 +13,19 @@
 // ~100 ms at p50 and misses the 120 ms p95 budget, so only calls a lesson could be about take it.
 
 import {
+  appendFileSync,
   closeSync,
   constants,
   existsSync,
   fstatSync,
+  mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   readSync,
   realpathSync,
   renameSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -88,6 +91,8 @@ export async function runHook(
     // defaultLedgerPath(), without loading the ledger module on the fast path
     const path =
       opts.ledgerPath ?? join(process.env.TWICE_HOME ?? join(homedir(), '.twice'), 'twice.db');
+    if (rt === 'cursor' && name.startsWith('PostToolUse'))
+      spoolCursor(dirname(path), parsed, input);
     // Only a prompt (attested user text) or a finished turn (the transcript) brings anything to
     // store; with no ledger yet, nothing has been learned, so every other event is a no-op.
     if (name !== 'Stop' && name !== 'UserPromptSubmit' && !existsSync(path)) return '';
@@ -110,7 +115,7 @@ export async function runHook(
       let later = false;
       try {
         ledger = openLedger(path, BUSY_MS);
-        if (file) await ingestLog(ledger, rt, file, now, String(input.session_id));
+        if (file) await ingestLog(ledger, rt, file, now, String(input.session_id), dirname(path));
       } catch (e) {
         if (!opts.detach || !/locked|busy/i.test(String((e as Error).message))) throw e;
         later = true;
@@ -276,11 +281,19 @@ export async function ingestLog(
   file: string,
   now: string,
   sid = '',
+  home = '',
 ): Promise<number> {
   if (rt === 'claude-code') return ingestSession(ledger, file, now);
   if (rt === 'hermes') {
     const { parseHermesDb } = await import('./adapters/hermes.ts');
     return ledger.append(parseHermesDb(file, sid).events, { now });
+  }
+  if (rt === 'cursor') {
+    const { parseCursorSession } = await import('./adapters/cursor.ts');
+    const text = tailOf(file, LOG_BYTES);
+    const spool = tailOf(join(home, 'cursor', `${sid}.jsonl`), LOG_BYTES);
+    const at = statSync(file).mtimeMs;
+    return ledger.append(parseCursorSession(file, text, spool, at).events, { now });
   }
   if (rt === 'openclaw') {
     const { parseOpenclawDb } = await import('./adapters/openclaw.ts');
@@ -374,8 +387,36 @@ export async function deriveNow(ledger: Ledger, path: string): Promise<void> {
 }
 
 /** The runtime a hook command names after its event (`hook PreToolUse codex`); default Claude Code. */
+/** A Cursor post-tool hook's outcome, kept for its conversation's transcript (which has no
+ * results) until the turn's end: one line per call, joined to the calls the transcript has. */
+function spoolCursor(home: string, native: Json, input: Json): void {
+  try {
+    const sid = String(input.session_id ?? '');
+    if (!/^[\w.-]{1,128}$/.test(sid)) return;
+    const dir = join(home, 'cursor');
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const failed = input.hook_event_name === 'PostToolUseFailure';
+    const line = {
+      id: native.tool_use_id,
+      tool: native.tool_name,
+      input: native.tool_input,
+      isError: failed,
+      text: String((failed ? input.error : input.tool_response) ?? ''),
+      cwd: input.cwd,
+    };
+    appendFileSync(join(dir, `${sid}.jsonl`), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+  } catch {
+    // fail open: the outcome is lost, the call still runs
+  }
+}
+
 const runtimeOf = (s: string | undefined): HookRuntime =>
-  s === 'codex' || s === 'gemini' || s === 'muse' || s === 'hermes' || s === 'openclaw'
+  s === 'codex' ||
+  s === 'gemini' ||
+  s === 'muse' ||
+  s === 'hermes' ||
+  s === 'openclaw' ||
+  s === 'cursor'
     ? s
     : 'claude-code';
 
@@ -398,7 +439,7 @@ export async function main(argv: string[]): Promise<void> {
         ? transcriptOf(projects, argv[2], argv[3])
         : sessionLogOf(rt, argv[2], argv[3]);
     await (file
-      ? ingestLog(ledger, rt, file, new Date().toISOString(), argv[3])
+      ? ingestLog(ledger, rt, file, new Date().toISOString(), argv[3], dirname(argv[1] ?? ''))
       : Promise.resolve(0)
     )
       .then(() => deriveNow(ledger, argv[1] ?? ''))

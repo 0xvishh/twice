@@ -8,6 +8,7 @@ export type Runtime =
   | 'muse'
   | 'hermes'
   | 'openclaw'
+  | 'cursor'
   | 'lab'
   | 'mcp'
   | 'sdk'

@@ -27,9 +27,9 @@ import { hermesPlugin, openclawPlugin, PLUGIN_MARKER } from './plugins.ts';
 /** Seconds; the hook itself fails open well before this. */
 const TIMEOUT_S = 5;
 /** A Twice hook command: `<node> --disable-warning=ExperimentalWarning <…/hook.mjs> hook <Event>
- * [codex|gemini|muse]`, with or without the shell's fail-open tail (older installs have none). */
+ * [codex|gemini|muse|cursor]`, with or without the shell's fail-open tail (older installs have none). */
 const TWICE_COMMAND =
-  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+(?:codex|gemini|muse))?(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
+  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+(?:codex|gemini|muse|cursor))?(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -41,6 +41,7 @@ export function defaultSettingsPath(agent: HookRuntime = 'claude-code'): string 
     return join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'settings.json');
   }
   if (agent === 'hermes') return join(hermesHome(), 'plugins', 'twice');
+  if (agent === 'cursor') return join(homedir(), '.cursor', 'hooks.json');
   if (agent === 'openclaw') return join(openclawState(), 'extensions', 'twice');
   if (agent === 'muse') {
     return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'muse', 'settings.json');
@@ -85,6 +86,8 @@ export function commandFor(
 
 /** One hook group in the agent's own shape (timeouts: seconds, Gemini milliseconds). */
 function groupFor(agent: HookRuntime, event: string, command: string): Json {
+  // Cursor's entries are the hooks themselves, not groups.
+  if (agent === 'cursor') return { command, timeout: TIMEOUT_S };
   if (agent === 'gemini') {
     return {
       matcher: '*',
@@ -111,6 +114,10 @@ function strip(settings: Json, changes: Change[]): Json {
   for (const [event, groups] of Object.entries(settings.hooks)) {
     if (!Array.isArray(groups)) throw new Error(`"hooks.${event}" is not an array`);
     const kept = groups.flatMap((g) => {
+      if (isTwice(g)) {
+        changes.push({ event, action: 'remove', command: String((g as Json).command) });
+        return [];
+      }
       if (!isObj(g) || !Array.isArray(g.hooks) || !g.hooks.some(isTwice)) return [g];
       for (const h of g.hooks.filter(isTwice)) {
         changes.push({ event, action: 'remove', command: String((h as Json).command) });
@@ -164,6 +171,8 @@ export function plan(
     // Muse Code refuses a settings file without its schema version.
     if (agent === 'muse' && next.schema_version === undefined)
       next = { schema_version: 1, ...next };
+    // Cursor's hooks file is versioned.
+    if (agent === 'cursor' && next.version === undefined) next = { version: 1, ...next };
   }
   // A reinstall of the same command is no change: removed and added again.
   const net = changes.filter(
@@ -183,6 +192,8 @@ export function apply(p: Plan, stamp: string): string | undefined {
   }
   // Beside the real file, created fresh (never through a planted link), with the file's own mode.
   const mode = p.before === undefined ? 0o600 : statSync(p.path).mode & 0o777;
+  // The agent may not have run yet: its config directory is created, private.
+  mkdirSync(dirname(p.path), { recursive: true, mode: 0o700 });
   const tmp = `${p.path}.twice-tmp`;
   rmSync(tmp, { force: true });
   writeFileSync(tmp, p.after, { flag: 'wx', mode });

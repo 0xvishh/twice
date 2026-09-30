@@ -29,6 +29,11 @@
 //   before_tool_call {tool_name, params}, tool_result_middleware {…, exit_code, is_error, text}
 //   (the only seam whose change reaches the model after a call), agent_end (the turn's end). Its
 //   log is the agent's SQLite store <state>/agents/<agent id>/agent/openclaw-agent.sqlite.
+// - Cursor CLI (2026.09.28): shell hooks in ~/.cursor/hooks.json, camelCase events (sessionStart,
+//   beforeSubmitPrompt, preToolUse, postToolUse, postToolUseFailure, stop, sessionEnd), session_id
+//   the conversation id, `Shell {command, cwd}`. It takes Claude Code's output shapes. Its transcript
+//   holds the prompts and calls but no results, so the outcome a post-tool hook sees is spooled
+//   (src/hook.ts) and joined at the turn's end to the calls the transcript has.
 // Anything unexpected is undefined: the hook does nothing (fail open).
 
 import {
@@ -44,7 +49,14 @@ import {
 import { homedir } from 'node:os';
 import { basename, join, sep } from 'node:path';
 
-export type HookRuntime = 'claude-code' | 'codex' | 'gemini' | 'muse' | 'hermes' | 'openclaw';
+export type HookRuntime =
+  | 'claude-code'
+  | 'codex'
+  | 'gemini'
+  | 'muse'
+  | 'hermes'
+  | 'openclaw'
+  | 'cursor';
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -83,6 +95,25 @@ export const NATIVE_EVENTS: Record<HookRuntime, readonly string[]> = {
     'tool_result_middleware',
     'agent_end',
   ],
+  cursor: [
+    'sessionStart',
+    'beforeSubmitPrompt',
+    'preToolUse',
+    'postToolUse',
+    'postToolUseFailure',
+    'stop',
+    'sessionEnd',
+  ],
+};
+
+const CURSOR_EVENTS: Record<string, string> = {
+  sessionStart: 'SessionStart',
+  beforeSubmitPrompt: 'UserPromptSubmit',
+  preToolUse: 'PreToolUse',
+  postToolUse: 'PostToolUse',
+  postToolUseFailure: 'PostToolUseFailure',
+  stop: 'Stop',
+  sessionEnd: 'Stop',
 };
 
 const OPENCLAW_EVENTS: Record<string, string> = {
@@ -117,6 +148,7 @@ export const museSessions = () =>
   join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'muse', 'sessions');
 
 export const hermesHome = () => process.env.HERMES_HOME ?? join(homedir(), '.hermes');
+export const cursorProjects = () => join(homedir(), '.cursor', 'projects');
 export const openclawState = () => process.env.OPENCLAW_STATE_DIR ?? join(homedir(), '.openclaw');
 /** An OpenClaw agent's store, by agent id (what its hooks name). */
 export const openclawDbOf = (agentId: string) =>
@@ -150,9 +182,10 @@ function museLogOf(sid: string): string | undefined {
  * trusted: only a file of the right name under the runtime's own directory is read). Codex:
  * `<sessions>/…/rollout-<ts>-<session_id>.jsonl`. Gemini: `<tmp>/<project>/chats/session-<ts>-
  * <first 8 of session_id>.jsonl`. Muse Code: by session id alone (above). Hermes: its state.db,
- * whose rows for this session id are read. OpenClaw: an agent's store under its state dir. */
+ * whose rows for this session id are read. OpenClaw: an agent's store under its state dir. Cursor:
+ * `<projects>/<workspace>/agent-transcripts/<id>/<id>.jsonl`. */
 export function sessionLogOf(
-  rt: 'codex' | 'gemini' | 'muse' | 'hermes' | 'openclaw',
+  rt: 'codex' | 'gemini' | 'muse' | 'hermes' | 'openclaw' | 'cursor',
   path: string,
   sid: unknown,
 ): string | undefined {
@@ -160,6 +193,19 @@ export function sessionLogOf(
     if (typeof sid !== 'string' || !SESSION_ID.test(sid)) return undefined;
     if (rt === 'muse') return museLogOf(sid);
     if (rt === 'hermes') return realpathSync(join(hermesHome(), 'state.db'));
+    if (rt === 'cursor') {
+      // <projects>/<workspace>/agent-transcripts/<id>/<id>.jsonl
+      const file = realpathSync(path);
+      const rel = file.startsWith(realpathSync(cursorProjects()) + sep)
+        ? file.slice(realpathSync(cursorProjects()).length + 1).split(sep)
+        : [];
+      return rel.length === 4 &&
+        rel[1] === 'agent-transcripts' &&
+        rel[2] === sid &&
+        rel[3] === `${sid}.jsonl`
+        ? file
+        : undefined;
+    }
     if (rt === 'openclaw') {
       const file = realpathSync(path);
       const agents = realpathSync(join(openclawState(), 'agents')) + sep;
@@ -475,6 +521,31 @@ export function hermesOutput(raw: string, failed: boolean): { text: string; isEr
   return error ? { text: error, isError: true } : { text, isError: failed };
 }
 
+// Cursor tools and results, shared with its log adapter (src/adapters/cursor.ts).
+
+/** A Cursor tool call as the Claude Code tool it is (only Shell observed; others keep names). */
+export function cursorTool(name: string, args: Json): [string, Json] {
+  return name === 'Shell' ? ['Bash', { command: ostr(args.command) ?? '' }] : [name, args];
+}
+
+/** A Cursor post-tool hook's outcome: postToolUse's tool_output is JSON {output, exitCode} (a
+ * non-zero exit, flattened to 1 in some modes, is a failure); postToolUseFailure's error_message. */
+export function cursorOutcome(event: string, input: Json): { text: string; isError: boolean } {
+  if (event === 'postToolUseFailure') return { text: str(input.error_message), isError: true };
+  const raw = str(input.tool_output);
+  let r: unknown;
+  try {
+    r = raw.trimStart().startsWith('{') ? JSON.parse(raw) : undefined;
+  } catch {
+    r = undefined;
+  }
+  if (!isObj(r) || typeof r.exitCode !== 'number') return { text: raw, isError: false };
+  const out = str(r.output);
+  return r.exitCode
+    ? { text: `Exit code ${r.exitCode}\n${out}`, isError: true }
+    : { text: out, isError: false };
+}
+
 // OpenClaw tools, shared with its log adapter (src/adapters/openclaw.ts).
 
 /** An OpenClaw tool call as the Claude Code tool it is. */
@@ -567,6 +638,27 @@ export function toCanonical(rt: HookRuntime, event: string, input: Json): Json |
     if (!res.isError) return { ...out, tool_response: res.text };
     const { tool_response: _, ...rest } = out;
     return { ...rest, hook_event_name: 'PostToolUseFailure', error: res.text, is_interrupt: false };
+  }
+  if (rt === 'cursor') {
+    const name = CURSOR_EVENTS[event];
+    if (!name) return undefined;
+    const roots = Array.isArray(input.workspace_roots) ? input.workspace_roots : [];
+    const out: Json = {
+      ...input,
+      hook_event_name: name,
+      session_id: str(input.conversation_id) || str(input.session_id),
+      cwd: str(input.cwd) || str(roots[0]),
+    };
+    if (name === 'UserPromptSubmit' || name === 'SessionStart' || name === 'Stop') return out;
+    const [tool, mapped] = cursorTool(
+      str(input.tool_name),
+      isObj(input.tool_input) ? input.tool_input : {},
+    );
+    Object.assign(out, { tool_name: tool, tool_input: mapped });
+    if (name === 'PreToolUse') return out;
+    const res = cursorOutcome(event, input);
+    if (!res.isError) return { ...out, hook_event_name: 'PostToolUse', tool_response: res.text };
+    return { ...out, hook_event_name: 'PostToolUseFailure', error: res.text, is_interrupt: false };
   }
   if (rt === 'openclaw') {
     const name = OPENCLAW_EVENTS[event];
@@ -662,7 +754,8 @@ export function toNative(
   // shape; Gemini's and Muse's read_file args are named differently, so no rewrite (deferred).
   if (spec.permissionDecision === 'allow') return rt === 'codex' ? output : undefined;
   const context = str(spec.additionalContext);
-  return context
-    ? { hookSpecificOutput: { hookEventName: event, additionalContext: context } }
-    : undefined;
+  if (!context) return undefined;
+  // Cursor reads its own key on every event (the nested one only on tool events).
+  if (rt === 'cursor') return { additional_context: context };
+  return { hookSpecificOutput: { hookEventName: event, additionalContext: context } };
 }

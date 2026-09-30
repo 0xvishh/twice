@@ -77,7 +77,7 @@ function clip(cmd: string, max = 200): string {
 // ponytail: a repo's own .claude/settings.json counts too (the path can't tell them apart); so
 // does a repo's .muse/hooks.json, which Muse Code runs in a trusted workspace.
 const PROTECTED =
-  /\.claude\/projects\b|\.claude\/settings(?:\.local)?\.json\b|\.codex\/(?:sessions\b|hooks\.json\b|config\.toml\b)|\.gemini\/(?:tmp\b|settings\.json\b)|\.config\/muse\/settings\.json\b|\.local\/share\/muse\/sessions\b|\.muse\/hooks\.json\b|\.hermes\/(?:state\.db|config\.yaml|plugins\b|shell-hooks-allowlist\.json)|\.openclaw\/(?:openclaw\.json\b|agents\b|extensions\b)|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_HOME|HERMES_HOME|OPENCLAW_STATE_DIR|OPENCLAW_CONFIG_PATH)\b/;
+  /\.claude\/projects\b|\.claude\/settings(?:\.local)?\.json\b|\.codex\/(?:sessions\b|hooks\.json\b|config\.toml\b)|\.gemini\/(?:tmp\b|settings\.json\b)|\.config\/muse\/settings\.json\b|\.local\/share\/muse\/sessions\b|\.muse\/hooks\.json\b|\.hermes\/(?:state\.db|config\.yaml|plugins\b|shell-hooks-allowlist\.json)|\.openclaw\/(?:openclaw\.json\b|agents\b|extensions\b)|\.cursor\/(?:hooks\.json\b|projects\b|chats\b)|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_HOME|HERMES_HOME|OPENCLAW_STATE_DIR|OPENCLAW_CONFIG_PATH)\b/;
 function touchesTwice(s: string): boolean {
   const dirs = [
     process.env.TWICE_HOME,

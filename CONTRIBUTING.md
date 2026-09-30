@@ -32,7 +32,8 @@ src/adapters/gemini.ts       Gemini CLI adapter: chats/session-*.jsonl under ~/.
 src/adapters/muse.ts         Muse Code adapter: sessions/Y/M/D/<id>/session.jsonl under ~/.local/share/muse
 src/adapters/hermes.ts       Hermes Agent adapter: a session's rows in $HERMES_HOME/state.db
 src/adapters/openclaw.ts     OpenClaw adapter: a session's rows in an agent's openclaw-agent.sqlite
-src/adapters/hooks.ts        Codex, Gemini CLI, Muse Code, Hermes and OpenClaw hook input <-> the input decide() reads, and back
+src/adapters/cursor.ts       Cursor CLI adapter: its transcript joined with the outcomes its hooks saw
+src/adapters/hooks.ts        Codex, Gemini CLI, Muse Code, Cursor, Hermes and OpenClaw hook input <-> the input decide() reads, and back
 src/adapters/live.ts         the live adapter: calls observed in the call path (proxy, SDK) -> events + decide()
 src/proxy.ts                 `twice proxy -- <mcp server>`: an MCP server behind Twice
 src/sdk.ts                   `twice/sdk`: openTwice().session().guard/context/user/end
@@ -51,7 +52,7 @@ src/render.ts                text / JSON output (scan, why)
 src/hook.ts                  live Claude Code hook entry (built to dist/hook.mjs, which loads the
                              other dist/ modules); `hook <Event>`, and `derive` detached after Stop
 src/plugins.ts               Twice's in-process plugins for Hermes Agent (Python) and OpenClaw (JS), written by install
-src/install.ts               `twice install|uninstall [--agent codex|gemini|muse|hermes|openclaw]`: Twice's hook entries in the agent's config
+src/install.ts               `twice install|uninstall [--agent codex|gemini|muse|cursor|hermes|openclaw]`: Twice's hook entries in the agent's config
 src/report.ts                `twice report`: real compliance from the user's own ledger
 src/mcp.ts                   `twice mcp`: stdio MCP server (recall, teach, why, report_outcome)
 src/commands/govern.ts       teach, approve, off, forget, correct, lessons, status

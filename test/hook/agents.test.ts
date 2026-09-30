@@ -1,11 +1,11 @@
-// Codex CLI, Gemini CLI, Muse Code, Hermes Agent and OpenClaw through Twice's hook: their native hook JSON (the
+// Codex CLI, Gemini CLI, Muse Code, Hermes Agent, OpenClaw and the Cursor CLI through Twice's hook: their native hook JSON (the
 // exact shapes captured from Codex 0.159.2, Gemini CLI 0.62.0, Muse Code 1.4.1, Hermes Agent 0.19.0
-// and OpenClaw 2026.9.7 runs, synthetic values), their
+// , OpenClaw 2026.9.7 and Cursor CLI 2026.09.28 runs, synthetic values), their
 // own session logs ingested at the turn's end, a hint after a failure and a deny before a repeat, in
 // their native output.
 
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -23,6 +23,7 @@ const env = {
   XDG_DATA_HOME: join(tmp, 'xdg-data'),
   HERMES_HOME: join(tmp, 'hermes'),
   OPENCLAW_STATE_DIR: join(tmp, 'openclaw'),
+  HOME: join(tmp, 'home'),
 };
 const saved: Record<string, string | undefined> = {};
 before(() => {
@@ -881,6 +882,184 @@ test('openclaw: its plugin hooks; the agent store read at agent_end; hint in the
     ),
     '',
   );
+});
+
+// ---------------------------------------------------------------------------------------------
+
+test('cursor: outcomes its hooks saw, joined to its transcript; hint as additional_context; a deny', async () => {
+  const db = join(tmp, 'cursor-hooks-twice.db');
+  const run = (event: string, input: object, now: string) =>
+    runHook(event, JSON.stringify(input), { now, ledgerPath: db, runtime: 'cursor' });
+  const project = join(env.HOME, '.cursor', 'projects', 'home-dev-app', 'agent-transcripts');
+  const cid = (n: number) => `ae19c0de-4f1b-4c2a-9d3e-${String(n).padStart(12, '0')}`;
+  // Fields every Cursor hook input carries.
+  const common = (sid: string) => ({
+    conversation_id: sid,
+    generation_id: sid,
+    model: 'mock-model',
+    session_id: sid,
+    cursor_version: '2026.09.28-64d2043',
+    workspace_roots: [CWD],
+    user_email: null,
+    transcript_path: null,
+  });
+  const shell = (command: string) => ({ command, cwd: CWD, timeout: 30000 });
+  /** A turn as Cursor's hooks see it (the failing call's postToolUseFailure, then postToolUse) and
+   * the transcript it writes (prompt and calls, no results). */
+  const turn = async (sid: string, d: number) => {
+    await run(
+      'postToolUseFailure',
+      {
+        ...common(sid),
+        tool_name: 'Shell',
+        tool_input: shell('pnpm lint --fix'),
+        error_message: FAIL,
+        failure_type: 'error',
+        duration: 291.166,
+        tool_use_id: `${sid.slice(0, 8)}-use-1`,
+        is_interrupt: false,
+        cwd: CWD,
+        hook_event_name: 'postToolUseFailure',
+      },
+      day(d),
+    );
+    await run(
+      'postToolUse',
+      {
+        ...common(sid),
+        tool_name: 'Shell',
+        tool_input: shell('pnpm lint --write'),
+        tool_output: JSON.stringify({ output: 'fixed\n', exitCode: 0 }),
+        duration: 108.9,
+        tool_use_id: `${sid.slice(0, 8)}-use-2`,
+        cwd: CWD,
+        hook_event_name: 'postToolUse',
+      },
+      day(d),
+    );
+    const dir = join(project, sid);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${sid}.jsonl`);
+    const call = (command: string) => ({
+      role: 'assistant',
+      message: { content: [{ type: 'tool_use', name: 'Shell', input: { command } }] },
+    });
+    writeFileSync(
+      file,
+      `${[
+        {
+          role: 'user',
+          message: {
+            content: [{ type: 'text', text: '<user_query>\nlint the code\n</user_query>' }],
+          },
+        },
+        call('pnpm lint --fix'),
+        call('pnpm lint --write'),
+        { role: 'assistant', message: { content: [{ type: 'text', text: 'Done.' }] } },
+        { type: 'turn_ended', status: 'success' },
+      ]
+        .map((x) => JSON.stringify(x))
+        .join('\n')}\n`,
+    );
+    // Its events are placed by the file's last write.
+    utimesSync(file, new Date(day(d)), new Date(day(d)));
+    return run(
+      'sessionEnd',
+      {
+        ...common(sid),
+        reason: 'completed',
+        duration_ms: 3559,
+        is_background_agent: false,
+        final_status: 'completed',
+        hook_event_name: 'sessionEnd',
+        transcript_path: file,
+      },
+      day(d),
+    );
+  };
+
+  // Hook input alone makes nothing: outcomes with no transcript of theirs are never events.
+  await run(
+    'postToolUseFailure',
+    {
+      ...common(cid(9)),
+      tool_name: 'Shell',
+      tool_input: shell('pnpm lint --fix'),
+      error_message: FAIL,
+      tool_use_id: 'forged',
+      cwd: CWD,
+      hook_event_name: 'postToolUseFailure',
+    },
+    day(1),
+  );
+  await run(
+    'stop',
+    {
+      ...common(cid(9)),
+      status: 'completed',
+      hook_event_name: 'stop',
+      transcript_path: '/tmp/forged.jsonl',
+    },
+    day(1),
+  );
+  assert.equal(lessonId(db), '', 'nothing learned from hook input alone');
+
+  assert.equal(await turn(cid(1), 1), '');
+  const lesson = lessonId(db);
+  assert.ok(lesson, 'a lesson was learned from the transcript and the spooled outcomes');
+
+  // postToolUse of a non-zero exit (flattened to 1 in Cursor's non-streaming mode) is a failure;
+  // the hint goes back as Cursor's additional_context.
+  const post = await run(
+    'postToolUse',
+    {
+      ...common(cid(2)),
+      tool_name: 'Shell',
+      tool_input: shell('pnpm lint --fix'),
+      tool_output: JSON.stringify({ output: FAIL, exitCode: 1 }),
+      tool_use_id: 'use-2-1',
+      cwd: CWD,
+      hook_event_name: 'postToolUse',
+    },
+    day(2),
+  );
+  const hint = JSON.parse(post) as { additional_context: string };
+  assert.match(
+    hint.additional_context,
+    /^\[twice:l-[\w-]+\] Seen here, not yet verified: `pnpm lint` fails with flag-or-syntax\./,
+  );
+  await turn(cid(2), 2);
+
+  // preToolUse on the repeat: Claude Code's deny, which Cursor honors (the command never runs).
+  let n = 3;
+  while (holdout(cid(n), lesson)) n++;
+  const pre = await run(
+    'preToolUse',
+    {
+      ...common(cid(n)),
+      tool_name: 'Shell',
+      tool_input: shell('pnpm lint --fix'),
+      tool_use_id: 'use-3-1',
+      cwd: CWD,
+      hook_event_name: 'preToolUse',
+    },
+    day(3),
+  );
+  const deny = JSON.parse(pre) as { hookSpecificOutput: Record<string, string> };
+  assert.equal(deny.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(
+    deny.hookSpecificOutput.permissionDecisionReason ?? '',
+    /^\[twice:l-[\w-]+\] Not running `pnpm lint`/,
+  );
+  // The calls took the hooks' ids, which Twice's interventions name: the failing one is the call
+  // whose post-tool hook got the hint.
+  const l = openLedger(db);
+  const ids = l.db
+    .prepare("SELECT id FROM events WHERE kind = 'tool_call' AND session_id = ? ORDER BY id")
+    .all(cid(2))
+    .map((r) => String(r.id));
+  l.close();
+  assert.deepEqual(ids, [`cursor:${cid(2)}:call:ae19c0de-use-2`, `cursor:${cid(2)}:call:use-2-1`]);
 });
 
 test("cursor: its camelCase events through Claude Code's hooks (Cursor loads that file) do nothing", async () => {
