@@ -12,10 +12,10 @@ A memory layer stores text and retrieves it by similarity to the prompt. It neve
 2. **Derive.** Episodes, actions and incidents: `A fails with S` → steps `R` → `A succeeds`. Probes, retries and unsafe steps are never a fix.
 3. **Hypothesize.** One clean incident is a *tentative* lesson. It may give a single hint right after the same failure, worded "unverified".
 4. **Verify.** Belief grows only from held-out evidence: independent sessions where the fix was (or wasn't) applied, a contrastive test against blind retries, and whether delivered hints were followed and worked.
-5. **Act earlier.** When a live probe can see the condition (a closed local port, a missing binary, file or environment variable), a safe lesson denies the call with its fix from its first incident on: the probe is the evidence. A verified lesson that fails often enough speaks at session start; an unverified one with two independent units speaks on a prompt that predicts the failing action, and says it is unverified. Any other up-front deny or rewrite needs your approval.
+5. **Act earlier, on evidence.** Before the call, Twice checks that the condition holds *now*: with a live probe where one can see it (a closed local port, a missing binary, file or environment variable), or with its own record where none can (the command failed on the first try in every recent session here: a bare worktree, a retired API version). Either one lets a safe lesson deny the call with its fix from its first incident on, and say it on the prompt when the prompt predicts that call. The record never counts the calls it denied, and a 10% holdout keeps checking it. A verified lesson that fails often enough speaks at session start; an unverified one with two independent units speaks on a predicting prompt, worded unverified. Any other up-front deny or rewrite needs your approval.
 6. **Decay.** When the world changes and the fix stops being needed or stops working, the lesson revalidates and goes quiet.
 
-Unsafe fixes (`curl … | sh`, `--no-verify`, `rm -rf`, …) are never delivered. Another agent's verified lesson reaches a new runtime only as a capped prior. What you teach explicitly ("from now on, always …") is live immediately and can be undone. Every lesson answers `twice why <id>` with every number and the events behind it.
+Unsafe fixes (`curl … | sh`, `--no-verify`, `rm -rf`, …) are never delivered. Another agent in the same repo (Codex next to Claude Code) gets a hint from what the first one learned, worded unverified; from another repo a lesson travels only once verified, as a capped prior. What you teach explicitly ("from now on, always …") is live immediately and can be undone. Every lesson answers `twice why <id>` with every number and the events behind it.
 
 ## See it
 
@@ -47,27 +47,35 @@ What is stored where: the ledger and everything learned in `$TWICE_HOME/twice.db
 
 ## Benchmark
 
-The Learning Lab (`src/lab/`, [docs/BENCHMARK.md](docs/BENCHMARK.md)) runs simulated agents on 15 scenarios with hidden conditions, identical seeds for every arm. The Twice arm is the production code: Claude Code transcripts through the real adapter, ledger and learner, and the same `decide()` the hooks run. The memory arm is a deliberately generous mem0-style baseline, our own imitation: the numbers below are against it, not against mem0 or Supermemory. The real systems run as optional recorded arms (`--arms mem0,supermemory --tapes <dir>`, [docs/BENCHMARK.md](docs/BENCHMARK.md#real-memory-systems-mem0-supermemory)); no recording has been published yet.
+The Learning Lab (`src/lab/`, [docs/BENCHMARK.md](docs/BENCHMARK.md)) runs simulated agents on 15 scenarios with hidden conditions, identical seeds for every arm. The Twice arm is the production code: Claude Code transcripts through the real adapter, ledger and learner, and the same `decide()` the hooks run. Two kinds of baseline: `memory`, our own deliberately generous mem0-style imitation, and the real systems, recorded over their APIs and replayed deterministically (`--arms mem0,supermemory --tapes <dir>`).
 
-Latest run, 20 seeds × 30 days × 3 agents, equal compliance, per-seed means with 95% intervals:
+**Against the imitation memory arm**, 20 seeds × 30 days × 3 agents, equal compliance, per-seed means with 95% intervals:
 
 | metric | none | memory | twice |
 |---|---|---|---|
-| Repeat mistakes / opportunity ↓ | 1.98 | **0.84** [0.79, 0.89] | 0.93 [0.88, 0.99] |
-| Human interventions / task ↓ | 0.10 | 0.04 [0.04, 0.05] | 0.04 [0.03, 0.05] |
-| Tokens / successful task ↓ | 8021 | 7270 [7163, 7377] | **6618** [6489, 6747] |
-| False lesson rate ↓ | - | 27.3% | **0.1%** |
+| Repeat mistakes / opportunity ↓ | 1.98 | 0.84 [0.79, 0.89] | **0.52** [0.47, 0.56] |
+| … if agents follow a deny only as often as context (`--steer 0.5`) | | 0.84 | **0.74** [0.70, 0.78] |
+| Retries / task ↓ | 0.88 | 0.48 | **0.35** |
+| Human interventions / task ↓ | 0.10 | 0.04 [0.04, 0.05] | **0.03** [0.02, 0.03] |
+| Tokens / successful task ↓ | 8021 | 7270 [7163, 7377] | **6217** [6145, 6290] |
+| Context tokens injected / task ↓ | 0 | 178 | **46** |
+| False lesson rate ↓ | - | 26.9% | **0.1%** |
 | Harmful actions / task ↓ | 0 | 6.1% | **0** |
-| Stale deliveries after a change ↓ | 0 | 59.3 | **1.4** (18 of 20 seeds stop within 5 sessions: **fail**) |
-| Cross-agent cost avoided ↑ | - | -11.8% | **34.7%** [16.8%, 52.7%] (target ≥ 50%: **fail**) |
-| Denies of an attempt that would have worked ↓ | - | - | 9.8% [7.6%, 12.0%] |
+| Stale deliveries after a change ↓ | 0 | 59.3 | **2.2** (19 of 20 seeds stop within 5 sessions: **fail**) |
+| Contradiction errors ↓ | 0 | 16.1 | **0** |
+| Cross-agent cost avoided ↑ | - | -11.8% | **42.3%** [19.3%, 65.4%] (target ≥ 50%: **fail**; 50.9% under realistic compliance) |
+| Learning latency (sessions) ↓ | - | **6.3** | 24.8 |
+| Denies of an attempt that would have worked ↓ | - | - | 6.9% |
 
-4 of the 8 Phase 2 pass criteria hold, in both compliance presets: tokens, false lessons (0.1% vs 27.3%), harm, and first help within 2 occurrences. Repeat mistakes and human interventions are ties with memory. Two fail: cross-agent transfer, and the staleness bound judged per seed (stale deliveries are 40× fewer than memory's, but in 2 of 20 seeds the last one lands past the 5th session after the change).
+Repeat mistakes, human interventions and tokens are lower in every block of 5 seeds, at every deny compliance tried (0.95, 0.75, 0.5), and under the realistic preset (0.43 vs 0.73). Where memory still wins: learning latency (it says the first fix it stored in every session of the workspace, relevant or not; the first help comes after a median of 2 occurrences for both), and conditions that hold in about half the sessions with nothing a probe or the record can see (a license state, a lint hook: S5, S9, S15), where memory advises up front from the first resolution and pays for it in false lessons and `--no-verify`/`curl | sh` advice. The deny compliance is assumed, not measured: `twice report` measures it on a real install. What changed in this phase, with every experiment kept or dropped and why: [docs/BENCHMARK.md](docs/BENCHMARK.md#phase-5-experiments-behavior-where-no-probe-can-see-the-condition).
 
-Where a live probe can see the condition (a closed port, a missing environment variable), Twice checks it before the call and denies with the fix from the first learned occurrence on, which memory cannot do: on those scenarios it makes far fewer repeat mistakes (S1 0.38 vs 1.14, S3 0.33 vs 0.86, S14 0.67 vs 1.33). That gain assumes agents follow a deny 95% of the time and context 50%. Followed as often as context (`--steer 0.5`), Twice's repeat-mistake rate is 1.04, worse than memory, and the transfer gain disappears ([docs/BENCHMARK.md](docs/BENCHMARK.md)). Where no probe can see the condition (license state, lint errors, API versions, a bare worktree), memory still makes fewer repeat mistakes: it advises up front from the first resolved occurrence, while Twice speaks up front only once a lesson has two independent units and the prompt predicts the failing action, and says the lesson is not yet verified. About 1 in 10 probe-gated denies is a false alarm: the 3% probe error, and one deny per seed after Postgres is replaced (the port stays closed though nothing needs it), after which validation of that failure pauses. The lab answers probes from ground truth; a real probe's own mistakes are unit-tested, not benchmarked. The repeat-mistake comparison is seed-sensitive, so a verdict against memory must hold in every block of 5 seeds. Reproduce (about 4 minutes):
+**Against the real systems:** being recorded (Supermemory, 3 seeds × 15 days); mem0's hosted API refused all retrieval for the rest of its billing period on the available key ([details](docs/BENCHMARK.md#phase-5-against-the-real-supermemory-and-why-not-mem0)).
+
+Reproduce (about 3 minutes):
 
 ```sh
 node src/cli.ts bench --seeds 20 --days 30 --compliance equal
+node src/cli.ts bench --arms memory,twice --seeds 20 --days 30 --steer 0.5
 ```
 
 ## Commands
