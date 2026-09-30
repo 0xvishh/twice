@@ -21,7 +21,7 @@ import {
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { workspaceOf } from '../adapters/claude-code.ts';
-import { type Event, FEAT_VER, type Features } from '../events.ts';
+import { type Event, FEAT_VER, type Features, type Runtime } from '../events.ts';
 import { h, type ResolutionStep } from '../experience/index.ts';
 import {
   callFeatures,
@@ -69,7 +69,9 @@ export interface DecideOptions {
   /** Environment probes (default: real TCP/filesystem checks). undefined: unknown. */
   probe?: (p: Probe) => ProbeResult;
   /** The runtime whose hook this is (default claude-code): its lesson cells are the local ones. */
-  runtime?: 'claude-code' | 'codex';
+  runtime?: Runtime;
+  /** A declared workspace key (the proxy's and SDK's namespace); default: cwd's git toplevel. */
+  workspace?: string;
 }
 
 const BRIEF_CHARS = 1500;
@@ -123,7 +125,7 @@ interface Ctx {
   now: string;
   sid: string;
   ws: string;
-  runtime: 'claude-code' | 'codex';
+  runtime: Runtime;
   input: Json;
   probe: (p: Probe) => ProbeResult;
   /** Probe milliseconds left in this hook call. */
@@ -182,7 +184,7 @@ export function decide(db: DatabaseSync, hookInput: unknown, opts: DecideOptions
       db,
       now: new Date(opts.now).toISOString(),
       sid,
-      ws: workspaceOf(cwd),
+      ws: opts.workspace || workspaceOf(cwd),
       runtime: opts.runtime ?? 'claude-code',
       input: hookInput,
       probe: opts.probe ?? realProbe,

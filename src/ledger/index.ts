@@ -276,6 +276,8 @@ const CHANNELS = new Set([
   'transcript-backfill',
   'mcp',
   'sdk',
+  'proxy',
+  'sdk-user',
   'lab',
 ]);
 const ACTORS = new Set(['user', 'agent', 'tool', 'environment', 'twice']);
@@ -292,12 +294,12 @@ const PROVENANCES = new Set([
 /** Governance only a human at the CLI may issue (THREAT_MODEL.md). teach may be agent-relayed. */
 const HUMAN_ONLY = new Set(['correct', 'forget', 'approve', 'off', 'purge']);
 /** Attested channels: the only ones that carry user authority. */
-const ATTESTED = new Set(['cli-tty', 'hook-user-prompt']);
+const ATTESTED = new Set(['cli-tty', 'hook-user-prompt', 'sdk-user']);
 /** Canonical ids of runtimes with transcripts: only the transcript writes them. */
 const TRANSCRIPT_ID = /^(?:claude-code|codex):[^:]+:(?:call|result|user|usage|interrupt):/;
 const TRANSCRIPT_RUNTIMES = new Set(['claude-code', 'codex']);
-/** Where Twice itself speaks: its hooks (and the lab, which simulates them). */
-const TWICE_CHANNELS = new Set(['hook-tool', 'hook-user-prompt', 'lab']);
+/** Where Twice itself speaks: its hooks, the proxy and the SDK in the call path (and the lab). */
+const TWICE_CHANNELS = new Set(['hook-tool', 'hook-user-prompt', 'proxy', 'sdk', 'lab']);
 
 const nonEmpty = (v: unknown, max = 512) =>
   typeof v === 'string' && v.length > 0 && v.length <= max;

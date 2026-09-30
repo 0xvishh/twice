@@ -11,6 +11,8 @@ export type Channel =
   | 'transcript-backfill'
   | 'mcp'
   | 'sdk'
+  | 'proxy' // `twice proxy`: the MCP calls and results it relays (observed in the call path)
+  | 'sdk-user' // the SDK host app's own user input, attested by the host (the trust boundary)
   | 'lab';
 
 export type Actor = 'user' | 'agent' | 'tool' | 'environment' | 'twice';

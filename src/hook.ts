@@ -305,7 +305,7 @@ async function readStdin(ms: number): Promise<string> {
 }
 
 /** Derive whatever changed, then the PreToolUse snapshot. */
-async function deriveNow(ledger: Ledger, path: string): Promise<void> {
+export async function deriveNow(ledger: Ledger, path: string): Promise<void> {
   const { deriveIncremental } = await import('./knowledge/index.ts');
   deriveIncremental(ledger);
   writeSnapshot(ledger.db, dirname(path));
