@@ -271,6 +271,7 @@ if (values.version) {
     days,
     compliance,
     ...(steer === undefined ? {} : { steer }),
+    ...(values.cap ? { cap: true } : {}),
     tag: values.tag,
   };
   let tag = values.tag;

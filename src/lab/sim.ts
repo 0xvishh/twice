@@ -614,11 +614,14 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       // hint keyed to it), not on whatever shares words with the call: an agent that just read
       // "active license" doesn't resolve a fraud review, nor run the auth tests after Postgres
       // refused (what a retrieval by the action's words returns).
+      // A line that quotes another failure's error is about that failure, not this one.
+      const cited = w.conditions.filter((c) => c.errRe.test(l.text));
       const situational =
         l.timing === 'steer' ||
         (SITUATIONAL.has(l.timing) &&
           failCond !== undefined &&
-          l.found?.advice.conditions.includes(failCond.id) === true);
+          l.found?.advice.conditions.includes(failCond.id) === true &&
+          (!cited.length || cited.includes(failCond)));
       if (!l.found || (!situational && !task.topics.test(l.text))) continue;
       const calls = l.found.advice.make(A, l.found.match);
       if (calls.length === 1 && sameCall(calls[0] as Call, A)) continue;
