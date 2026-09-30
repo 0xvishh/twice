@@ -23,7 +23,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { HOOK_EVENTS } from '../../src/hook.ts';
-import { commandFor, installCommand, isTwice } from '../../src/install.ts';
+import { commandFor, installCommand, isTwice, stableNode } from '../../src/install.ts';
 import { LEARN_SCHEMA } from '../../src/learn/index.ts';
 import { renderReport, report } from '../../src/report.ts';
 
@@ -120,6 +120,20 @@ test('install merges six hook entries, keeps everything else, and is idempotent;
   assert.match(un, /- hooks\.PreToolUse: /);
   assert.deepEqual(read(settings), FOREIGN);
   assert.match(installCommand('uninstall', { settings }), /No Twice hooks/);
+});
+
+test('the hook runs the node on PATH, not the versioned binary an upgrade deletes', () => {
+  // Homebrew: PATH has bin/node -> Cellar/node/26.8.1/bin/node, and execPath is the Cellar one
+  const cellar = join(tmp, 'Cellar', 'node', '26.8.1', 'bin');
+  const bin = join(tmp, 'brew-bin');
+  mkdirSync(cellar, { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(join(cellar, 'node'), '');
+  symlinkSync(join(cellar, 'node'), join(bin, 'node'));
+  const path = [join(tmp, 'nowhere'), bin].join(':');
+  assert.equal(stableNode(join(cellar, 'node'), path), join(bin, 'node'));
+  // no node on PATH resolves to it (nvm, volta): the binary itself
+  assert.equal(stableNode(join(cellar, 'node'), join(tmp, 'nowhere')), join(cellar, 'node'));
 });
 
 test('install creates a missing settings file and refuses one it cannot merge safely', () => {

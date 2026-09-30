@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOOK_EVENTS } from './hook.ts';
 
@@ -41,9 +41,24 @@ export function hookPath(): string {
 
 const quote = (s: string) => (/^[\w./:@%+=,-]+$/.test(s) ? s : JSON.stringify(s));
 
+/** `process.execPath` is the resolved binary (Homebrew: /opt/homebrew/Cellar/node/26.8.1/bin/node),
+ * which the next upgrade deletes, and a hook that can't start fails open without a sign. A `node`
+ * on PATH that resolves to the same binary (/opt/homebrew/bin/node) survives upgrades. */
+export function stableNode(exec = process.execPath, path = process.env.PATH ?? ''): string {
+  const real = realpathSync(exec);
+  for (const dir of path.split(delimiter)) {
+    try {
+      if (dir && realpathSync(join(dir, 'node')) === real) return join(dir, 'node');
+    } catch {
+      // no node in this directory
+    }
+  }
+  return exec;
+}
+
 /** Fails open in the shell too: a deleted dist/ or a node that moved (nvm, an upgrade) would
  * otherwise print a stack trace or `not found` and exit non-zero on every tool call. */
-export function commandFor(event: string, hook = hookPath(), node = process.execPath): string {
+export function commandFor(event: string, hook = hookPath(), node = stableNode()): string {
   return `${quote(node)} --disable-warning=ExperimentalWarning ${quote(hook)} hook ${event} 2>/dev/null || true`;
 }
 
