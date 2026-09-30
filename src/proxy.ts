@@ -48,6 +48,10 @@ export interface ProxyOptions extends Omit<LiveOptions, 'runtime' | 'declared'> 
 
 /** A declared check gets this long; past it the answer is unknown (nothing is denied). */
 const PROBE_MS = 1000;
+/** How long a call sent before the server's initialize answer waits for it. */
+const INIT_WAIT_MS = 5000;
+/** Proxies a client spawns within this window of each other share a session. */
+const SESSION_WINDOW_MS = 10_000;
 /** A check may only read: its tool's name says so (the MCP spec's readOnlyHint is not required). */
 const READ_ONLY =
   /(?:^|[_.-])(?:get|list|read|query|search|status|describe|find|check|health|show|view)(?:$|[_.-])/i;
@@ -88,15 +92,20 @@ export function loadProbes(file: string, server: string): ProxyProbe[] {
   }
 }
 
-/** One id per client process on Linux (its pid and start time), so the proxies a client spawns
- * for its servers are one session: a fix on one server for a failure on another is one incident.
- * Elsewhere, one per connection. */
-export function clientSession(): string {
+/** One id per client process and start-up on Linux (its pid and start time, and the 10 s window
+ * this proxy started in), so the proxies a client spawns for its servers at start-up are one
+ * session: a fix on one server for a failure on another is one incident. A proxy started later
+ * (a restart, the next conversation of a long-lived client) is a session of its own. Elsewhere,
+ * one per connection. */
+export function clientSession(now = Date.now()): string {
   try {
     const stat = readFileSync(`/proc/${process.ppid}/stat`, 'utf8');
     const start = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
-    if (start)
-      return `mcp-${createHash('sha256').update(`${process.ppid}:${start}`).digest('hex').slice(0, 24)}`;
+    const window = Math.floor((now - process.uptime() * 1000) / SESSION_WINDOW_MS);
+    if (start) {
+      const key = `${process.ppid}:${start}:${window}`;
+      return `mcp-${createHash('sha256').update(key).digest('hex').slice(0, 24)}`;
+    }
   } catch {
     // no /proc
   }
@@ -157,6 +166,9 @@ export async function proxy(
   };
   /** request id (JSON) -> what it was: initialize, or a gated call. */
   const pending = new Map<string, { kind: 'init' } | { kind: 'call'; id: string }>();
+  /** Settles when the server answered initialize (its name keys the tools), or gave up. */
+  let named: Promise<void> | undefined;
+  let nameKnown = () => {};
   /** The proxy's own read-only calls to the server (declared checks), by their request id. */
   const asked = new Map<string, (text: string | undefined) => void>();
   let asks = 0;
@@ -212,7 +224,16 @@ export async function proxy(
     try {
       if (!isObj(m) || !('id' in m) || m.id === null) return void toServer(line);
       const key = JSON.stringify(m.id);
-      if (m.method === 'initialize') pending.set(key, { kind: 'init' });
+      if (m.method === 'initialize') {
+        pending.set(key, { kind: 'init' });
+        named = new Promise<void>((done) => {
+          nameKnown = done;
+          setTimeout(done, INIT_WAIT_MS).unref();
+        });
+      }
+      // A call sent before the server answered initialize (clients should wait; not all do) waits
+      // for it: the server's name keys the call's lesson.
+      if (m.method === 'tools/call' && named && !name) await named;
       const s = m.method === 'tools/call' ? ensure() : undefined;
       if (s && isObj(m.params) && typeof m.params.name === 'string') {
         const args = isObj(m.params.arguments) ? m.params.arguments : {};
@@ -265,6 +286,7 @@ export async function proxy(
         if (!r) return void toClient(line);
         const info = isObj(r.serverInfo) ? r.serverInfo : {};
         if (!name && typeof info.name === 'string') name = info.name;
+        nameKnown();
         const s = ensure();
         // this server's lessons only: another server's proxy carries its own
         const brief = s ? s.start(toolName(name || 'server', 'x').slice(0, -1)) : [];

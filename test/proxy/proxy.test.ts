@@ -10,7 +10,7 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { deriveIncremental } from '../../src/knowledge/index.ts';
 import { openLedger } from '../../src/ledger/index.ts';
-import { loadProbes, type ProxyProbe, proxy } from '../../src/proxy.ts';
+import { clientSession, loadProbes, type ProxyProbe, proxy } from '../../src/proxy.ts';
 import { cli } from '../learn/build.ts';
 import { ACTIVE, serveCrm } from './crm-server.ts';
 
@@ -149,6 +149,21 @@ test('proxy (spawned): pass-through contract; nothing but protocol on stdout', (
   assert.deepEqual(texts(by.get(4)), ['refund issued']);
   assert.deepEqual(by.get(5)?.result?.tools, [{ name: 'refund' }, { name: 'revoke_license' }]);
   assert.equal(by.get(6)?.error?.message, 'no method');
+  // every line arrived before the server answered initialize: the calls still waited for its name
+  const l = openLedger(join(home, 'twice.db'));
+  const keys = l.db.prepare('SELECT DISTINCT action_key AS k FROM actions ORDER BY k').all();
+  l.close();
+  assert.deepEqual(
+    keys.map((r) => r.k),
+    ['mcp:crm/refund', 'mcp:crm/revoke_license'],
+  );
+});
+
+test('proxy: sessions of one client: shared at start-up, a new one for a later start', () => {
+  const t = Date.now();
+  // without /proc (not Linux) every connection is its own session
+  if (process.platform === 'linux') assert.equal(clientSession(t), clientSession(t));
+  assert.notEqual(clientSession(t), clientSession(t + 60_000));
 });
 
 test('proxy (spawned): fails open when the ledger cannot open; the exit code is the server’s', () => {
