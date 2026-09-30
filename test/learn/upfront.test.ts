@@ -1,8 +1,8 @@
 // Predictive up-front context in the learner (LEARNING_MODEL §6, §7): which unverified lessons
-// the learner marks for up-front delivery (candidate or later, >= 2 independent units of one
-// clean, safe fix, first attempts failing >= 30%), how such a delivery is classified, and the
-// retraction a followed failure (or R failing, the line ignored while A passed, or the condition
-// looking absent) puts on it until 2 more independent units support it.
+// the learner marks for up-front delivery (tentative or later, >= 1 independent unit of its own of
+// one clean, safe fix, first attempts failing >= 30%), how such a delivery is classified, and the
+// retraction a followed failure (or R failing, or the condition looking absent) puts on it until
+// 1 more independent unit supports it.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -63,10 +63,10 @@ const upfront = (events: Event[]) => {
   return [c?.state, c?.level, c?.at];
 };
 
-test('up-front eligibility: candidate or later, 2 own units, clean, safe, first attempts fail >= 30%', () => {
+test('up-front eligibility: tentative or later, 1 own unit, clean, safe, first attempts fail >= 30%', () => {
   assert.deepEqual(upfront(candidate()), ['candidate', 'context', 'session_start']);
-  // tentative: one unit is a hint after the failure, never up front
-  assert.deepEqual(upfront(pgFix('a', day(0)).s.events), ['tentative', 'context', 'post_failure']);
+  // tentative: one clean unit is enough (§7: a cheap, safe R is said up front after one unit)
+  assert.deepEqual(upfront(pgFix('a', day(0)).s.events), ['tentative', 'context', 'session_start']);
   // first attempts failing 2 of 7 times (< 30%): after the failure only
   const rare = [...candidate(), ...[2, 3, 4, 5, 6].flatMap((d) => passing(`p${d}`, day(d)))];
   assert.deepEqual(upfront(rare), ['candidate', 'context', 'post_failure']);
@@ -113,17 +113,16 @@ test('an up-front delivery is classified like other context: followed success at
   y.close();
 });
 
-test('a followed failure retracts up-front delivery until 2 more independent units support it', () => {
+test('a followed failure retracts up-front delivery until 1 more independent unit supports it', () => {
   const base = candidate();
   const id = onlyLesson(derived(base).db);
   const failed = [...base, ...told('t', day(2), id, ['docker compose up -d', 'FAIL'])];
   const x = derived(failed);
   assert.deepEqual([cell(x.db)?.followed_failure, cell(x.db)?.at], [1, 'post_failure']);
   x.close();
-  // one more unit is not enough; a second, 6 h or more apart, is
+  // one more unit, 6 h or more after the retraction, lifts it
   const one = [...failed, ...pgFix('c', day(3)).s.events];
-  assert.equal(upfront(one)[2], 'post_failure');
-  assert.equal(upfront([...one, ...pgFix('d', day(4)).s.events])[2], 'session_start');
+  assert.equal(upfront(one)[2], 'session_start');
   // R followed up front and A passing never saw the condition (after a change it still "works"):
   // no unit of support, so it can't lift the retraction
   const followed = [
@@ -141,15 +140,14 @@ test('a followed failure retracts up-front delivery until 2 more independent uni
   assert.equal(cell(r.db)?.at, 'post_failure');
   r.close();
 
-  // so does an up-front line ignored while A passed anyway: the prediction wasn't needed, and it
-  // waits for the failure itself to come back (2 units)
+  // an up-front line ignored while A passed anyway is no retraction: for a condition present in
+  // half the sessions that happens a quarter of the time; a condition really gone is the absence
+  // rule's (below)
   const passed = [...base, ...told('t', day(2), id, ['pnpm test'])];
   assert.deepEqual(
     [cell(derived(passed).db)?.ignored_success, upfront(passed)[2]],
-    [1, 'post_failure'],
+    [1, 'session_start'],
   );
-  const back = [...passed, ...pgFix('c', day(3)).s.events, ...pgFix('d', day(4)).s.events];
-  assert.equal(upfront(back)[2], 'session_start');
 
   // so does the condition looking absent: untreated first attempts kept passing (chance < 5%)
   const gone = [...base, ...[2, 3, 4].flatMap((d) => passing(`p${d}`, day(d)))];
@@ -160,7 +158,7 @@ test('a followed failure retracts up-front delivery until 2 more independent uni
   g.close();
 });
 
-test("a cell formed on another runtime's verified lesson needs 2 units of its own to go up front", () => {
+test("a cell formed on another runtime's verified lesson needs a unit of its own to go up front", () => {
   const base = verifiedCorpus(3); // runtime 'lab', verified
   const codex = (id: string, d: number): Event[] =>
     pgFix(id, day(d)).s.events.map(
@@ -177,11 +175,7 @@ test("a cell formed on another runtime's verified lesson needs 2 units of its ow
     x.close();
     return [c?.state, c?.units, c?.at];
   };
-  // formed on the transferred prior, one unit here: after the failure only
-  assert.deepEqual(at([...base, ...codex('c1', 9)]), ['shadow', 1, 'post_failure']);
-  assert.deepEqual(at([...base, ...codex('c1', 9), ...codex('c2', 10)]), [
-    'shadow',
-    2,
-    'session_start',
-  ]);
+  // formed on the transferred prior, one clean unit of its own here: up front (decide() also reads
+  // the other runtime's mark in this workspace, §7)
+  assert.deepEqual(at([...base, ...codex('c1', 9)]), ['shadow', 1, 'session_start']);
 });

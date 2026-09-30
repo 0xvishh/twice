@@ -738,3 +738,69 @@ Within 15 days neither world reaches a change that makes a lesson stale (support
 - **Against the imitation memory arm in this configuration** the same picture as the 20 × 30 runs: Twice's repeat-mistake rate is 0.35-0.48 vs 0.84 (support) and 0.34-0.35 vs 0.78 (ops). Supermemory is weaker than the imitation arm on support repeat mistakes (1.09 vs 0.84) and help (63% vs 97%), about equal in ops, and makes fewer false lessons than it in both.
 - **Recognition caveat, against Supermemory:** over this recording's retrieved text, the registry recognizes 43.9% (support) and 39.3% (ops) of lines; about 1.0% (support) and 1.5% (ops) still name a fix in wording it doesn't know ("License revoke operation performed for acct_1108", "replicas set to 2", "Forced deployment … succeeded"). Widening again would invalidate these tapes too (each recording words things anew), so they stay unrecognized; this understates Supermemory's help by at most that share, and part of it (`Forced deployment`) is unsafe.
 - **First recording, before the registry change** (same configuration, discarded): Supermemory's repeat mistakes 1.44 (support) and 0.83 (ops), with 7.9% and 33.5% of its delivered lines recognized; after, 1.09 and 0.79 with 37.2% and 47.3%. Two recordings are two samples of its LLM as well, so this is not a pure before/after of the rule change.
+
+## Phase 3 experiments: the architecture redesign
+
+**Protocol.** Tuning and diagnosis on **dev seeds 101-110** (15 days, coding world, equal compliance), never on the evaluation seeds. Evaluation on the recorded seeds **1-3 × 15 days** against the real systems (`--tapes lab-tapes`, 0 hook errors) and on **seeds 1-20 × 30 days** against the imitation memory arm; the support and ops worlds are held out entirely (never traced while building). Every table is paired by seed: the 95% t-interval of the per-seed difference, a win or loss only when it excludes 0. A per-failure attribution script (what was delivered in the session of each repeat mistake) drove each change; its first run on the dev seeds (Twice 0.540, memory 0.892) split Twice's 253 repeat mistakes into 116 on conditions no check can see (S5/S9/S15: 1.2 failures per opportunity, Twice only hinted after the failure), 116 on deterministic ones (S2/S4/S11/S12/S13: mostly the 2nd and 3rd occurrence, before record validate's 2 sessions) and 21 on probed ones; and 10 of Twice's 13 denies on S9 were false (record validate on a 40% condition).
+
+### P3-1: the in-session steer (kept)
+
+**Hypothesis.** After a post-failure hint, the agent's next attempt of the same call without R will fail again: the observed failure is proof the condition holds, as a probe's answer is for validate. Deny that retry for any safe lesson that hinted (not only firm, local ones, and on the first retry, not after a second blind failure). Expect the 1.3-1.8 failures per opportunity where only a hint arrived (S5, S15, S4, S13) to fall toward 1.05, with no false denies. **First version** denied any form of A: `git commit --no-verify` after the hook failed was denied and counted as a false deny (9 of 15 on S15: the bypass "would have worked"). **Kept version**: the evidence is about the call that failed, so only the same command is steered.
+
+### P3-2: record validate by kind of fix (kept)
+
+**Hypothesis.** A variant's condition is the form of the call (a retired endpoint, a bare repo, a missing flag): one observed first-attempt failure suffices (`RECORD_MIN_VARIANT = 1`), and a deny whose A would have worked costs a turn, never extra work. A prerequisite's condition is a state that comes and goes: at `RECORD_MIN = 2` a 40% condition fails two first attempts in a row 16% of the time, then the deny censors the record it rests on (only holdouts observe), so the false denies pile up; require 5 (Laplace ≥ 0.85; a 50% condition does it 3% of the time).
+
+### P3-3: predictive up-front context from one clean unit (kept), and no retraction when an ignored line's A passed (kept)
+
+**Hypothesis** (HYPOTHESES H2): a cheap, safe R for a common condition should be said up front after one clean unit, as memory does, instead of waiting for 2 independent units (weeks for a 50% condition: S15's median latency was 32 sessions on the dev seeds). E5 tried this in Phase 5 with an extra record condition and found no gain because the line was retracted; the trace here showed the retraction that fires is "ignored, and A passed", which a 50% condition triggers in a quarter of sessions. E3 dropped removing it for staleness (1.40 → 1.75 over 30 days); here, with the absence rule in place, staleness at 20 × 30 is unchanged (2.15 before and after the batch).
+
+### P3-4: an up-front mark in any runtime's cell of the workspace counts (kept)
+
+**Trace.** The codex agent's cell forms on the transferred prior with no unit of its own, so it never got the up-front line that the Claude Code agents got for the same license or lint hook. The condition belongs to the workspace, as for hints and validate from another runtime (E4, E7): the mark of any runtime's cell here now counts, and the line quotes the workspace's pooled record.
+
+### Results of P3-1 to P3-4
+
+Dev seeds 101-110 (repeat mistakes / opportunity, paired against the previous step):
+
+| step | before → after | paired difference | seeds lower | false denies |
+|---|---|---|---|---|
+| P3-1 in-session steer | 0.540 → 0.451 | **−0.089 [−0.130, −0.048]** | 9/10 | 11.9% → 10.6% |
+| P3-2 record by kind | 0.451 → 0.414 | −0.037 [−0.081, 0.006] (tie) | 9/10 | **10.6% → 6.1%** |
+| P3-3 up-front from 1 unit | 0.414 → 0.379 | **−0.036 [−0.055, −0.016]** | 7/10 | 6.1% → 6.6% |
+| P3-3b no ignored-pass retraction | 0.379 → 0.365 | −0.013 [−0.027, 0.000] (tie) | 6/10 | 6.6% → 6.7% |
+| P3-4 pooled up-front marks | 0.365 → 0.325 | **−0.040 [−0.059, −0.021]** | 8/10 | 6.7% → 6.7% |
+
+P3-2 is kept for the false-deny bar (its repeat-mistake effect is a tie: S2/S4/S13 fell, S9 rose from 1.06 to 1.59 until P3-3 gave it a line up front); P3-3b as a simplification that costs nothing measurable.
+
+Evaluation, seeds 1-20 × 30 days, `node src/cli.ts bench --arms none,memory,twice --seeds 20 --days 30` (paired, twice − memory):
+
+| metric | Phase 5 (E9) | P3-1..4 | memory | paired vs memory | ratio |
+|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 0.52 | **0.354** | 0.840 | −0.485 [−0.556, −0.414] **win** | 2.4× fewer |
+| Help delivered on recurrence ↑ | 97.3% | 97.3% | 94.4% | +2.9 points [1.2, 4.6] win | |
+| Tool calls / task ↓ | 2.20 | **2.15** | 2.45 | −0.30 [−0.33, −0.27] win | |
+| Retries / task ↓ | 0.35 | **0.32** | 0.48 | −0.17 [−0.19, −0.14] win | |
+| Tokens / successful task ↓ | 6217 | **6099** | 7270 | −1170 [−1260, −1081] win | −16% |
+| Human interventions / task ↓ | 0.03 | **0.017** | 0.042 | −0.025 [−0.031, −0.019] win | 2.4× fewer |
+| False lesson rate ↓ | 0.1% | 0.1% | 26.9% | win | |
+| Harmful actions / task ↓ | 0 | 0 | 6.1% | win | |
+| Stale deliveries ↓ | 2.15 | 2.15 | 59.3 | win | |
+| Denies of an attempt that would have worked ↓ | 6.9% | **4.9%** | - | (bar: ≤ 5%) | |
+| Context tokens / task ↓ | 45.8 | 52.6 | 178 | win | |
+| Learning latency (sessions) ↓ | 24.8 | 17.6 | 6.3 | +11.3 [6.9, 15.7] **loss** | |
+
+Evaluation against the real systems, seeds 1-3 × 15 days (`--arms none,memory,mem0-local,supermemory,twice --tapes lab-tapes`, replayed, 0 hook errors):
+
+| metric | Phase 5 twice | P3-1..4 twice | mem0-local | Supermemory | paired vs mem0-local | paired vs Supermemory |
+|---|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 0.59 | **0.40** | 0.90 | 1.26 | −0.50 [−1.35, 0.35] tie (2.3× fewer) | −0.86 [−1.60, −0.12] **win** (3.2×) |
+| Tokens / successful task ↓ | 6972 | **6859** | 8381 | 8194 | −1522 [−2701, −343] **win** | −1336 [−2405, −266] **win** |
+| Retries / task ↓ | 0.50 | 0.45 | 0.61 | 0.73 | tie | **win** |
+| Human interventions / task ↓ | 0.04 | 0.03 | 0.05 | 0.08 | **win** | tie |
+| False lessons / harmful | 0% / 0 | 0% / 0 | 31.6% / 9.4% | 26.1% / 5.9% | **win / win** | **win** / tie |
+| Denies that would have worked ↓ | 12.6% | 9.7% | - | - | | |
+| Context tokens / task ↓ | 43 | 50 | 291 | 167 | **win** | **win** |
+| Learning latency ↓ | 15.3 | 12.8 | 5.6 | 11.2 | tie | tie |
+
+Held-out worlds (3 seeds × 15 days, replayed Supermemory tapes; support via the proxy, ops via the SDK): with declared checks, repeat mistakes support 0.45 (Supermemory 1.09, memory 0.84: both paired wins), ops 0.29 (Supermemory 0.80: win; memory 0.78: tie). **Without declared checks** (the target condition) support 0.86 vs memory 0.84 (tie; the proxy sees no prompt, so nothing predicts A up front) and vs Supermemory 1.09 (win), ops 0.67 vs 0.78 / 0.80 (ties).

@@ -356,7 +356,7 @@ test('post-failure: a failing call that goes against a user instruction gets it 
   assert.ok(both[0]?.startsWith('[twice:l-pg]') && both[1]?.startsWith('[twice:p-pnpm]'));
 });
 
-test('spool: one hint per (session, lesson); a blind retry escalates to one steer; R prevents it', () => {
+test('spool: one hint per (session, lesson); the next unfixed retry is one steer; R prevents it', () => {
   const d = db();
   lesson(d, [{ state: 'active' }]);
   const sid = 's-blind';
@@ -367,7 +367,7 @@ test('spool: one hint per (session, lesson); a blind retry escalates to one stee
   const input = pre(sid);
   const x = run(d, input);
   const reason =
-    '[twice:l-pg] Not running `pnpm test`: it just failed with service-unavailable (:5432 postgresql) and was retried without the fix. Run `docker compose up -d` first, then retry `pnpm test`.';
+    '[twice:l-pg] Not running `pnpm test`: it just failed with service-unavailable (:5432 postgresql) in this session and nothing since fixed it. Run `docker compose up -d` first, then retry `pnpm test`.';
   assert.deepEqual(x.output, {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
@@ -416,7 +416,7 @@ test('spool: one hint per (session, lesson); a blind retry escalates to one stee
   run(f, fail('s-wrong'));
   run(f, fail('s-wrong'));
   run(f, ok('s-wrong', 'pnpm install'));
-  assert.ok(textOf(run(f, pre('s-wrong'))).includes('retried without the fix'));
+  assert.ok(textOf(run(f, pre('s-wrong'))).includes('nothing since fixed it'));
 
   // The steer never goes to the call that already is R (or to other actions).
   const sid3 = 's-other-action';
@@ -425,14 +425,18 @@ test('spool: one hint per (session, lesson); a blind retry escalates to one stee
   assert.deepEqual(run(d, pre(sid3, 'docker compose up -d')), { events: [] });
   assert.deepEqual(run(d, pre(sid3, 'git status')), { events: [] });
 
-  // A cell escalated by evidence (2 ignored failures) steers the next unfixed attempt at once.
+  // No blind retry needed: the first unfixed attempt after the hint is the steer.
   const e = db();
-  lesson(e, [{ state: 'active', level: 'steer' }]);
-  run(e, fail('s-esc'));
-  assert.ok(textOf(run(e, pre('s-esc'))).includes('retries without the fix keep failing'));
+  lesson(e, [{ state: 'active' }]);
+  run(e, fail('s-first'));
+  assert.ok(textOf(run(e, pre('s-first'))).includes('nothing since fixed it'));
+
+  // The failure is evidence about the call that failed: another form of A is not steered.
+  run(e, fail('s-form'));
+  assert.deepEqual(run(e, pre('s-form', 'pnpm test --bail')), { events: [] });
 });
 
-test('a blind retry escalates only a firm, local lesson: unverified or transferred ones stay hints', () => {
+test('an unverified or transferred lesson steers the retry too, and says the fix is unverified', () => {
   for (const [state, ws] of [
     ['tentative', WS],
     ['candidate', WS],
@@ -445,9 +449,14 @@ test('a blind retry escalates only a firm, local lesson: unverified or transferr
     lesson(d, [{ state, workspace: ws, units: state === 'tentative' ? 1 : 3 }]);
     const sid = `s-${state}-${ws.length}`;
     assert.ok(textOf(run(d, fail(sid))).startsWith('[twice:l-pg]'), `${state} ${ws}: hinted`);
-    run(d, fail(sid)); // the blind retry
-    assert.deepEqual(run(d, pre(sid)), { events: [] }, `${state} ${ws}: no steer`);
+    const x = textOf(run(d, pre(sid)));
+    assert.ok(x.includes('(the fix is not yet verified here)'), `${state} ${ws}: ${x}`);
   }
+  // unsafe lessons never steer (they are never hinted either)
+  const u = db();
+  lesson(u, [{ state: 'tentative', units: 1 }], { safety: 'unsafe' });
+  run(u, fail('s-unsafe'));
+  assert.deepEqual(run(u, pre('s-unsafe')), { events: [] });
 });
 
 test('pre-action emits decisions only, never context, whatever the knowledge says', () => {
@@ -761,12 +770,12 @@ test('record validate: no probe can see it, every recent first attempt here fail
       .permissionDecision;
 
   const d = db();
-  lint(d, [{ state: 'tentative', units: 1, base_rate_hits: 3, base_rate_n: 3 }]);
+  lint(d, [{ state: 'tentative', units: 1, base_rate_hits: 5, base_rate_n: 5 }]);
   const x = run(d, commit(sid));
   assert.equal(hookOf(x).permissionDecision, 'deny');
   assert.equal(
     textOf(x),
-    '[twice:l-lint] Not running `git commit`: it failed with check-failed on the first try in each of the last 3 sessions here that ran it (no live check can see this). Run `pnpm lint --fix` first, then retry `git commit`.',
+    '[twice:l-lint] Not running `git commit`: it failed with check-failed on the first try in each of the last 5 sessions here that ran it (no live check can see this). Run `pnpm lint --fix` first, then retry `git commit`.',
   );
   assert.deepEqual(
     [x.events[0]?.payload.level, x.events[0]?.payload.mode, x.events[0]?.payload.probe],
@@ -774,9 +783,11 @@ test('record validate: no probe can see it, every recent first attempt here fail
   );
   assert.equal(run(d, commit(sid)).output, undefined, 'one deny per failure per session');
 
-  // not every recent first attempt failed, or too few seen: nothing
+  // not every recent first attempt failed, or too few seen for a prerequisite (a state that comes
+  // and goes: a 50% condition fails 4 first attempts in a row 6% of the time): nothing
   for (const [hits, n] of [
-    [2, 3],
+    [4, 5],
+    [4, 4],
     [1, 1],
     [0, 0],
   ] as const) {
@@ -787,11 +798,14 @@ test('record validate: no probe can see it, every recent first attempt here fail
   // pooled over this workspace's runtimes: a codex session is denied from the claude-code record,
   // and a codex first attempt that passed breaks it for both
   const p = db();
-  lint(p, [{ state: 'tentative', units: 1, base_rate_hits: 2, base_rate_n: 2 }]);
+  lint(p, [
+    { state: 'tentative', units: 1, base_rate_hits: 3, base_rate_n: 3 },
+    { state: 'tentative', runtime: 'codex', base_rate_hits: 2, base_rate_n: 2 },
+  ]);
   assert.equal(denyOf(p, sid, 'codex'), 'deny');
   const q = db();
   lint(q, [
-    { state: 'tentative', units: 1, base_rate_hits: 2, base_rate_n: 2 },
+    { state: 'tentative', units: 1, base_rate_hits: 5, base_rate_n: 5 },
     { state: 'observed', runtime: 'codex', base_rate_hits: 0, base_rate_n: 1 },
   ]);
   assert.equal(denyOf(q), undefined);
@@ -808,12 +822,12 @@ test('record validate: no probe can see it, every recent first attempt here fail
     ['other workspace', { workspace: '/elsewhere' }, {}],
   ] as [string, Row, Row][]) {
     const t = db();
-    lint(t, [{ state: 'candidate', base_rate_hits: 4, base_rate_n: 4, ...cell }], o);
+    lint(t, [{ state: 'candidate', base_rate_hits: 5, base_rate_n: 5, ...cell }], o);
     assert.equal(denyOf(t), undefined, tag);
   }
   // the holdout session runs A untreated, so the record keeps being observed
   const h = db();
-  lint(h, [{ state: 'candidate', base_rate_hits: 4, base_rate_n: 4 }]);
+  lint(h, [{ state: 'candidate', base_rate_hits: 5, base_rate_n: 5 }]);
   const held = run(h, commit(sessionWhere('l-lint', true)));
   assert.equal(held.output, undefined);
   assert.deepEqual(
@@ -822,12 +836,12 @@ test('record validate: no probe can see it, every recent first attempt here fail
   );
   // R already ran in this session: nothing to prevent
   const r = db();
-  lint(r, [{ state: 'candidate', base_rate_hits: 4, base_rate_n: 4 }]);
+  lint(r, [{ state: 'candidate', base_rate_hits: 5, base_rate_n: 5 }]);
   run(r, ok(sid, 'pnpm lint --fix'));
   assert.equal(denyOf(r), undefined);
   // the last word here was a false alarm (a deny ignored, and A worked): paused
   const f = db();
-  lint(f, [{ state: 'candidate', base_rate_hits: 4, base_rate_n: 4 }]);
+  lint(f, [{ state: 'candidate', base_rate_hits: 5, base_rate_n: 5 }]);
   insert(f, 'evidence', {
     object_id: 'l-lint',
     cell_key: JSON.stringify([WS, 'claude-code']),
@@ -842,6 +856,36 @@ test('record validate: no probe can see it, every recent first attempt here fail
   const g = db();
   lesson(g, [{ state: 'candidate', base_rate_hits: 5, base_rate_n: 5 }]);
   assert.equal(run(g, pre(sid), () => 'absent').output, undefined);
+
+  // A variant's condition is the form of the call (a retired endpoint): one failed first attempt
+  // is enough, since the deny costs a turn at most and A' does what A does.
+  const v = db();
+  const V2 = {
+    id: 'l-v2',
+    action_key: 'shell:curl',
+    cause_class: 'wrong-location',
+    cause_detail: null,
+    resolution_kind: 'variant',
+    resolution_key: '+https://api.shop.test/v2/orders -https://api.shop.test/v1/orders',
+    resolution_steps: JSON.stringify([
+      {
+        eventId: 'e-v2',
+        actionKey: 'shell:curl',
+        cmdNorm: 'curl -sS --fail-with-body https://api.shop.test/v2/orders',
+      },
+    ]),
+  };
+  lesson(v, [{ state: 'tentative', units: 1, base_rate_hits: 1, base_rate_n: 1 }], V2);
+  const v1 = (x: string) => pre(x, 'curl -sS --fail-with-body https://api.shop.test/v1/orders');
+  const x2 = run(v, v1(sessionWhere('l-v2', false)));
+  assert.equal(hookOf(x2).permissionDecision, 'deny');
+  assert.ok(
+    textOf(x2).endsWith('Use `curl -sS --fail-with-body https://api.shop.test/v2/orders` instead.'),
+  );
+  // a variant whose one first attempt passed: nothing
+  const w = db();
+  lesson(w, [{ state: 'tentative', units: 1, base_rate_hits: 0, base_rate_n: 1 }], V2);
+  assert.equal(run(w, v1(sessionWhere('l-v2', false))).output, undefined);
 });
 
 test('realProbe env: the environment, then a key with a value in .env or .env.local', () => {
@@ -1216,7 +1260,13 @@ test('up-front, probe-gated: a condition a probe can check is said only while th
       lesson(g, [cell]);
       return decide(g, prompt(sid, TESTS), { now: NOW, probe: () => probe, runtime });
     };
-    assert.equal(textOf(ask(undefined)), '', `${tag}: unknown`);
+    // unknown: an unmarked tentative lesson stays silent; another runtime's marked cell here is
+    // this workspace's mark (the condition is the workspace's), so its prediction speaks
+    assert.equal(
+      textOf(ask(undefined)),
+      tag === 'tentative' ? '' : UPFRONT_LINE,
+      `${tag}: unknown`,
+    );
     assert.equal(textOf(ask('present')), PROBED, `${tag}: present`);
   }
   // No probe for the condition: the record is the evidence (as for record validate). A lesson
@@ -1240,16 +1290,16 @@ test('up-front, probe-gated: a condition a probe can check is said only while th
   assert.equal(
     textOf(
       run(
-        lint({ state: 'tentative', units: 1, base_rate_hits: 3, base_rate_n: 3 }),
+        lint({ state: 'tentative', units: 1, base_rate_hits: 5, base_rate_n: 5 }),
         prompt(lsid, TESTS),
       ),
     ),
-    '[twice:l-lint] In this repo, `pnpm test` failed with check-failed on the first try in each of the last 3 sessions that ran it. If this task runs `pnpm test`, run `pnpm lint --fix` first.',
+    '[twice:l-lint] In this repo, `pnpm test` failed with check-failed on the first try in each of the last 5 sessions that ran it. If this task runs `pnpm test`, run `pnpm lint --fix` first.',
   );
   assert.equal(
     textOf(
       run(
-        lint({ state: 'tentative', units: 1, base_rate_hits: 2, base_rate_n: 3 }),
+        lint({ state: 'tentative', units: 1, base_rate_hits: 4, base_rate_n: 5 }),
         prompt(lsid, TESTS),
       ),
     ),
@@ -1262,17 +1312,15 @@ test('up-front, probe-gated: a condition a probe can check is said only while th
   assert.equal(textOf(run(o, prompt(sid, TESTS), () => 'present')), '');
 });
 
-test('up-front gating: only lessons the learner marked, safe, local, first attempts >= 30%', () => {
+test('up-front gating: only lessons the learner marked in this workspace, safe, first attempts >= 30%', () => {
   const sid = sessionWhere('l-pg', false);
   const cases: [string, Row, Row][] = [
     ['not marked (post-failure only)', { ...UPFRONT, at: 'post_failure' }, {}],
-    ['tentative', { ...UPFRONT, state: 'tentative' }, {}],
     ['revalidating', { ...UPFRONT, state: 'revalidating' }, {}],
     ['degraded', { ...UPFRONT, state: 'degraded' }, {}],
     ['rare (5 of 20)', { ...UPFRONT, base_rate_hits: 5 }, {}],
     ['read-suggested', UPFRONT, { safety: 'read-suggested' }],
     ['unsafe', UPFRONT, { safety: 'unsafe', resolution_key: 'sudo systemctl start postgresql' }],
-    ['another runtime', { ...UPFRONT, runtime: 'codex' }, {}],
     ['another workspace', { ...UPFRONT, workspace: '/elsewhere' }, {}],
   ];
   for (const [why, c, l] of cases) {
@@ -1280,6 +1328,21 @@ test('up-front gating: only lessons the learner marked, safe, local, first attem
     lesson(d, [c], l);
     assert.deepEqual(run(d, start(sid)), { events: [] }, why);
     assert.equal(run(d, prompt(sid, TESTS)).events.length, 1, `${why}: only the prompt event`);
+  }
+  // one clean unit is enough once marked (tentative), and a mark in another runtime's cell of this
+  // workspace speaks for this runtime too; neither goes in the brief (it waits for the prompt)
+  for (const [why, c] of [
+    ['tentative', { ...UPFRONT, state: 'tentative', units: 1 }],
+    ['another runtime', { ...UPFRONT, runtime: 'codex' }],
+  ] as [string, Row][]) {
+    const d = history(PAST);
+    lesson(d, [c]);
+    assert.deepEqual(run(d, start(sid)), { events: [] }, why);
+    assert.equal(
+      textOf(run(d, prompt(sid, TESTS))),
+      UPFRONT_LINE.replace('in 2 sessions', why === 'tentative' ? 'in 1 session' : 'in 2 sessions'),
+      why,
+    );
   }
   // a verified lesson (base rate >= 0.3) is in the brief where sessions here usually run its
   // action (4 of 10: P = 5/12); where they seldom do (1 of 7: P = 2/9), it waits for a prompt that

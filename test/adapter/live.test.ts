@@ -70,11 +70,16 @@ test('live: observed outcomes teach; the next session gets the hint, then a reco
     two[0] ?? '',
     /^\[twice:l-[\w-]+\] Seen here, not yet verified: `mcp__crm__refund` fails with conflict\. Resolved in 1 session by: `mcp__crm__revoke_license/,
   );
-  const three = supportSession(live, 's3', c);
-  // A failed on the first try in each of the last 2 sessions here: record validate, before the call
+  // A prerequisite's condition is a state that comes and goes: the record needs 5 sessions whose
+  // first attempt failed before it denies (RECORD_MIN); until then, the hint after the failure
+  for (const sid of ['s3', 's4', 's5']) {
+    assert.match(supportSession(live, sid, c)[0] ?? '', /fails with conflict/, sid);
+  }
+  const six = supportSession(live, 's8', c); // s6 and s7 fall in this lesson's 10% holdout
+  // A failed on the first try in each of the last 5 sessions here: record validate, before the call
   assert.match(
-    three[0] ?? '',
-    /Not running `mcp__crm__refund`: it failed with conflict on the first try in each of the last 2 sessions/,
+    six[0] ?? '',
+    /Not running `mcp__crm__refund`: it failed with conflict on the first try in each of the last 5 sessions/,
   );
   live.close();
 
@@ -94,7 +99,7 @@ test('live: observed outcomes teach; the next session gets the hint, then a reco
   // the denied attempt was recorded as Twice's own (censored), never as evidence
   const denied = db.db
     .prepare(
-      `SELECT outcome FROM events WHERE session_id = 's3' AND kind = 'tool_result' ORDER BY lts, id`,
+      `SELECT outcome FROM events WHERE session_id = 's8' AND kind = 'tool_result' ORDER BY lts, id`,
     )
     .all();
   assert.equal(denied[0]?.outcome, 'censored');

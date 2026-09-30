@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
+import { holdout } from '../../src/intervene/index.ts';
 import { deriveIncremental } from '../../src/knowledge/index.ts';
 import { openLedger } from '../../src/ledger/index.ts';
 import { clientSession, loadProbes, type ProxyProbe, proxy } from '../../src/proxy.ts';
@@ -95,18 +96,30 @@ test('proxy: learns from what it relays; hint on the failing result, then a deny
   );
   assert.equal(two.get(2)?.result?.isError, true);
 
-  const three = await connect(home, t0 + 2 * day, 'p3');
+  // a prerequisite's record needs 5 failed first attempts before it denies (RECORD_MIN): until
+  // then, the hint on the failing result
+  for (const k of [3, 4, 5]) {
+    const x = texts((await connect(home, t0 + (k - 1) * day, `p${k}`)).get(2));
+    assert.match(x[1] ?? '', /fails with conflict/, `p${k}`);
+  }
+  // the first session after them outside this lesson's 10% holdout (a holdout runs A untreated)
+  const l0 = openLedger(join(home, 'twice.db'));
+  const lessonId = String(l0.db.prepare('SELECT id FROM lessons').get()?.id);
+  l0.close();
+  let k = 6;
+  while (holdout(`p${k}`, lessonId)) k++;
+  const three = await connect(home, t0 + (k - 1) * day, `p${k}`);
   const denied = three.get(2);
   assert.equal(denied?.result?.isError, true);
   assert.match(
     texts(denied)[0] ?? '',
-    /^\[twice:l-[\w-]+\] Not running `mcp__crm__refund`: it failed with conflict on the first try in each of the last 2 sessions/,
+    /^\[twice:l-[\w-]+\] Not running `mcp__crm__refund`: it failed with conflict on the first try in each of the last 5 sessions/,
   );
   assert.deepEqual(texts(three.get(4)), ['refund issued']);
 
   // What the user taught at the CLI goes out in the brief, after the server's own instructions.
   const l = openLedger(join(home, 'twice.db'));
-  const at = new Date(t0 + 3 * day).toISOString();
+  const at = new Date(t0 + k * day).toISOString();
   l.append(
     [
       cli(

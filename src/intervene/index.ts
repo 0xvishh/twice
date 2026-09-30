@@ -31,7 +31,12 @@ import {
   unwrapShell,
 } from '../features.ts';
 import { sameInstruction, takes } from '../learn/conversation.ts';
-import { PRE_ACTION_BASE_RATE, PROACTIVE_BASE_RATE, RECORD_MIN } from '../learn/gate.ts';
+import {
+  PRE_ACTION_BASE_RATE,
+  PROACTIVE_BASE_RATE,
+  RECORD_MIN,
+  RECORD_MIN_VARIANT,
+} from '../learn/gate.ts';
 import {
   activePoliciesAndFacts,
   type CellView,
@@ -346,7 +351,14 @@ function fixText(c: Ctx, l: LessonView): string {
 }
 
 const sessions = (n: number) => (n === 1 ? '1 session' : `${n} sessions`);
+const lastSessions = (n: number) =>
+  n === 1 ? 'the last session' : `each of the last ${sessions(n)}`;
 const rateOf = (cell: CellView) => (cell.baseRateN ? cell.baseRateHits / cell.baseRateN : 0);
+/** The first-attempt failure rate of a cell's lesson in this workspace, over all its runtimes. */
+const wsRate = (c: Ctx, cell: CellView) => {
+  const [hits, n] = pooled(c, cell.lessonId);
+  return n ? hits / n : 0;
+};
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** How to apply R, with R last on the line (a reader acts on the last command named). */
 const howTo = (c: Ctx, l: LessonView, a: string) =>
@@ -476,7 +488,8 @@ function pack(items: Item[], budget: number, max = Number.POSITIVE_INFINITY): It
 }
 
 /** The record validate rests on (§7): n when A failed with S on the first attempt in every one of
- * the last n (>= RECORD_MIN) base-rate units of this lesson here, pooled over runtimes; else 0. */
+ * the last n (>= RECORD_MIN, a variant's RECORD_MIN_VARIANT) base-rate units of this lesson here,
+ * pooled over runtimes; else 0. */
 function record(c: Ctx, l: LessonView): number {
   const r = c.db
     .prepare(
@@ -485,7 +498,8 @@ function record(c: Ctx, l: LessonView): number {
     )
     .get(l.id, c.ws);
   const n = Number(r?.n ?? 0);
-  return n >= RECORD_MIN && Number(r?.hits ?? 0) === n ? n : 0;
+  const min = l.resolutionKind === 'variant' ? RECORD_MIN_VARIANT : RECORD_MIN;
+  return n >= min && Number(r?.hits ?? 0) === n ? n : 0;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -493,25 +507,27 @@ function record(c: Ctx, l: LessonView): number {
 // units of one clean, safe fix, first attempts failing >= 30% of the time: the learner marks it
 // at session_start) speaks on the prompt, before the task, only when the prompt predicts A.
 
-/** Unverified local lessons the learner marked for up-front context. */
+/** Unverified lessons the learner marked for up-front context in this workspace: the condition is
+ * the workspace's (a service, a license, a lint hook), so a mark in any runtime's cell here counts
+ * for this runtime too, as a hint and a validate from another runtime here do (§7). */
 function upfrontLessons(c: Ctx): (CellView & { probeOnly?: true })[] {
-  const keys = c.db
+  const rows = c.db
     .prepare(
-      `SELECT DISTINCT l.action_key AS k FROM lesson_cells c JOIN lessons l ON l.id = c.lesson_id
-       WHERE c.workspace = ? AND c.runtime = ? AND c.state IN ('candidate', 'shadow')
-       AND c.at = 'session_start' ORDER BY k`,
+      `SELECT DISTINCT l.action_key AS k, l.id AS id FROM lesson_cells c
+       JOIN lessons l ON l.id = c.lesson_id
+       WHERE c.workspace = ? AND c.state IN ('tentative', 'candidate', 'shadow')
+       AND c.at = 'session_start' AND c.level = 'context' ORDER BY k, id`,
     )
-    .all(c.ws, c.runtime)
-    .map((r) => str(r.k));
-  const own = keys
-    .flatMap((k) => cellsForAction(c.db, c.ws, c.runtime, k, c.now))
+    .all(c.ws);
+  const marked = new Set(rows.map((r) => str(r.id)));
+  const own = [...new Set(rows.map((r) => str(r.k)))]
+    .flatMap((k) => cellsForProbe(c.db, c.ws, c.runtime, k, c.now))
     .filter(
       (x) =>
-        (x.effective === 'candidate' || x.effective === 'shadow') &&
-        x.at === 'session_start' &&
-        x.level === 'context' &&
+        marked.has(x.lessonId) &&
+        (x.effective === 'tentative' || x.effective === 'candidate' || x.effective === 'shadow') &&
         x.lesson.safety === 'safe' &&
-        rateOf(x) >= PROACTIVE_BASE_RATE,
+        wsRate(c, x) >= PROACTIVE_BASE_RATE,
     );
   // Any other lesson here whose condition a probe can check, from tentative on, this runtime's or
   // another's (as for validate): it speaks only when the probe sees the condition now (predicted()
@@ -589,13 +605,25 @@ export function predictor(
   };
 }
 
+/** A lesson's first-attempt record in this workspace, pooled over runtimes: [hits, n, units]. */
+function pooled(c: Ctx, lessonId: string): [number, number, number] {
+  const r = c.db
+    .prepare(
+      `SELECT sum(base_rate_hits) AS hits, sum(base_rate_n) AS n, sum(units) AS u FROM lesson_cells
+       WHERE lesson_id = ? AND workspace = ?`,
+    )
+    .get(lessonId, c.ws);
+  return [Number(r?.hits ?? 0), Number(r?.n ?? 0), Number(r?.u ?? 0)];
+}
+
 function upfrontLine(c: Ctx, cell: CellView): string {
   const l = cell.lesson;
   const a = display(l.actionKey);
   const r = fixText(c, l);
   const act = l.resolutionKind === 'variant' ? `use \`${r}\` instead` : `run \`${r}\` first`;
+  const [hits, n, units] = pooled(c, l.id);
   return clip(
-    `[twice:${l.id}] In this repo, \`${a}\` failed with ${causeText(l)} in ${cell.baseRateHits} of the last ${cell.baseRateN} sessions that ran it; \`${r}\` fixed it in ${sessions(Math.max(1, cell.units))} (not yet verified). If this task runs \`${a}\`, ${act}.`,
+    `[twice:${l.id}] In this repo, \`${a}\` failed with ${causeText(l)} in ${hits} of the last ${n} sessions that ran it; \`${r}\` fixed it in ${sessions(Math.max(1, units))} (not yet verified). If this task runs \`${a}\`, ${act}.`,
     2 * LINE_CHARS,
   );
 }
@@ -635,7 +663,7 @@ function predicted(c: Ctx, prompt: string): Item[] {
     .filter((x) => x.p >= PREDICT_MIN)
     .sort(
       (x, y) =>
-        y.p * rateOf(y.cell) - x.p * rateOf(x.cell) || cmp(x.cell.lessonId, y.cell.lessonId),
+        y.p * wsRate(c, y.cell) - x.p * wsRate(c, x.cell) || cmp(x.cell.lessonId, y.cell.lessonId),
     )
     .flatMap(({ cell, p: pa }) => {
       // A condition a probe can check is checked now: said only while it holds, with the probe's
@@ -654,7 +682,7 @@ function predicted(c: Ctx, prompt: string): Item[] {
             )
           : n
             ? clip(
-                `[twice:${l.id}] In this repo, \`${display(l.actionKey)}\` failed with ${causeText(l)} on the first try in each of the last ${sessions(n)} that ran it. If this task runs \`${display(l.actionKey)}\`, ${l.resolutionKind === 'variant' ? `use \`${fixText(c, l)}\` instead` : `run \`${fixText(c, l)}\` first`}.`,
+                `[twice:${l.id}] In this repo, \`${display(l.actionKey)}\` failed with ${causeText(l)} on the first try in ${lastSessions(n)} that ran it. If this task runs \`${display(l.actionKey)}\`, ${l.resolutionKind === 'variant' ? `use \`${fixText(c, l)}\` instead` : `run \`${fixText(c, l)}\` first`}.`,
                 2 * LINE_CHARS,
               )
             : 'firm' in cell
@@ -959,6 +987,7 @@ function postFailure(c: Ctx): HookOutput | undefined {
       lesson: best.lesson as unknown as Json,
       level: best.level,
       firm: firm(best),
+      cmd: call.row.cmdNorm ?? '',
     });
     intervention(c, 'PostToolUseFailure', ref, best.lessonId, {
       level: 'context',
@@ -1021,34 +1050,27 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     return deny(message);
   };
 
-  // 1. Escalation after a post-failure hint: A attempted again without R is a steer when the
-  //    agent already retried it blind and failed the same way in this session (session-local,
-  //    never persisted), or when the cell itself escalated (2 actionable ignored failures, §7).
-  //    A sibling's R (another fix that resolved this failure before) treats it too: the agent
-  //    took a known fix, so the attempt is not a retry without one. Only a firm, local lesson
-  //    steers (§6, §7; ARCHITECTURE invariant 3): a tentative, unverified, revalidating or
-  //    transferred one stays the post-failure hint it was.
+  // 1. After a post-failure hint: A attempted again without R is a steer (§7, in-session steer).
+  //    The failure this session observed is the evidence that the condition holds, as a probe's
+  //    answer is for validate, so any safe lesson that hinted steers, verified or not, local or
+  //    from another runtime here (ARCHITECTURE invariant 3); an unverified one says so. A
+  //    sibling's R (another fix that resolved this failure before) treats it too: the agent took a
+  //    known fix, so the attempt is not a retry without one. Session-local, never persisted.
   for (const hint of spooled(c, 'hint')) {
     const l = hint.data.lesson as LessonView | undefined;
-    if (l?.safety !== 'safe' || hint.data.firm !== true || steered.has(l.id)) continue;
+    if (l?.safety !== 'safe' || steered.has(l.id)) continue;
     const m = matcherOf(l);
     if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
+    // the observed failure is evidence about the call that failed, not about another form of it
+    // (`git commit --no-verify` after `git commit` failed its hook is not that call)
+    if (hint.data.cmd !== (call.row.cmdNorm ?? '')) continue;
     const fixes = treatments(c, l, m);
-    let treated = false;
-    let blind = false;
-    for (const x of callsSince(c, hint.seq)) {
-      if (fixes.some((f) => f.isR(x))) treated = true;
-      else if (!treated && m.isAttempt(x) && m.failS(x)) blind = true;
-    }
-    if (treated) continue;
-    if (blind)
-      return steer(l, `it just failed with ${causeText(l)} and was retried without the fix`);
-    if (hint.data.level === 'steer') {
-      return steer(
-        l,
-        `it just failed with ${causeText(l)}, and retries without the fix keep failing`,
-      );
-    }
+    if (callsSince(c, hint.seq).some((x) => fixes.some((f) => f.isR(x)))) continue;
+    const unverified = hint.data.firm === true ? '' : ' (the fix is not yet verified here)';
+    return steer(
+      l,
+      `it just failed with ${causeText(l)} in this session and nothing since fixed it${unverified}`,
+    );
   }
 
   // 2. Validate (§7): a safe lesson whose condition a probe can check, from tentative on, local or
@@ -1139,7 +1161,7 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     }
     const a = display(l.actionKey);
     const message = clip(
-      `[twice:${l.id}] Not running \`${a}\`: it failed with ${causeText(l)} on the first try in each of the last ${sessions(n)} here that ran it (no live check can see this). ${howTo(c, l, a)}`,
+      `[twice:${l.id}] Not running \`${a}\`: it failed with ${causeText(l)} on the first try in ${lastSessions(n)} here that ran it (no live check can see this). ${howTo(c, l, a)}`,
       2 * LINE_CHARS,
     );
     spool(c, 'steer', l.id);

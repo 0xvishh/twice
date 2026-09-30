@@ -122,7 +122,12 @@ test('hook: learns at Stop, hints after the next failure, and the report sees it
     },
     '2026-09-02T10:01:30.000Z',
   );
-  assert.equal(pre, '', 'an unverified lesson never denies up front');
+  // A variant's record: the one first attempt seen here failed, so the retired form of the call
+  // is denied before it runs (record validate, §7), naming the variant.
+  assert.match(
+    JSON.parse(pre).hookSpecificOutput.permissionDecisionReason,
+    /^\[twice:l-[0-9a-f]+\] Not running `pnpm lint`: it failed with flag-or-syntax on the first try in the last session here that ran it \(no live check can see this\)\. Use `pnpm lint --write` instead\.$/,
+  );
   const hint = JSON.parse(
     await run(
       'PostToolUseFailure',
