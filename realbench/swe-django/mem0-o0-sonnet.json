@@ -1,0 +1,281 @@
+{
+ "tasks": [
+  {
+   "pos": 0,
+   "task": "django__django-12754",
+   "resolved": true,
+   "patch_lines": 21,
+   "wall_s": 23.7,
+   "error": "",
+   "tool_calls": 6,
+   "explore_before_edit": 2,
+   "edited": true,
+   "failures": [
+    "Edit||An unexpected parameter `command` was provided<<path>>"
+   ],
+   "tokens": 89414,
+   "output_tokens": 1855,
+   "cost_usd": 0.0495,
+   "turns": 7,
+   "stop": "success",
+   "api_ms": 15679,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 1,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 112,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 1,
+   "task": "django__django-12965",
+   "resolved": true,
+   "patch_lines": 13,
+   "wall_s": 18.3,
+   "error": "",
+   "tool_calls": 3,
+   "explore_before_edit": 3,
+   "edited": false,
+   "failures": [],
+   "tokens": 70404,
+   "output_tokens": 1009,
+   "cost_usd": 0.0445,
+   "turns": 4,
+   "stop": "success",
+   "api_ms": 9712,
+   "hook_chars": 641,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 1,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 52,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 2,
+   "task": "django__django-13012",
+   "resolved": true,
+   "patch_lines": 14,
+   "wall_s": 10.2,
+   "error": "",
+   "tool_calls": 3,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 51415,
+   "output_tokens": 726,
+   "cost_usd": 0.0392,
+   "turns": 4,
+   "stop": "success",
+   "api_ms": 6649,
+   "hook_chars": 1140,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 2,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 137,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 3,
+   "task": "django__django-13023",
+   "resolved": true,
+   "patch_lines": 13,
+   "wall_s": 8.7,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 48889,
+   "output_tokens": 405,
+   "cost_usd": 0.0312,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 5740,
+   "hook_chars": 1599,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 2,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 9,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 4,
+   "task": "django__django-13028",
+   "resolved": true,
+   "patch_lines": 16,
+   "wall_s": 9.8,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 52798,
+   "output_tokens": 474,
+   "cost_usd": 0.0339,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 5890,
+   "hook_chars": 2040,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 2,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 276,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 5,
+   "task": "django__django-13033",
+   "resolved": true,
+   "patch_lines": 13,
+   "wall_s": 10.7,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 55924,
+   "output_tokens": 615,
+   "cost_usd": 0.0385,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 6855,
+   "hook_chars": 2589,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 1,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 26,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 6,
+   "task": "django__django-13089",
+   "resolved": true,
+   "patch_lines": 20,
+   "wall_s": 13.2,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 51736,
+   "output_tokens": 455,
+   "cost_usd": 0.034,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 6223,
+   "hook_chars": 2720,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 2,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 352,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  }
+ ],
+ "meta": {
+  "arm": "mem0",
+  "plugin": [
+   "https://github.com/mem0ai/mem0",
+   "94c3fe9f238f3dbf29c9ce98643bd71eb13077cd"
+  ],
+  "mem0_llm": "claude-sonnet-5-5",
+  "stream": "swe-django",
+  "order": 0,
+  "model": "claude-sonnet-5-5",
+  "max_turns": 150,
+  "max_usd": 5.0,
+  "timeout_s": 2700,
+  "claude_code": "2.1.285 (Claude Code)",
+  "data": "/root/realbench-data/runs/swe-django-mem0-o0-sonnet"
+ }
+}

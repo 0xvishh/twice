@@ -1,0 +1,205 @@
+{
+ "tasks": [
+  {
+   "pos": 0,
+   "task": "django__django-12754",
+   "resolved": true,
+   "patch_lines": 21,
+   "wall_s": 31.6,
+   "error": "",
+   "tool_calls": 5,
+   "explore_before_edit": 5,
+   "edited": false,
+   "failures": [],
+   "tokens": 112363,
+   "output_tokens": 1766,
+   "cost_usd": 0.0686,
+   "turns": 6,
+   "stop": "success",
+   "api_ms": 18394,
+   "hook_chars": 1348,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 1,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 112,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 1,
+   "task": "django__django-12965",
+   "resolved": true,
+   "patch_lines": 13,
+   "wall_s": 13.9,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 2,
+   "edited": false,
+   "failures": [],
+   "tokens": 54357,
+   "output_tokens": 592,
+   "cost_usd": 0.0387,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 6325,
+   "hook_chars": 1348,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 1,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 52,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 2,
+   "task": "django__django-13012",
+   "resolved": true,
+   "patch_lines": 14,
+   "wall_s": 16.7,
+   "error": "",
+   "tool_calls": 3,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 54154,
+   "output_tokens": 668,
+   "cost_usd": 0.0419,
+   "turns": 4,
+   "stop": "success",
+   "api_ms": 8208,
+   "hook_chars": 1348,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 2,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 137,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 3,
+   "task": "django__django-13023",
+   "resolved": true,
+   "patch_lines": 13,
+   "wall_s": 14.1,
+   "error": "",
+   "tool_calls": 3,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 67257,
+   "output_tokens": 599,
+   "cost_usd": 0.039,
+   "turns": 4,
+   "stop": "success",
+   "api_ms": 6481,
+   "hook_chars": 1348,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 2,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 9,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 4,
+   "task": "django__django-13028",
+   "resolved": true,
+   "patch_lines": 16,
+   "wall_s": 13.3,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 2,
+   "edited": false,
+   "failures": [],
+   "tokens": 53475,
+   "output_tokens": 501,
+   "cost_usd": 0.0349,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 5856,
+   "hook_chars": 1348,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 2,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 276,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  }
+ ],
+ "meta": {
+  "arm": "supermemory",
+  "plugin": [
+   "https://github.com/supermemoryai/claude-supermemory",
+   "915aba1b8056ddb3630fa833973032ba6b788fdb"
+  ],
+  "container_tag": "twice_rb_swe-django-supermemory-o0-sonnet",
+  "stream": "swe-django",
+  "order": 0,
+  "model": "claude-sonnet-5-5",
+  "max_turns": 150,
+  "max_usd": 5.0,
+  "timeout_s": 2700,
+  "claude_code": "2.1.285 (Claude Code)",
+  "data": "/root/realbench-data/runs/swe-django-supermemory-o0-sonnet"
+ }
+}

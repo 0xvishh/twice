@@ -13,3 +13,6 @@ coverage/
 
 # Agent worktrees (temporary)
 .claude/worktrees/
+
+# realbench
+__pycache__/
