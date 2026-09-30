@@ -26,6 +26,8 @@ export interface BenchOptions {
   via?: World['via'];
   /** false: run the world without the checks its operator declares (an ablation). */
   declared?: boolean;
+  /** The Twice arm via the proxy also runs the checks it learned (the proxy's --learn-checks). */
+  learnChecks?: boolean;
   /** Injected-context cap for every arm (sim.ts RunEnv.cap). */
   cap?: { event: number; start: number };
   /** The LLM tier: the model that drives the agents, per arm and seed (llm-agent.ts). */
@@ -301,7 +303,9 @@ export function setup(o: BenchOptions) {
   const via = o.via ?? w.via;
   const factories = (o.arms ?? ['none', 'memory']).map((a): ArmFactory => {
     if (typeof a !== 'string') return a;
-    if (a === 'twice' && via === 'proxy') return twiceProxyArm;
+    if (a === 'twice' && via === 'proxy') {
+      return o.learnChecks ? (ctx) => twiceProxyArm(ctx, { learnChecks: true }) : twiceProxyArm;
+    }
     if (a === 'twice' && via === 'sdk') return twiceSdkArm;
     const f = BUILTIN_ARMS[a];
     if (!f) throw new Error(`unknown arm ${a} (have: ${Object.keys(BUILTIN_ARMS).join(', ')})`);

@@ -95,6 +95,8 @@ Options:
   --workspace <ns>     proxy: the workspace (namespace) lessons belong to (default: cwd's repo)
   --name <server>      proxy: the server's name in tool keys (default: its serverInfo.name)
   --probes <file>      proxy: checks you declare per server (default: $TWICE_HOME/probes.json)
+  --learn-checks       proxy: also run the checks Twice learned here (read-only calls of the
+                       server's own, by name); bench: the Twice arm via the proxy does
   --tag <name>         bench --live: remote namespace tag (default: lab)
   --tier <t>           bench: rule (the simulated agent) | llm (Claude Haiku picks each action)
   --llm-tapes <dir>    bench --tier llm: recorded model replies (--live records what's missing)
@@ -130,6 +132,7 @@ const { values, positionals } = parseArgs({
     agent: { type: 'string', default: 'claude-code' },
     name: { type: 'string' },
     probes: { type: 'string' },
+    'learn-checks': { type: 'boolean', default: false },
     arms: { type: 'string', default: 'none,memory,twice' },
     tapes: { type: 'string' },
     live: { type: 'boolean', default: false },
@@ -175,6 +178,7 @@ if (values.version) {
     workspace: values.workspace ?? workspaceOf(process.cwd()),
     sessionId: clientSession(),
     probesFile,
+    ...(values['learn-checks'] ? { learnChecks: true } : {}),
     ...(values.name ? { name: values.name } : {}),
   }).catch((e: Error) => fail(e.message));
   process.exit(code);
@@ -337,6 +341,7 @@ if (values.version) {
     world,
     ...(via ? { via: via as 'hook' | 'proxy' | 'sdk' } : {}),
     ...(values['without-declared'] ? { declared: false } : {}),
+    ...(values['learn-checks'] ? { learnChecks: true } : {}),
   });
   if (values.tapes && external.length) {
     // lines no fix or instruction in the world matches: review them by hand for paraphrases

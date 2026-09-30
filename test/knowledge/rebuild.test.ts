@@ -543,6 +543,7 @@ test('schema: the GRAPH_SCHEMA tables, columns and indexes', () => {
   assert.deepEqual(tables, [
     'actions',
     'changes',
+    'checks',
     'derived_sessions',
     'episodes',
     'events',

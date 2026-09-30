@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openLive, toolName } from '../../src/adapters/live.ts';
+import type { DeclaredProbe } from '../../src/intervene/index.ts';
+import { LEARN_SCHEMA } from '../../src/learn/index.ts';
 import { openLedger } from '../../src/ledger/index.ts';
 
 const REFUND = toolName('crm', 'refund');
@@ -192,4 +194,73 @@ test('live: an argument change that fixes a call is a variant; another target is
     /`mcp__billing__charge` fails with wrong-location\. Resolved in 1 session by: `mcp__billing__charge .*api_version=v2.*` instead\./,
   );
   live.close();
+});
+
+test('live: a check Twice learned is offered for its action only where the operator opted in', () => {
+  const home = mkdtempSync(join(tmpdir(), 'twice-live-'));
+  const path = join(home, 'twice.db');
+  const db = openLedger(path);
+  db.db.exec(LEARN_SCHEMA);
+  const ins = (t: string, row: Record<string, unknown>) => {
+    const cols = Object.keys(row);
+    db.db
+      .prepare(`INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+      .run(...cols.map((c) => row[c] as string | number | null));
+  };
+  ins('lessons', {
+    id: 'l-lic',
+    key_ver: 1,
+    tool_class: 'mcp',
+    action_key: 'mcp:crm/refund',
+    cause_class: 'conflict',
+    cause_detail: 'license_active',
+    resolution_kind: 'prerequisite',
+    resolution_key: 'mcp:crm/revoke_license',
+    resolution_steps: '[]',
+    safety: 'safe',
+    text: '',
+  });
+  ins('lesson_cells', {
+    lesson_id: 'l-lic',
+    workspace: 'support-prod',
+    runtime: 'mcp',
+    state: 'tentative',
+  });
+  ins('checks', {
+    lesson_id: 'l-lic',
+    workspace: 'support-prod',
+    tool: 'get_account_status',
+    args: '{"account_id":"{account_id}"}',
+    field: 'license',
+    value: 'active',
+    hits: 3,
+    misses: 1,
+  });
+  db.close();
+  const offered = (learnChecks: boolean) => {
+    const live = openLive({
+      workspace: 'support-prod',
+      runtime: 'mcp',
+      ledgerPath: path,
+      learnChecks,
+    });
+    const x = live.session('s1').probesFor(REFUND, { account_id: 'acct_1042', amount: 20 });
+    live.close();
+    return x;
+  };
+  assert.deepEqual(offered(false), []);
+  const [p] = offered(true) as (DeclaredProbe & { call: object; present: string })[];
+  assert.deepEqual(
+    [p?.when, p?.cause, p?.detail, p?.call],
+    [
+      'mcp:crm/refund',
+      'conflict',
+      'license_active',
+      { tool: 'get_account_status', args: { account_id: '{account_id}' } },
+    ],
+  );
+  const re = new RegExp(p?.present ?? '$^');
+  assert.ok(re.test('{"account":"acct_1042","status":"active","license":"active","hold":false}'));
+  assert.ok(!re.test('{"account":"acct_1042","status":"active","license":"none","hold":false}'));
+  assert.ok(!re.test('{"license":"active_pending"}'));
 });

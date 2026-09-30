@@ -16,7 +16,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
-import { type LiveOptions, type LiveSession, openLive, toolName } from './adapters/live.ts';
+import {
+  type LearnedProbe,
+  type LiveOptions,
+  type LiveSession,
+  openLive,
+  toolName,
+} from './adapters/live.ts';
 import { callFeatures } from './features.ts';
 import type { DeclaredProbe, ProbeResult } from './intervene/index.ts';
 
@@ -176,7 +182,10 @@ export async function proxy(
   const toServer = (line: string) => serverIn.write(`${line}\n`);
 
   /** A declared check's answer for this call's arguments; a failure or a timeout is unknown. */
-  const check = async (p: (typeof probes)[number], args: Json): Promise<ProbeResult> => {
+  const check = async (
+    p: Pick<ProxyProbe, 'call' | 'get' | 'present'>,
+    args: Json,
+  ): Promise<ProbeResult> => {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<undefined>((done) => {
       timer = setTimeout(() => done(undefined), PROBE_MS);
@@ -240,7 +249,12 @@ export async function proxy(
         const tool = toolName(name || 'server', m.params.name);
         const answers: Record<string, ProbeResult> = {};
         for (const d of s.probesFor(tool, args)) {
-          const p = probes.find((x) => x.id === d.id);
+          // a check Twice learned (only with learnChecks) carries its call: a read-only tool of
+          // this server, by name, as a declared one must be
+          const learned = 'call' in d && READ_ONLY.test((d as LearnedProbe).call.tool);
+          const p =
+            probes.find((x) => x.id === d.id) ??
+            (learned ? { ...(d as LearnedProbe), id: d.id } : undefined);
           if (p) answers[d.id] = await check(p, args);
         }
         const g = s.gate(tool, args, answers);

@@ -6,6 +6,7 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { UNPLACED_LTS } from '../events.ts';
 import { h, KEY_VER, type ResolutionStep, unitOf } from '../experience/index.ts';
+import { checksOf, type LearnedCheck, READS } from './checks.ts';
 import {
   type ConvGov,
   type FactRow,
@@ -38,6 +39,7 @@ import {
   isSibling,
   type Lesson,
   lessonOf,
+  matcher,
   type Outcome,
   trialsOf,
   worstSafety,
@@ -136,6 +138,8 @@ export const LEARN_TABLES = {
   evidence: ['object_id', 'cell_key', 'dimension', 'event_id', 'unit_id', 'runtime', 'lts'],
   /** The calls of A a lesson's condition catches here, from its first attempts' arguments. */
   exposures: ['lesson_id', 'workspace', 'arg', 'op', 'value', 'hits', 'misses'],
+  /** A read-only call whose output marked a lesson's condition here (learned checks). */
+  checks: ['lesson_id', 'workspace', 'tool', 'args', 'field', 'value', 'hits', 'misses'],
   /** A cheaper form of a call that reached the same pass (learned from successes). */
   strategies: [
     'id',
@@ -188,6 +192,8 @@ CREATE TABLE IF NOT EXISTS policies(id TEXT PRIMARY KEY, ${LEARN_TABLES.policies
 CREATE INDEX IF NOT EXISTS policies_scope ON policies(workspace, state);
 CREATE TABLE IF NOT EXISTS exposures(${LEARN_TABLES.exposures.join(', ')},
   PRIMARY KEY (lesson_id, workspace));
+CREATE TABLE IF NOT EXISTS checks(${LEARN_TABLES.checks.join(', ')},
+  PRIMARY KEY (lesson_id, workspace, tool));
 CREATE TABLE IF NOT EXISTS strategies(id TEXT PRIMARY KEY, ${LEARN_TABLES.strategies.slice(1).join(', ')});
 CREATE INDEX IF NOT EXISTS strategies_scope ON strategies(workspace, action_key);
 CREATE TABLE IF NOT EXISTS evidence(${LEARN_TABLES.evidence.join(', ')},
@@ -354,6 +360,7 @@ interface Out {
   lessons: Lesson[];
   cells: CellRow[];
   exposures: ExposureRow[];
+  checks: LearnedCheck[];
   strategies: Strategy[];
   evidence: EvidenceRow[];
   changes: ChangeRow[];
@@ -379,6 +386,32 @@ function elapsedReader(db: DatabaseSync): (eventId: string) => number | undefine
     const t = Date.parse(s(r.b)) - Date.parse(s(r.a));
     return Number.isFinite(t) && t >= 0 ? t : undefined;
   };
+}
+
+/** Sessions with MCP calls: each call with its input and, for a read-only one, its output. */
+function mcpSessions(
+  db: DatabaseSync,
+  actions: ActionRow[],
+): Map<string, { row: ActionRow; input: Record<string, unknown> | null; output: string | null }[]> {
+  const input = argsReader(db);
+  const res = db.prepare(
+    "SELECT payload FROM events WHERE kind = 'tool_result' AND ref_call_id = ? LIMIT 1",
+  );
+  const out = new Map<
+    string,
+    { row: ActionRow; input: Record<string, unknown> | null; output: string | null }[]
+  >();
+  for (const x of actions) {
+    if (x.toolClass !== 'mcp') continue;
+    const tool = (x.actionKey ?? '').replace(/^mcp:[^/]+\//, '');
+    const text = READS.test(tool)
+      ? (parse(res.get(x.eventId)?.payload) as { text?: unknown } | null)?.text
+      : null;
+    const list = out.get(x.sessionId) ?? [];
+    if (!list.length) out.set(x.sessionId, list);
+    list.push({ row: x, input: input(x.eventId), output: typeof text === 'string' ? text : null });
+  }
+  return out;
 }
 
 /** A tool call's arguments as the ledger holds them (object inputs only: MCP, SDK, proxy). */
@@ -578,6 +611,7 @@ export function derive(db: DatabaseSync): Out {
     lessons: [],
     cells: [],
     exposures: [],
+    checks: [],
     strategies: strategiesOf(actions, elapsedReader(db), (...p) => h('s-', ...p)),
     evidence: [],
     changes,
@@ -605,6 +639,15 @@ export function derive(db: DatabaseSync): Out {
     out.evidence.push(...r.evidence);
     out.changes.push(...r.changes);
   }
+
+  out.checks = checksOf(
+    [...lessons.values()]
+      .map(({ l }) => l)
+      .filter((l) => l.toolClass === 'mcp')
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((l) => ({ l, ...matcher(l) })),
+    mcpSessions(db, actions),
+  );
 
   const conv = foldConversation({
     messages: heard,
@@ -680,6 +723,7 @@ export function fold(db: DatabaseSync, derived?: Out): void {
     lessons: x.lessons.map((l) => ({ ...l })),
     lesson_cells: x.cells as unknown as Record<string, unknown>[],
     exposures: x.exposures as unknown as Record<string, unknown>[],
+    checks: x.checks.map((c) => ({ ...c, args: JSON.stringify(c.args) })),
     strategies: x.strategies as unknown as Record<string, unknown>[],
     facts: x.facts as unknown as Record<string, unknown>[],
     policies: x.policies as unknown as Record<string, unknown>[],
