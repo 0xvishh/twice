@@ -10,6 +10,7 @@ import { renderBench, runBench } from './lab/bench.ts';
 import { runDemo } from './lab/demo.ts';
 import {
   API,
+  apiKey,
   EXTERNAL_ARMS,
   EXTERNAL_FACTORIES,
   type ExternalArm,
@@ -118,8 +119,7 @@ if (values.version) {
     const meta = join(dir, 'run.json');
     if (values.live) {
       for (const a of external) {
-        const env = API[a].env;
-        if (!process.env[env]) fail(`recording ${a} needs ${env} in the environment`);
+        if (!apiKey(a)) fail(`recording ${a} needs ${API[a].env} in the environment`);
         if (existsSync(join(dir, a)))
           fail(`${join(dir, a)} exists: record to a new --tapes directory`);
       }

@@ -333,13 +333,21 @@ export const EXTERNAL_FACTORIES: Record<ExternalArm, (o: ExternalOptions) => Arm
   supermemory: supermemoryArm,
 };
 
+/**
+ * The key for `arm` from the environment, minus whitespace and zero-width characters: a key
+ * pasted with an invisible U+200B makes fetch throw on the Authorization header before sending.
+ */
+export function apiKey(arm: ExternalArm, env: NodeJS.ProcessEnv = process.env): string {
+  return (env[API[arm].env] ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, '');
+}
+
 /** Clients for a recording (live, needs the API keys) or a replay of `dir`'s tapes. */
 export function tapedClients(dir: string, mode: 'record' | 'replay'): ExternalOptions['http'] {
   return (arm, seed) => {
     const file = join(dir, arm, `seed-${seed}.jsonl`);
     if (mode === 'replay') return taped(file, 'replay');
     const { base, env, auth } = API[arm];
-    const key = process.env[env];
+    const key = apiKey(arm);
     if (!key) throw new Error(`recording ${arm} needs ${env} in the environment`);
     return taped(file, 'record', liveHttp(base, auth(key)));
   };

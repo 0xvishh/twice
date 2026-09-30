@@ -10,6 +10,7 @@ import { after, test } from 'node:test';
 import type { Arm, ArmContext } from '../../src/lab/arms.ts';
 import { renderBench, runBench } from '../../src/lab/bench.ts';
 import {
+  apiKey,
   type ExternalArm,
   type Http,
   mem0Arm,
@@ -173,4 +174,10 @@ test('bench: pass criteria against every memory baseline present', async () => {
   }
   assert.match(out, /Context lines naming a known fix or instruction: .*mem0 /);
   assert.equal(r.hookErrors.mem0 ?? 0, 0);
+});
+
+test('apiKey: strips whitespace and invisible characters pasted into the key', () => {
+  assert.equal(apiKey('mem0', { MEM0_API_KEY: ' m0-\u200Babc\n' }), 'm0-abc');
+  assert.equal(apiKey('supermemory', { SUPERMEMORY_API_KEY: 'sm_\uFEFFxyz' }), 'sm_xyz');
+  assert.equal(apiKey('mem0', {}), '');
 });
