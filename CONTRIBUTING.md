@@ -27,21 +27,27 @@ Source runs directly with Node's built-in TypeScript support. `pnpm build` compi
 ```
 src/events.ts                canonical, agent-neutral event schema (v2)
 src/adapters/claude-code.ts  Claude Code adapter: find + normalize transcripts
-src/adapters/codex.ts        Codex adapter: rollout-*.jsonl under $CODEX_HOME/sessions
+src/adapters/codex.ts        Codex adapter: rollout-*.jsonl under $CODEX_HOME/sessions (format verified on 0.159.2)
+src/adapters/gemini.ts       Gemini CLI adapter: chats/session-*.jsonl under ~/.gemini/tmp
+src/adapters/hooks.ts        Codex and Gemini CLI hook JSON <-> the input decide() reads, and back
+src/adapters/live.ts         the live adapter: calls observed in the call path (proxy, SDK) -> events + decide()
+src/proxy.ts                 `twice proxy -- <mcp server>`: an MCP server behind Twice
+src/sdk.ts                   `twice/sdk`: openTwice().session().guard/context/user/end
 src/features.ts              feature extraction shared by adapters, frozen at ingest
 src/ledger/                  append-only event ledger (node:sqlite)
 src/experience/              L1 derivation: episodes, actions, incidents
 src/knowledge/               derived tables in the ledger db, incremental derivation, rebuild
 src/learn/                   L2-L5: lessons and cells, verification, policies and facts, `why`
 src/intervene/               decide(): hook JSON in, hook output + intervention events out
-src/lab/                     Learning Lab: world, simulator, arms, `twice bench`, `twice demo`
+src/lab/                     Learning Lab: worlds (coding in world.ts; worlds/support.ts, worlds/ops.ts),
+                             simulator, arms (live-arms.ts: through the proxy and the SDK), `twice bench`, `twice demo`
 src/detect.ts                per-transcript detection for `twice scan`
 src/mine.ts                  cross-session mining for `twice scan`
 src/scan.ts                  scan pipeline
 src/render.ts                text / JSON output (scan, why)
 src/hook.ts                  live Claude Code hook entry (built to dist/hook.mjs, which loads the
                              other dist/ modules); `hook <Event>`, and `derive` detached after Stop
-src/install.ts               `twice install|uninstall`: Twice's hook entries in settings.json
+src/install.ts               `twice install|uninstall [--agent codex|gemini]`: Twice's hook entries in the agent's config
 src/report.ts                `twice report`: real compliance from the user's own ledger
 src/mcp.ts                   `twice mcp`: stdio MCP server (recall, teach, why, report_outcome)
 src/commands/govern.ts       teach, approve, off, forget, correct, lessons, status

@@ -1281,10 +1281,17 @@ test('up-front gating: only lessons the learner marked, safe, local, first attem
     assert.deepEqual(run(d, start(sid)), { events: [] }, why);
     assert.equal(run(d, prompt(sid, TESTS)).events.length, 1, `${why}: only the prompt event`);
   }
-  // a verified lesson keeps its own rule (base rate >= 0.3), whatever the prediction
-  const v = history(PAST.slice(3));
-  lesson(v, [{ ...UPFRONT, state: 'verified' }]);
-  assert.match(textOf(run(v, start(sid))), /^\[twice:l-pg\] Known issue here: /);
+  // a verified lesson (base rate >= 0.3) is in the brief where sessions here usually run its
+  // action (4 of 10: P = 5/12); where they seldom do (1 of 7: P = 2/9), it waits for a prompt that
+  // predicts it: every other task's brief would carry it, stale after a change
+  const common = history(PAST);
+  lesson(common, [{ ...UPFRONT, state: 'verified' }]);
+  assert.match(textOf(run(common, start(sid))), /^\[twice:l-pg\] Known issue here: /);
+  const rare = history(PAST.slice(3));
+  lesson(rare, [{ ...UPFRONT, state: 'verified' }]);
+  assert.deepEqual(run(rare, start(sid)), { events: [] });
+  assert.match(textOf(run(rare, prompt(sid, BUILD))), /^$/);
+  assert.match(textOf(run(rare, prompt(sid, TESTS))), /^\[twice:l-pg\] Known issue here: /);
 });
 
 test('up-front budget: at most 3 items and 600 characters, shared with prompt recall', () => {
@@ -1578,4 +1585,24 @@ test('validate probes only what a lesson names safely: a local port, a path wher
     assert.match(t, /failed with missing-dependency in|fails with missing-dependency in/, state);
     assert.ok(!/curl|\$|`sh`/.test(t.replace(/`pnpm test`|`docker compose up -d`/g, '')), t);
   }
+});
+
+test('session start with a scope (a proxy fronting one server): only lessons about its tools', () => {
+  const lines = (scope: string) => {
+    const d = db();
+    policy(d, 'p-new', 'Use pnpm, not npm: we moved to pnpm workspaces', {
+      state_since_lts: RECENT,
+    });
+    lesson(d, [{ state: 'verified', base_rate_hits: 7, base_rate_n: 20 }], { id: 'l-pro' });
+    const x = decide(d, start(sessionWhere('l-pro', false)), {
+      now: NOW,
+      probe: () => undefined,
+      scope,
+    });
+    return textOf(x).split('\n').filter(Boolean);
+  };
+  assert.deepEqual(lines('mcp__crm__'), [
+    '[twice:p-new] Your instruction: Use pnpm, not npm: we moved to pnpm workspaces',
+  ]);
+  assert.equal(lines('pnpm').length, 2, 'the lesson about `pnpm test` is in scope of `pnpm`');
 });

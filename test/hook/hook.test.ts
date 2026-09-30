@@ -466,3 +466,35 @@ test('Stop: a FIFO planted in subagents/ never hangs the hook; the session is st
   }
   assert.ok(existsSync(join(home, 'hook-index.json')), 'derived in the background');
 });
+
+test('Stop on a locked db: the detached derivation ingests the tail instead of losing it', async () => {
+  const home = join(tmp, 'locked-stop');
+  const config = join(tmp, 'locked-stop-claude');
+  const dir = join(config, 'projects', '-home-dev-app');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'late.jsonl');
+  writeFileSync(file, `${lintSession('late')}\n`);
+  openLedger(join(home, 'twice.db')).close();
+  const holder = new DatabaseSync(join(home, 'twice.db'));
+  holder.exec('BEGIN EXCLUSIVE');
+  const r = spawnHook(
+    'Stop',
+    JSON.stringify({ session_id: 'late', cwd: CWD, transcript_path: file }),
+    {
+      TWICE_HOME: home,
+      CLAUDE_CONFIG_DIR: config,
+    },
+  );
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+  holder.exec('ROLLBACK');
+  holder.close();
+  // the session's last Stop: no later one would catch it up
+  let n = 0;
+  for (let i = 0; i < 100 && !n; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+    const l = openLedger(join(home, 'twice.db'));
+    n = Number(l.db.prepare("SELECT count(*) AS n FROM events WHERE session_id = 'late'").get()?.n);
+    l.close();
+  }
+  assert.ok(n > 0, 'the tail landed after the lock was released');
+});

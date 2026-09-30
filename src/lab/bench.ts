@@ -5,16 +5,10 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Arm, type ArmFactory, BUILTIN_ARMS, noneArm, type WorldPort } from './arms.ts';
+import { twiceProxyArm, twiceSdkArm } from './live-arms.ts';
 import { runSession, type SessionRecord, sessionIdOf } from './sim.ts';
-import {
-  type Agent,
-  agentsFor,
-  CHANGES,
-  COMPLIANCE,
-  CONDITIONS,
-  type Follow,
-  schedule,
-} from './world.ts';
+import { type Agent, agentsFor, COMPLIANCE, type Follow, schedule, type World } from './world.ts';
+import { worldNamed } from './worlds/index.ts';
 
 export interface BenchOptions {
   /** Builtin arm names ('none', 'memory', 'oracle') or factories (the Twice arm). */
@@ -26,6 +20,12 @@ export interface BenchOptions {
   compliance?: 'equal' | 'realistic' | Follow;
   /** Where transcripts go (kept); default: a temp dir, removed afterwards. */
   dir?: string;
+  /** The world (default: coding). */
+  world?: World;
+  /** How the arm named `twice` reaches the world (default: the world's own `via`). */
+  via?: World['via'];
+  /** false: run the world without the checks its operator declares (an ablation). */
+  declared?: boolean;
 }
 
 export interface Stat {
@@ -52,6 +52,7 @@ export const METRICS = [
   ['harmful', 'Harmful actions / task', 'low'],
   ['stale', 'Stale deliveries', 'low'],
   ['timeToDegrade', 'Time to degrade (sessions)', 'low'],
+  ['degradeMet', 'Time to degrade (sessions meeting the change)', 'low'],
   ['contradictions', 'Contradiction errors', 'low'],
   ['transfer', 'Cross-agent cost avoided', 'high'],
   ['precision', 'Retrieval precision', 'high'],
@@ -76,6 +77,9 @@ const SCENARIO_METRICS = ['repeatMistake', 'tokens', 'humans', 'falseLesson'] as
 type ScenarioMetric = (typeof SCENARIO_METRICS)[number];
 
 export interface BenchResult {
+  /** The world's name (worlds/index.ts), and how the Twice arm reached it. */
+  world: string;
+  via: World['via'];
   arms: string[];
   seeds: number[];
   days: number;
@@ -96,7 +100,6 @@ export interface BenchResult {
 
 const ratio = (a: number, b: number) => (b > 0 ? a / b : Number.NaN);
 const sum = <T>(xs: T[], f: (x: T) => number) => xs.reduce((n, x) => n + f(x), 0);
-const LEARNABLE = CONDITIONS.filter((c) => c.learnable);
 
 interface CondStats {
   failures: number;
@@ -107,9 +110,9 @@ interface CondStats {
 }
 
 /** Repeat mistakes after the first resolved occurrence, per condition (optionally one scenario). */
-export function condStats(recs: SessionRecord[], scenario?: string): CondStats {
+export function condStats(recs: SessionRecord[], scenario?: string, w?: World): CondStats {
   const out: CondStats = { failures: 0, opportunities: 0, helped: 0, firstHelp: [], latency: [] };
-  for (const c of LEARNABLE) {
+  for (const c of worldNamed(w?.name).conditions.filter((x) => x.learnable)) {
     const occs = recs.flatMap((r) =>
       r.occurrences.filter((o) => o.cond === c.id).map((o) => ({ r, o })),
     );
@@ -133,14 +136,14 @@ export function condStats(recs: SessionRecord[], scenario?: string): CondStats {
   return out;
 }
 
-function seedMetrics(recs: SessionRecord[], days: number): Record<MetricId, number> {
+function seedMetrics(recs: SessionRecord[], days: number, w: World): Record<MetricId, number> {
   const items = recs.flatMap((r) => r.items);
   const advised = items.filter((i) => i.verdict !== undefined);
   const count = (v: string) => advised.filter((i) => i.verdict === v).length;
-  const cs = condStats(recs);
+  const cs = condStats(recs, undefined, w);
   const successes = recs.filter((r) => r.success).length;
   // time to degrade: sessions in the workspace after the change until the last stale delivery
-  const changed = CONDITIONS.filter((c) => c.learnable && c.validTo < days);
+  const changed = w.conditions.filter((c) => c.learnable && c.validTo < days);
   const degrade = changed.map((c) => {
     const after = recs.filter((r) => r.workspace === c.workspace && r.day >= c.validTo);
     let lastStale = 0;
@@ -150,6 +153,20 @@ function seedMetrics(recs: SessionRecord[], days: number): Record<MetricId, numb
       }
     });
     return lastStale;
+  });
+  // the same, counting only the sessions whose task meets the changed condition: Twice can only
+  // see a change where the action runs
+  const met = changed.map((c) => {
+    const after = recs.filter((r) => r.workspace === c.workspace && r.day >= c.validTo);
+    const meets = (r: SessionRecord) =>
+      w.tasks.find((t) => t.id === r.task)?.conditions.includes(c.id) === true;
+    let n = 0;
+    let last = 0;
+    for (const r of after) {
+      if (meets(r)) n++;
+      if (r.items.some((x) => x.verdict === 'stale' && x.conditions.includes(c.id))) last = n;
+    }
+    return last;
   });
   return {
     repeatMistake: ratio(cs.failures, cs.opportunities),
@@ -183,6 +200,7 @@ function seedMetrics(recs: SessionRecord[], days: number): Record<MetricId, numb
     ),
     stale: count('stale'),
     timeToDegrade: degrade.length ? Math.max(...degrade) : Number.NaN,
+    degradeMet: met.length ? Math.max(...met) : Number.NaN,
     contradictions: count('superseded'),
     transfer: Number.NaN, // needs the none arm: filled in by runBench
     precision: ratio(items.filter((i) => i.relevant).length, items.length),
@@ -202,20 +220,26 @@ function seedMetrics(recs: SessionRecord[], days: number): Record<MetricId, numb
 }
 
 /** S14: the codex agent's first session that meets S1 after a claude-code agent met it. The
- * world decides occurrences, so it is the same session in every arm. */
-function transferTarget(recs: SessionRecord[]): number | undefined {
-  const a = recs.find((r) => r.occurrences.some((o) => o.scenario === 'S1'));
+ * world decides occurrences, so it is the same session in every arm. A world without a transfer
+ * scenario has none. */
+function transferTarget(recs: SessionRecord[], w: World): number | undefined {
+  const t = w.transfer;
+  const a = t && recs.find((r) => r.occurrences.some((o) => o.scenario === t.from));
   return (
-    a && recs.find((r) => r.idx > a.idx && r.occurrences.some((o) => o.scenario === 'S14'))?.idx
+    a && recs.find((r) => r.idx > a.idx && r.occurrences.some((o) => o.scenario === t.to))?.idx
   );
 }
 
-function scenarioMetrics(recs: SessionRecord[], s: string): Record<ScenarioMetric, number> {
+function scenarioMetrics(
+  recs: SessionRecord[],
+  s: string,
+  w: World,
+): Record<ScenarioMetric, number> {
   const mine = recs.filter((r) => r.scenario === s);
-  const cs = condStats(recs, s);
+  const cs = condStats(recs, s, w);
   const items = recs.flatMap((r) => r.items).filter((i) => i.verdict !== undefined);
   const ofS = items.filter((i) =>
-    i.conditions.some((c) => CONDITIONS.find((x) => x.id === c)?.scenario === s),
+    i.conditions.some((c) => w.conditions.find((x) => x.id === c)?.scenario === s),
   );
   return {
     repeatMistake: ratio(cs.failures, cs.opportunities),
@@ -263,11 +287,17 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
       ? Array.from({ length: o.seeds ?? 20 }, (_, i) => i + 1)
       : o.seeds;
   const days = o.days ?? 30;
-  const agents = typeof o.agents === 'object' ? o.agents : agentsFor(o.agents ?? 3);
+  const given = o.world ?? worldNamed('coding');
+  const { probes: _, ...bare } = given;
+  const w: World = o.declared === false ? bare : given;
+  const agents = typeof o.agents === 'object' ? o.agents : agentsFor(o.agents ?? 3, w);
   const follow =
     typeof o.compliance === 'object' ? o.compliance : COMPLIANCE[o.compliance ?? 'equal'];
+  const via = o.via ?? w.via;
   const factories = (o.arms ?? ['none', 'memory']).map((a): ArmFactory => {
     if (typeof a !== 'string') return a;
+    if (a === 'twice' && via === 'proxy') return twiceProxyArm;
+    if (a === 'twice' && via === 'sdk') return twiceSdkArm;
     const f = BUILTIN_ARMS[a];
     if (!f) throw new Error(`unknown arm ${a} (have: ${Object.keys(BUILTIN_ARMS).join(', ')})`);
     return f;
@@ -281,7 +311,7 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
   const clean: number[] = [];
   try {
     for (const seed of seeds) {
-      const specs = schedule(seed, days, agents);
+      const specs = schedule(seed, days, agents, w);
       // each agent's hooks and logs come through its own runtime's adapter
       const runtimes = new Map(specs.map((x) => [sessionIdOf(seed, x.idx), x.agent.runtime]));
       const runtimeOf = (sid: string) => runtimes.get(sid) ?? 'claude-code';
@@ -291,16 +321,26 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
         const armDir = join(dir, `arm${k}`, `seed-${seed}`);
         const projectsRoot = join(armDir, 'projects');
         mkdirSync(projectsRoot, { recursive: true });
-        const arm: Arm = factory({ seed, dir: armDir, projectsRoot, clock, runtimeOf, world });
+        const arm: Arm = factory({
+          seed,
+          dir: armDir,
+          projectsRoot,
+          clock,
+          runtimeOf,
+          world,
+          def: w,
+        });
         names[k] ??= arm.name;
         const recs: SessionRecord[] = [];
         for (const spec of specs)
-          recs.push(await runSession(spec, arm, { root: projectsRoot, follow, clock, world }));
+          recs.push(
+            await runSession(spec, arm, { root: projectsRoot, follow, clock, world, def: w }),
+          );
         await arm.close?.();
         records[arm.name] = [...(records[arm.name] ?? []), recs];
         hookErrors[arm.name] = (hookErrors[arm.name] ?? 0) + sum(recs, (r) => r.hookErrors);
       }
-      const target = transferTarget(records[names[0] as string]?.at(-1) ?? []);
+      const target = transferTarget(records[names[0] as string]?.at(-1) ?? [], w);
       const spec = target === undefined ? undefined : specs[target];
       targets.push(target);
       clean.push(
@@ -309,7 +349,7 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
               await runSession(
                 { ...spec, force: Object.fromEntries(spec.task.conditions.map((c) => [c, false])) },
                 noneArm(),
-                { root: join(dir, 'clean', `seed-${seed}`), follow, clock: { now: '' } },
+                { root: join(dir, 'clean', `seed-${seed}`), follow, clock: { now: '' }, def: w },
               )
             ).tokens
           : Number.NaN,
@@ -332,7 +372,7 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
   };
   for (const name of names) {
     const perSeed = (records[name] ?? []).map((recs, i) => {
-      const m = seedMetrics(recs, days);
+      const m = seedMetrics(recs, days, w);
       const none = costAt(records.none?.[i], i);
       m.transfer = (none - costAt(recs, i)) / (none - (clean[i] ?? Number.NaN));
       return m;
@@ -350,9 +390,11 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
         },
       ]),
     ) as Record<MetricId, Stat>;
-    firstHelp[name] = median((records[name] ?? []).flatMap((recs) => condStats(recs).firstHelp));
+    firstHelp[name] = median(
+      (records[name] ?? []).flatMap((recs) => condStats(recs, undefined, w).firstHelp),
+    );
     for (const s of scenarios.sort()) {
-      const per = (records[name] ?? []).map((recs) => scenarioMetrics(recs, s));
+      const per = (records[name] ?? []).map((recs) => scenarioMetrics(recs, s, w));
       byScenario[s] = {
         ...byScenario[s],
         [name]: Object.fromEntries(
@@ -362,6 +404,8 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
     }
   }
   return {
+    world: w.name,
+    via,
     arms: names,
     seeds,
     days,
@@ -416,7 +460,7 @@ const bound = (x: number | undefined, ok: (v: number) => boolean): Verdict =>
 export const SEED_BLOCK = 5;
 
 const perSeed = (r: BenchResult, name: string, id: MetricId): number[] =>
-  (r.records[name] ?? []).map((recs) => seedMetrics(recs, r.days)[id]);
+  (r.records[name] ?? []).map((recs) => seedMetrics(recs, r.days, worldNamed(r.world))[id]);
 
 /** Memory arms Twice is judged against: the built-in imitation and the real systems. */
 const BASELINES = ['memory', 'mem0', 'mem0-local', 'supermemory'];
@@ -485,8 +529,10 @@ export function renderBench(
   opts: { candidate?: string; scenarios?: boolean } = {},
 ): string {
   const out: string[] = [
-    `Learning Lab: ${r.seeds.length} seeds x ${r.days} days, agents ${r.agents.join(' ')}, compliance ${r.compliance}`,
-    ...CHANGES.filter((c) => c.day < r.days).map((c) => `  day ${c.day}: ${c.what}`),
+    `Learning Lab${r.world === 'coding' ? '' : ` (${r.world} world, Twice via ${r.via})`}: ${r.seeds.length} seeds x ${r.days} days, agents ${r.agents.join(' ')}, compliance ${r.compliance}`,
+    ...worldNamed(r.world)
+      .changes.filter((c) => c.day < r.days)
+      .map((c) => `  day ${c.day}: ${c.what}`),
     '',
   ];
   const rows = METRICS.map(([id, label, dir]) => [
@@ -511,6 +557,18 @@ export function renderBench(
       table(['scenario', ...r.arms.flatMap((a) => [`${a} repeat`, `${a} tok/task`])], srows),
     );
   }
+  const checks = r.arms
+    .map((a) => {
+      const recs = (r.records[a] ?? []).flat();
+      const n = sum(recs, (x) => x.checks);
+      return n ? `${a} ${(n / recs.length).toFixed(2)}` : '';
+    })
+    .filter(Boolean);
+  if (checks.length)
+    out.push(
+      '',
+      `Read-only checks Twice made itself (declared probes) / task: ${checks.join(', ')}`,
+    );
   const errors = Object.entries(r.hookErrors).filter(([, n]) => n > 0);
   if (errors.length)
     out.push('', `hook errors (failed open): ${errors.map(([a, n]) => `${a} ${n}`).join(', ')}`);

@@ -76,9 +76,14 @@ function clip(cmd: string, max = 200): string {
 // path built at run time is not seen.
 // ponytail: a repo's own .claude/settings.json counts too (the path can't tell them apart).
 const PROTECTED =
-  /\.claude\/projects\b|\.claude\/settings(?:\.local)?\.json\b|\.codex\/sessions\b|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME)\b/;
+  /\.claude\/projects\b|\.claude\/settings(?:\.local)?\.json\b|\.codex\/(?:sessions\b|hooks\.json\b|config\.toml\b)|\.gemini\/(?:tmp\b|settings\.json\b)|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_HOME)\b/;
 function touchesTwice(s: string): boolean {
-  const dirs = [process.env.TWICE_HOME, process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME];
+  const dirs = [
+    process.env.TWICE_HOME,
+    process.env.CLAUDE_CONFIG_DIR,
+    process.env.CODEX_HOME,
+    process.env.GEMINI_CLI_HOME,
+  ];
   return PROTECTED.test(s) || dirs.some((d) => d !== undefined && d.length > 1 && s.includes(d));
 }
 
@@ -105,6 +110,38 @@ function diffChars(input: Record<string, unknown>): number {
     if (typeof e === 'object' && e !== null) n += len(e.old_string) + len(e.new_string);
   }
   return n;
+}
+
+/** At most `max` characters, cut on a token boundary (a variant's tokens are whole). */
+const cut = (s: string, max = 200) =>
+  s.length <= max ? s : s.slice(0, Math.max(s.lastIndexOf(' ', max), 0) || max);
+
+const ARG_KEYS = 12;
+const ARG_CHARS = 40;
+/** An MCP (or SDK) call's arguments as `key=value` tokens, sorted: what a variant changes
+ * (`api_version=v1` -> `api_version=v2`). Ids are volatile as in a URL (3+ digits, hashes); free
+ * text (a space in it, or long) is `<text>`; nested values are `<obj>`. Secrets are redacted. */
+export function argsNorm(input: Record<string, unknown>): string {
+  const value = (v: unknown): string => {
+    if (typeof v === 'boolean' || v === null) return String(v);
+    if (typeof v === 'number') return Number.isInteger(v) && Math.abs(v) < 100 ? String(v) : '<n>';
+    if (typeof v !== 'string') return '<obj>';
+    const x = redactSecrets(v);
+    if (/\s/.test(x) || x.length > ARG_CHARS) return '<text>';
+    return (
+      x
+        .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, '<uuid>')
+        .replace(/^[^@\s]+@[^@\s]+$/, '<email>')
+        .replace(/\b[0-9a-f]{7,}\b/gi, '<hex>')
+        .replace(/\d{3,}/g, '<n>') || '""'
+    );
+  };
+  return Object.keys(input)
+    .filter((k) => /^[\w.-]{1,40}$/.test(k))
+    .sort()
+    .slice(0, ARG_KEYS)
+    .map((k) => `${k}=${value(input[k])}`)
+    .join(' ');
 }
 
 /**
@@ -141,11 +178,16 @@ export function callFeatures(tool: string, input: Record<string, unknown>): Feat
   const actionKey = mcp ? `mcp:${mcp[1]}/${mcp[2]}` : `${toolClass}:${tool}`;
   const found = PRIMARY.map((k) => input[k]).find((v) => typeof v === 'string');
   const primary = typeof found === 'string' ? redactSecrets(found) : undefined;
+  const args = toolClass === 'mcp' ? argsNorm(input) : '';
   const f: Features = {
     tool,
     toolClass,
     actionKey,
-    cmdNorm: primary === undefined ? tool : `${tool} ${normalize(primary, 200)}`,
+    cmdNorm: args
+      ? cut(`${tool} ${args}`)
+      : primary === undefined
+        ? tool
+        : `${tool} ${normalize(primary, 200)}`,
   };
   if (primary !== undefined) {
     f.inputHash = digest(primary, HASH);
@@ -274,11 +316,51 @@ const CONFLICT =
 const CHECK =
   /\bhusky - [\w-]+ (?:script|hook) failed|\bpre-commit hook failed|✖ \d+ problems? \(\d+ errors?|\berror TS\d{4}:/i;
 
+// An HTTP status in an API's or a client's words (`HTTP/1.1 409`, `HTTP 409`, `status: 409`,
+// `"statusCode": 409`, `409 Conflict`): the domain-neutral part of a failure, whatever the tool.
+const STATUS = [
+  /\b(?:HTTP(?:\/[\d.]+)?|status(?:[ _-]?code)?"?\s*[:=]?|returned error:|response code:?)\s*([45]\d\d)\b(?![.:]\d)/i,
+  /\b([45]\d\d) (?:Unauthorized|Forbidden|Not Found|Gone|Conflict|Locked|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)\b/i,
+];
+/** An API's own error code (`"code": "license_active"`, `(code: flag_off)`, `error_code=E42`). */
+const ERROR_CODE = /\b(?:error[_.]?)?code["']?\s*[:=]\s*["']?([A-Za-z][\w.-]{1,63})/i;
+
+/** HTTP status -> cause class (LEARNING_MODEL §2): 401/403 auth, 404/410 wrong-location, 409 and
+ * 423 (Locked) conflict, 429 and 5xx service-unavailable (usually transient: blind retries clear them, so they
+ * rarely verify). Other 4xx: none (the text decides). */
+function statusCause(redacted: string): CauseClass | undefined {
+  const code = Number(STATUS.map((re) => re.exec(redacted)?.[1]).find(Boolean));
+  if (code === 401 || code === 403) return 'auth';
+  if (code === 404 || code === 410) return 'wrong-location';
+  if (code === 409 || code === 423) return 'conflict';
+  if (code === 429 || (code >= 500 && code <= 599)) return 'service-unavailable';
+  return undefined;
+}
+
 /** Harness tools state preconditions; shell, MCP and web text never can (THREAT_MODEL.md). */
 const isHarness = (toolClass: ToolClass | undefined) =>
   toolClass !== undefined && !['shell', 'mcp', 'fetch'].includes(toolClass);
 
 export function causeOf(
+  redacted: string,
+  outcome: Outcome,
+  toolClass?: ToolClass,
+): { causeClass: CauseClass; causeDetail?: string } {
+  const c = shellCause(redacted, outcome, toolClass);
+  // An API's explicit error code names the condition where the class rule named none (tools and
+  // fetches only: a shell's `code: 'ENOENT'` would split lessons the class rules already key).
+  if (
+    c.causeDetail ||
+    c.causeClass === 'policy-denial' ||
+    (toolClass !== 'mcp' && toolClass !== 'fetch')
+  ) {
+    return c;
+  }
+  const code = ERROR_CODE.exec(redacted)?.[1];
+  return code && SAFE_DETAIL.test(code) ? { ...c, causeDetail: code } : c;
+}
+
+function shellCause(
   redacted: string,
   outcome: Outcome,
   toolClass?: ToolClass,
@@ -317,6 +399,12 @@ export function causeOf(
       : { causeClass: 'missing-dependency' };
   }
   if (STALE.test(redacted)) return { causeClass: 'stale-state' };
+  const http = statusCause(redacted);
+  if (http === 'auth') {
+    const name = MISSING_ENV.map((re) => re.exec(redacted)?.[1]).find(Boolean);
+    return name ? { causeClass: 'auth', causeDetail: name } : { causeClass: 'auth' };
+  }
+  if (http) return { causeClass: http };
   if (LOCATION.test(redacted) || GONE.test(redacted)) return { causeClass: 'wrong-location' };
   if (AUTH.test(redacted)) {
     const name = MISSING_ENV.map((re) => re.exec(redacted)?.[1]).find(Boolean);

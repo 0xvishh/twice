@@ -21,7 +21,7 @@ import {
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { workspaceOf } from '../adapters/claude-code.ts';
-import { type Event, FEAT_VER, type Features } from '../events.ts';
+import { type Event, FEAT_VER, type Features, type Runtime } from '../events.ts';
 import { h, type ResolutionStep } from '../experience/index.ts';
 import {
   callFeatures,
@@ -61,15 +61,36 @@ export type Probe =
   | { kind: 'tcp'; host: string; port: number }
   | { kind: 'binary'; name: string; cwd: string }
   | { kind: 'path'; path: string }
-  | { kind: 'env'; name: string; cwd: string };
+  | { kind: 'env'; name: string; cwd: string }
+  /** A check the user declared (a read-only tool call, an allowlisted GET): the caller runs it
+   * before decide() and answers for it by id. */
+  | { kind: 'declared'; id: string };
 export type ProbeResult = 'present' | 'absent' | undefined;
+/** A user-declared probe (LEARNING_MODEL §7, declared probes): when a lesson about `when`
+ * (an action key) with this cause (and detail) is about to deny or speak, this check says whether
+ * the condition holds for the call at hand. Declared by the user, never taken from error text. */
+export interface DeclaredProbe {
+  id: string;
+  when: string;
+  cause?: string;
+  detail?: string;
+  /** What is checked, in Twice's words (`crm/get_account_status`). */
+  how: string;
+}
 export interface DecideOptions {
   /** ISO time of the hook call; the only clock decide() reads. */
   now: string;
   /** Environment probes (default: real TCP/filesystem checks). undefined: unknown. */
   probe?: (p: Probe) => ProbeResult;
   /** The runtime whose hook this is (default claude-code): its lesson cells are the local ones. */
-  runtime?: 'claude-code' | 'codex';
+  runtime?: Runtime;
+  /** A declared workspace key (the proxy's and SDK's namespace); default: cwd's git toplevel. */
+  workspace?: string;
+  /** Only lessons about tools named with this prefix go in the brief (a proxy fronts one MCP
+   * server: `mcp__crm__`); default: every lesson here. */
+  scope?: string;
+  /** Probes the user declared for this workspace; `probe` answers them (pre-action only). */
+  declared?: DeclaredProbe[];
 }
 
 const BRIEF_CHARS = 1500;
@@ -77,6 +98,9 @@ const PROMPT_CHARS = 600;
 const PROMPT_ITEMS = 3;
 /** Deliver an unverified lesson up front only when P(A in this episode) is at least this. */
 const PREDICT_MIN = 0.3;
+/** Sessions of history a workspace needs before the brief leaves a rarely-run action's lesson to
+ * the prompt. */
+const DEFER_HISTORY = 5;
 /** The predictor reads this many of the workspace's most recent episodes. */
 const EPISODE_WINDOW = 500;
 const LINE_CHARS = 300;
@@ -88,7 +112,14 @@ const SAFE_ID = /^[\w.-]{1,128}$/;
 /** Probe time per PreToolUse, by worst case (a TCP probe's timeout), so the budget is exact and
  * deterministic: one TCP probe and a few filesystem ones at most. */
 const PROBE_BUDGET_MS = 50;
-const PROBE_COST_MS: Record<Probe['kind'], number> = { tcp: 30, binary: 2, path: 1, env: 2 };
+const PROBE_COST_MS: Record<Probe['kind'], number> = {
+  tcp: 30,
+  binary: 2,
+  path: 1,
+  env: 2,
+  // run by the caller before decide(), within its own budget
+  declared: 0,
+};
 const FIRM = new Set(['verified', 'active']);
 const SPEAKS = new Set(['context', 'steer']);
 /** Tools that only read: the only ones a rewrite may touch (THREAT_MODEL.md). */
@@ -123,7 +154,9 @@ interface Ctx {
   now: string;
   sid: string;
   ws: string;
-  runtime: 'claude-code' | 'codex';
+  runtime: Runtime;
+  scope: string;
+  declared: DeclaredProbe[];
   input: Json;
   probe: (p: Probe) => ProbeResult;
   /** Probe milliseconds left in this hook call. */
@@ -182,8 +215,10 @@ export function decide(db: DatabaseSync, hookInput: unknown, opts: DecideOptions
       db,
       now: new Date(opts.now).toISOString(),
       sid,
-      ws: workspaceOf(cwd),
+      ws: opts.workspace || workspaceOf(cwd),
       runtime: opts.runtime ?? 'claude-code',
+      scope: opts.scope ?? '',
+      declared: opts.declared ?? [],
       input: hookInput,
       probe: opts.probe ?? realProbe,
       budget: PROBE_BUDGET_MS,
@@ -374,6 +409,7 @@ function proactiveLessons(c: Ctx): CellView[] {
   return keys
     .flatMap((k) => cellsForAction(c.db, c.ws, c.runtime, k, c.now))
     .filter((x) => firm(x) && SPEAKS.has(x.level) && rateOf(x) >= PROACTIVE_BASE_RATE)
+    .filter((x) => display(x.lesson.actionKey).startsWith(c.scope))
     .sort((x, y) => rateOf(y) - rateOf(x) || (x.lessonId < y.lessonId ? -1 : 1));
 }
 
@@ -565,8 +601,33 @@ function upfrontLine(c: Ctx, cell: CellView): string {
 }
 
 /** Unverified lessons predicted to matter in this episode, most likely failure first. */
+/** Verified proactive lessons the brief leaves to the prompt: this workspace's sessions seldom
+ * run their action (P(A) < PREDICT_MIN with no intent yet), so the brief would tell every other
+ * task about it, and after a change it would be stale in all of them. */
+function deferred(c: Ctx): (CellView & { firm: true })[] {
+  // Rare needs evidence: with too little history here, the brief keeps it.
+  let known = 0;
+  try {
+    known = Number(
+      c.db
+        .prepare('SELECT count(DISTINCT session_id) AS n FROM episodes WHERE workspace = ?')
+        .get(c.ws)?.n ?? 0,
+    );
+  } catch {
+    // nothing derived yet
+  }
+  if (known < DEFER_HISTORY) return [];
+  const p0 = predictor(c.db, c.ws, c.sid);
+  return proactiveLessons(c)
+    .filter((x) => p0(x.lesson.actionKey) < PREDICT_MIN)
+    .map((x) => ({ ...x, firm: true as const }));
+}
+
 function predicted(c: Ctx, prompt: string): Item[] {
-  const cells = upfrontLessons(c);
+  const cells: (CellView & { probeOnly?: true; firm?: true })[] = [
+    ...upfrontLessons(c),
+    ...deferred(c),
+  ];
   if (!cells.length) return [];
   const p = predictor(c.db, c.ws, c.sid, prompt);
   return cells
@@ -596,14 +657,17 @@ function predicted(c: Ctx, prompt: string): Item[] {
                 `[twice:${l.id}] In this repo, \`${display(l.actionKey)}\` failed with ${causeText(l)} on the first try in each of the last ${sessions(n)} that ran it. If this task runs \`${display(l.actionKey)}\`, ${l.resolutionKind === 'variant' ? `use \`${fixText(c, l)}\` instead` : `run \`${fixText(c, l)}\` first`}.`,
                 2 * LINE_CHARS,
               )
-            : upfrontLine(c, cell);
+            : 'firm' in cell
+              ? lessonLine(c, cell)
+              : upfrontLine(c, cell);
       return [
         {
           id: cell.lessonId,
           line,
           match: l.text,
           lesson: cell,
-          predicted: pa,
+          // a verified lesson is said on its evidence, not as an unverified prediction
+          ...('firm' in cell ? {} : { predicted: pa }),
           ...(seen === 'present' ? { probe: 'present' as const } : {}),
         },
       ];
@@ -621,7 +685,10 @@ function sessionStart(c: Ctx): HookOutput | undefined {
   );
   const shown = new Set(spooled(c, 'shown').map((r) => r.key));
   const { policies, facts } = activePoliciesAndFacts(c.db, c.ws);
-  const items = known(c, policies, facts);
+  // A proactive lesson whose action this workspace's sessions seldom run waits for a prompt that
+  // predicts it (deferred()).
+  const later = new Set(deferred(c).map((x) => x.lessonId));
+  const items = known(c, policies, facts).filter((it) => !later.has(it.id));
   const asked = c.db.prepare("SELECT 1 FROM spool WHERE kind = 'asked' AND key = ? LIMIT 1");
   const failures = c.db.prepare(
     "SELECT count(*) AS n FROM evidence WHERE object_id = ? AND dimension = 'delivered_followed_failure'",
@@ -731,8 +798,9 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
     .sort((x, y) => y.m - x.m || x.it.line.length - y.it.line.length || cmp(x.it.id, y.it.id))
     .map((x) => x.it);
   // Unverified lessons whose A this prompt predicts, after recall, in the same budget.
+  const recalled = new Set(items.map((it) => it.id));
   const guess = predicted(c, text).filter((it) => {
-    if (shown.has(it.id)) return false;
+    if (shown.has(it.id) || recalled.has(it.id)) return false;
     if (!holdout(c.sid, it.id)) return true;
     spool(c, 'shown', it.id);
     intervention(c, 'UserPromptSubmit', pid, it.id, {
@@ -1186,6 +1254,22 @@ function probeFor(
 ): { probe: Probe; what: string; how: string } | undefined {
   const d = detailOf(l);
   const cwd = str(c.input.cwd);
+  // A check the user declared for this action and cause: it sees the call's own target, so only
+  // before a call (never on a prompt, where there is no call yet).
+  const declared = c.declared.find(
+    (x) =>
+      x.when === l.actionKey &&
+      (!x.cause || x.cause === l.causeClass) &&
+      (!x.detail || x.detail === l.causeDetail),
+  );
+  if (declared) {
+    if (str(c.input.hook_event_name) !== 'PreToolUse') return undefined;
+    return {
+      probe: { kind: 'declared', id: declared.id },
+      what: `${causeText(l)} holds for this call`,
+      how: declared.how,
+    };
+  }
   if (l.causeClass === 'service-unavailable') {
     // Only a local service (`:5432`): a detail that names a remote host (`db:5432`) is not probed.
     const port = Number(/^:(\d{2,5})\b/.exec(d)?.[1]);
@@ -1296,6 +1380,7 @@ function toolDirs(cwd: string): string[] {
 /** Real probes: TCP connect (30 ms), PATH and project tool lookup, path existence, an environment
  * variable (this process's environment, then a key in the workspace's .env files). */
 export function realProbe(p: Probe): ProbeResult {
+  if (p.kind === 'declared') return undefined; // the caller runs declared checks
   if (p.kind === 'path') return existsSync(p.path) ? 'absent' : 'present';
   if (p.kind === 'env') {
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(p.name)) return undefined;

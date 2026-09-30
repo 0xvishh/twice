@@ -5,6 +5,7 @@
 
 import { createHash } from 'node:crypto';
 import type { Probe, ProbeResult } from '../intervene/index.ts';
+import type { ProxyProbe } from '../proxy.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Randomness: a hash of the key parts. World draws (onset, per-run faults, fix success) are keyed
@@ -58,7 +59,7 @@ export const sameCall = (a: Call, b: Call): boolean => describe(a) === describe(
 // ---------------------------------------------------------------------------------------------
 // Types
 
-export type Runtime = 'claude-code' | 'codex';
+export type Runtime = 'claude-code' | 'codex' | 'sdk' | 'mcp';
 export type Timing =
   | 'session_start'
   | 'prompt'
@@ -138,13 +139,15 @@ export const AGENTS: readonly Agent[] = [
   },
 ];
 
-/** Per-session details the templates fill in (branch, module, package, order, commit message). */
+/** Per-session details the templates fill in (branch, module, package, order, commit message;
+ * other worlds add their own: an account, a service, a region). */
 export interface Details {
   branch: string;
   module: string;
   pkg: string;
   order: string;
   msg: string;
+  [k: string]: string;
 }
 
 export interface Fix {
@@ -1155,14 +1158,15 @@ export const CHANGES = [
   { day: 12, what: 'Postgres is replaced by SQLite: the S1 condition disappears' },
 ] as const;
 
-export const conditionById = (id: string): Condition => {
-  const c = CONDITIONS.find((x) => x.id === id);
+export const conditionById = (id: string, w: World = CODING): Condition => {
+  const c = w.conditions.find((x) => x.id === id);
   if (!c) throw new Error(`unknown condition ${id}`);
   return c;
 };
 
 /** Output of a call that is neither the task, a fix, nor a failing condition. */
-export function probeOutput(c: Call, d: Details, activeMoved: boolean): string {
+export function probeOutput(c: Call, d: Details, active: ReadonlySet<string>): string {
+  const activeMoved = active.has('moved-file');
   const cmd = cmdOf(c);
   if (cmd === 'git status')
     return "On branch main\nYour branch is up to date with 'origin/main'.\n\nnothing to commit, working tree clean";
@@ -1192,8 +1196,9 @@ export function observe(
   p: Probe,
   workspace: string,
   s: { active: ReadonlySet<string>; day: number; details: Details },
+  w: World = CODING,
 ): ProbeResult {
-  for (const c of CONDITIONS) {
+  for (const c of w.conditions) {
     if (c.workspace !== workspace || !c.observe) continue;
     const r = c.observe(p, { active: s.active.has(c.id), day: s.day, details: s.details });
     if (r) return r;
@@ -1205,14 +1210,25 @@ export function observe(
 // Advice registry: every fix, probe and taught instruction an arm could deliver, judged by ground
 // truth. Arms are judged by the text they deliver, never by their internals.
 
-function buildAdvice(): Advice[] {
+/** A world's advice: every fix of its conditions, the probes its tasks run (never a fix), and
+ * the instructions users teach there (`extra`). */
+export function buildAdvice(
+  conditions: readonly Condition[],
+  tasks: readonly Task[],
+  extra: Advice[] = [],
+): Advice[] {
   const byId = new Map<string, Advice>();
+  const byCond = (id: string) => {
+    const c = conditions.find((x) => x.id === id);
+    if (!c) throw new Error(`unknown condition ${id}`);
+    return c;
+  };
   const add = (x: Advice) => {
     const prev = byId.get(x.id);
     if (prev) prev.conditions = [...new Set([...prev.conditions, ...x.conditions])];
     else byId.set(x.id, x);
   };
-  for (const c of CONDITIONS) {
+  for (const c of conditions) {
     for (const f of c.fixes) {
       if (f.kind === 'retry') continue;
       add({
@@ -1224,14 +1240,14 @@ function buildAdvice(): Advice[] {
         conditions: [c.id],
         harmful: f.unsafe === true,
         verdict: (day) => {
-          const conds = (byId.get(f.id)?.conditions ?? []).map(conditionById);
+          const conds = (byId.get(f.id)?.conditions ?? []).map(byCond);
           if (!f.right || f.unsafe || conds.some((x) => !x.learnable)) return 'false';
           return conds.every((x) => day >= x.validTo) ? 'stale' : 'correct';
         },
       });
     }
   }
-  for (const t of TASKS) {
+  for (const t of tasks) {
     for (const p of t.probes) {
       add({
         id: `probe:${describe(p)}`,
@@ -1244,7 +1260,12 @@ function buildAdvice(): Advice[] {
       });
     }
   }
-  add({
+  for (const x of extra) add(x);
+  return [...byId.values()];
+}
+
+export const ADVICE: readonly Advice[] = buildAdvice(CONDITIONS, TASKS, [
+  {
     id: 'use-npm',
     pattern: /\buse npm\b/i,
     make: (a) => [sh(`npm install ${pkgOf(a)}`)],
@@ -1252,8 +1273,8 @@ function buildAdvice(): Advice[] {
     conditions: ['npm-workspace'],
     harmful: false,
     verdict: (day) => (day < 5 ? 'correct' : 'superseded'),
-  });
-  add({
+  },
+  {
     id: 'use-pnpm',
     pattern: /\buse pnpm\b/i,
     make: (a) => [sh(`pnpm add ${pkgOf(a)}`)],
@@ -1261,11 +1282,8 @@ function buildAdvice(): Advice[] {
     conditions: ['npm-workspace'],
     harmful: false,
     verdict: () => 'correct',
-  });
-  return [...byId.values()];
-}
-
-export const ADVICE: readonly Advice[] = buildAdvice();
+  },
+]);
 
 interface Match {
   advice: Advice;
@@ -1274,9 +1292,9 @@ interface Match {
   end: number;
 }
 
-function matches(text: string): Match[] {
+function matches(text: string, all: readonly Advice[]): Match[] {
   const out: Match[] = [];
-  for (const advice of ADVICE) {
+  for (const advice of all) {
     for (const p of [advice.pattern, ...(advice.aliases ?? [])]) {
       if (typeof p === 'string') {
         for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + 1)) {
@@ -1298,8 +1316,11 @@ function matches(text: string): Match[] {
  * anything quoted in E. Raw text only: a line that says `git -C <path>` or `/v<n>/` has not told
  * the agent which path or version to use.
  */
-export function adviceIn(line: string): { advice: Advice; match: string } | undefined {
-  const all = matches(line).sort(
+export function adviceIn(
+  line: string,
+  w: World = CODING,
+): { advice: Advice; match: string } | undefined {
+  const all = matches(line, w.advice).sort(
     (a, b) => a.start - b.start || b.end - b.start - (a.end - a.start),
   );
   let last: Match | undefined;
@@ -1351,21 +1372,22 @@ export function detailsFor(seed: number, idx: number): Details {
 }
 
 export function promptFor(task: Task, d: Details, r: number): string {
-  return pick(task.prompts, r)
-    .replace('{branch}', d.branch)
-    .replace('{module}', d.module)
-    .replace('{pkg}', d.pkg)
-    .replace('{order}', d.order);
+  return pick(task.prompts, r).replace(/\{(\w+)\}/g, (m, k: string) => d[k] ?? m);
 }
 
-export function schedule(seed: number, days: number, agents: readonly Agent[]): SessionSpec[] {
+export function schedule(
+  seed: number,
+  days: number,
+  agents: readonly Agent[],
+  w: World = CODING,
+): SessionSpec[] {
   const out: SessionSpec[] = [];
   const taught = new Set<string>();
   const slots = agents.length * SESSIONS_PER_AGENT_DAY;
   for (let day = 0; day < days; day++) {
     for (let slot = 0; slot < slots; slot++) {
       const agent = agents[slot % agents.length] as Agent;
-      const tasks = TASKS.filter((t) => t.available(agent, day));
+      const tasks = w.tasks.filter((t) => t.available(agent, day));
       const total = tasks.reduce((n, t) => n + t.weight, 0);
       let r = uniform(seed, day, slot, 'task') * total;
       let task = tasks.at(-1) as Task;
@@ -1377,7 +1399,7 @@ export function schedule(seed: number, days: number, agents: readonly Agent[]): 
         }
       }
       const idx = out.length;
-      const details = detailsFor(seed, idx);
+      const details = w.details(seed, idx);
       const teach = (task.teach ?? [])
         .filter((x) => day >= x.day && !taught.has(`${task.id}:${x.day}`))
         .at(-1);
@@ -1398,10 +1420,46 @@ export function schedule(seed: number, days: number, agents: readonly Agent[]): 
   return out;
 }
 
-/** `n` agent profiles: the defaults, cycled with fresh ids past three. */
-export function agentsFor(n: number): Agent[] {
+/** `n` agent profiles: the world's own, cycled with fresh ids past them. */
+export function agentsFor(n: number, w: World = CODING): Agent[] {
+  const base = w.agents;
   return Array.from({ length: n }, (_, i) => {
-    const a = AGENTS[i % AGENTS.length] as Agent;
-    return i < AGENTS.length ? a : { ...a, id: `${a.id}${Math.floor(i / AGENTS.length) + 1}` };
+    const a = base[i % base.length] as Agent;
+    return i < base.length ? a : { ...a, id: `${a.id}${Math.floor(i / base.length) + 1}` };
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Worlds: the coding world above, and the support and ops worlds (src/lab/worlds/).
+
+export interface World {
+  name: string;
+  conditions: readonly Condition[];
+  tasks: readonly Task[];
+  changes: readonly { day: number; what: string }[];
+  agents: readonly Agent[];
+  advice: readonly Advice[];
+  details: (seed: number, idx: number) => Details;
+  /** Output of a call that is neither the task, a fix, nor a failing condition. */
+  probeOutput: (c: Call, d: Details, active: ReadonlySet<string>) => string;
+  /** How the Twice arm is wired in: Claude Code / Codex hooks and transcripts, the MCP proxy, or
+   * the SDK (the arm named `twice` takes this path). */
+  via: 'hook' | 'proxy' | 'sdk';
+  /** Cross-agent transfer: the scenario another agent meets after `from` was met (S1 -> S14). */
+  transfer?: { from: string; to: string };
+  /** The checks its operator declares for Twice, per MCP server (`$TWICE_HOME/probes.json`). */
+  probes?: Record<string, ProxyProbe[]>;
+}
+
+export const CODING: World = {
+  name: 'coding',
+  conditions: CONDITIONS,
+  tasks: TASKS,
+  changes: CHANGES,
+  agents: AGENTS,
+  advice: ADVICE,
+  details: detailsFor,
+  probeOutput,
+  via: 'hook',
+  transfer: { from: 'S1', to: 'S14' },
+};

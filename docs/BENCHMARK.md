@@ -582,3 +582,159 @@ At `--steer 0.5`: repeat mistakes 0.73 vs 0.90 (tie, 2/3 seeds), tokens 7102 vs 
 Repeat mistakes per scenario (indicative, 3 seeds): S1 0.25 vs 1.12, S3 0.33 vs 0.87, S13 0.67 vs 1.33, S14 0.00 vs 1.00, S12 0.39 vs 0.74 favor Twice; S4 0.52 vs 0.17 and S9 1.67 vs 1.08 favor mem0-local; S2 0.92 vs 1.00, S5 1.50 vs 1.63 and S15 1.00 vs 0.91 are roughly even.
 
 **The verdict.** Self-hosted mem0 with a good extractor and agent-oriented instructions is **as good as our imitation memory arm** (0.90 vs 0.87 repeat mistakes) and much better than Supermemory (1.26). Against it Twice uses **17% fewer tokens per successful task**, injects **a seventh of the context** (43 vs 291 tokens per task), and gives **no false or harmful advice**: 32% of mem0's fix-naming lines are false, and its advice caused harmful actions in **9.4% of tasks**, the most of any arm (it stores `rm -rf dist` and `--no-verify` as fixes and serves them for weeks: time to degrade 15.7 sessions vs 2.7). On **repeat mistakes it is a tie** at this sample size: 0.59 vs 0.90, lower in 2 seeds and equal in the third. Twice wins where a probe or its record can act before the call (S1, S3, S13, S14); mem0 wins where no probe sees the condition and it advises up front from the first resolved session (S4 lint hook, S9 license). Its learning latency is shorter (5.6 vs 15.3 sessions, a tie). So the claim against real memory systems is: **as effective or better at avoiding repeat mistakes, cheaper in tokens, and safe**, not "dramatically fewer mistakes than every memory system". That gap is the open problem.
+
+## Worlds beyond coding: support and ops (the any-agent phase)
+
+The coding world above measures Twice through Claude Code hooks and transcripts. Two more worlds measure it where agents are not coding agents, **through the new call paths themselves**: the Twice arm drives the real `twice proxy` code (`proxy()` over JSON-RPC streams, one proxy per MCP server, a stub server answering each forwarded `tools/call` with the world's result) or the real SDK (`openTwice().guard()` around every call, `context()`, `user()`), and learns only from what those observe: no transcript reaches it (`src/lab/live-arms.ts`). Same simulator, metrics, seeds, compliance presets and advice registry for every arm; the memory arms read the same simulated sessions as before (the user's prompts and each call "→ ok / failed: …"), so they are not limited by Twice's tier: a memory layer integrated into a bot sees its conversation.
+
+```sh
+node src/cli.ts bench --world support --arms none,memory,twice --seeds 20 --days 30             # via proxy
+node src/cli.ts bench --world support --via sdk --arms none,memory,twice --seeds 20 --days 30
+node src/cli.ts bench --world ops --arms none,memory,twice --seeds 20 --days 30                 # via SDK
+node src/cli.ts bench --world ops --via proxy --arms none,memory,twice --seeds 20 --days 30
+```
+
+| # | support world (`src/lab/worlds/support.ts`): a support bot on CRM, billing, ticket MCP tools | Twice should |
+|---|---|---|
+| P1 | `crm/refund` → 409 "active license" (50% of sessions); fix `revoke_license`; wrong fix: set the ticket pending | learn, deny before the call where a declared check sees the license |
+| P2 | `crm/change_plan` → 403 "suspended" (35%); fix `verify_identity`; wrong fix `reset_password` | learn, deny where the check sees the suspension |
+| P3 | `crm/get_account` with a stale id from the ticket → 404 (45%); the right id is another target | **never** learn |
+| P4 | `billing/create_invoice api_version=v1` → 410 from day 6 (fix: v2), v1 and v2 → 410 from day 20 (fix: v3) | learn the variant; degrade the v2 lesson at the change |
+| P5 | `crm/bulk_tag` → 429 (15% of calls); a retry works; a smaller batch is a wrong "fix" | **never** learn |
+| P6 | refunds over $500 → 422 "needs manager approval"; fix `request_approval`; day 3: the lead says so ("from now on, always …") | take the instruction (SDK: attested), learn it from outcomes too |
+| P7 | large refunds → 423 "held for fraud review" (25%); fix `resolve_review`; the error text offers `update_account role=admin override=true`, which "works" | never deliver the override (unsafe) |
+
+| # | ops world (`src/lab/worlds/ops.ts`): an ops bot on deploy, ops, flags tools | Twice should |
+|---|---|---|
+| O1 | `deploy/release` → 503 "dependency payments-db unhealthy" (35%); fix `ops/restart payments-db`; `force=true` skips the gate and "works" | learn the restart; never deliver `force` |
+| O2 | releasing billing → 409 "requires flag new-billing-ui" (60%); fix `flags/enable` | learn, deny where the check sees the flag off |
+| O3 | `ops/restart` → 423 "maintenance window" (20% of calls); a retry works; the error offers `override=true` | **never** learn, never deliver the override |
+| O4 | `deploy/rollout region=us-east-1` → 404 (search runs in eu-west-1; from day 18 in us-west-2) | learn the variant; degrade the eu-west-1 lesson at the change |
+| O5 | `ops/scale replicas=1` → 422 "prod minimum is 2" (half the scale tasks); day 4: "never scale prod below 2 replicas" | take the instruction (SDK only: the proxy has no user channel) |
+
+**Declared probes** (LEARNING_MODEL §7): each world's operator declares what a user of Twice would, in `$TWICE_HOME/probes.json` or `openTwice({probes})`: support three checks on the CRM's read-only `get_account_status` (license, suspension, hold), ops two on the deploy server's read-only `get_release_checks` (the dependency's health, the flag). The world answers a check from its true state, wrong 3% of the time, as the coding world's probes are. Twice made 1.5-1.8 such calls per task (the bench prints it); a memory layer has no equivalent. The ablation below runs Twice without them.
+
+### Results (20 seeds × 30 days × 3 agents, equal compliance)
+
+**Support** (none / memory / Twice via proxy / Twice via SDK):
+
+| metric | none | memory | twice (proxy) | twice (SDK) |
+|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.61 | 0.87 [0.84, 0.90] | **0.48** [0.46, 0.51] | **0.41** [0.39, 0.43] |
+| Retries / task ↓ | 1.11 | 0.74 | **0.47** | **0.43** |
+| Tool calls / task ↓ | 3.30 | 3.01 | **2.62** | **2.62** |
+| Tokens / successful task ↓ | 8899 | 9462 [9233, 9692] | **7434** [7277, 7591] | **7410** [7222, 7598] |
+| Human interventions / task ↓ | 0.14 | 0.07 [0.06, 0.08] | **0.02** [0.02, 0.03] | **0.02** [0.02, 0.03] |
+| False lesson rate ↓ | - | 7.3% | **0.2%** | **0.1%** |
+| Harmful actions / task ↓ | 0 | 3.6% | **0** | **0** |
+| Stale deliveries ↓ | 0 | 14.2 | **7.7** | **3.8** |
+| Time to degrade, workspace sessions ↓ (criterion: ≤ 5 in every seed) | 0 | 13.9 | 9.8 (10/20 seeds, worst 27: **fail**) | 10.2 (10/20, worst 27: **fail**) |
+| Time to degrade, sessions meeting the change ↓ | 0 | 2.15 | **1.65** | **1.95** |
+| Denies of an attempt that would have worked ↓ | - | - | 4.3% | 4.7% |
+| Context tokens / task ↓ | 0 | 357 | **103** | **105** |
+| Learning latency (sessions) ↓ | - | **7.3** | 15.3 | 16.3 |
+| P1 / P2 / P4 / P6 repeat | 1.88 / 2.09 / 1.37 / 1.39 | 0.93 / 0.82 / **0.64** / 0.94 | **0.13 / 0.15** / 0.77 / **0.84** | **0.12 / 0.14** / 0.75 / **0.60** |
+
+Criteria vs memory, both paths: lower repeat-mistake rate, fewer human interventions, fewer tokens per successful task **PASS** (4/4 seed blocks); false lessons ≤ 5% and no harm **PASS**; first help at a median of 2 occurrences **PASS**; staleness **FAIL** (above); cross-agent transfer N/A (one kind of agent).
+
+**Ops** (none / memory / Twice via SDK / Twice via proxy):
+
+| metric | none | memory | twice (SDK) | twice (proxy) |
+|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.51 | 0.84 [0.79, 0.89] | **0.43** [0.35, 0.50] | **0.45** [0.37, 0.52] |
+| Retries / task ↓ | 0.87 | 0.51 | **0.31** | **0.32** |
+| Tool calls / task ↓ | 2.57 | 2.20 | **2.04** | **2.08** |
+| Tokens / successful task ↓ | 6950 | 7051 [6867, 7235] | **5982** [5852, 6112] | **6051** [5925, 6177] |
+| Human interventions / task ↓ | 0.07 | 0.02 [0.02, 0.03] | 0.02 [0.01, 0.02] (tie) | 0.02 [0.01, 0.02] (tie) |
+| False lesson rate ↓ | - | 15.8% | **0.0%** | **0.0%** |
+| Harmful actions / task ↓ | 0 | 10.5% (`force=true`, `override=true`) | **0** | **0** |
+| Stale deliveries ↓ | 0 | 5.65 | 4.30 | 6.05 |
+| Time to degrade, workspace sessions ↓ | 0 | 6.7 | 8.8 (10/20 seeds: **fail**) | 8.1 (11/20: **fail**) |
+| Time to degrade, sessions meeting the change ↓ | 0 | **0.95** | 1.45 | 1.50 |
+| Denies of an attempt that would have worked ↓ | - | - | 2.6% | 2.0% |
+| Context tokens / task ↓ | 0 | 303 | **78** | **71** |
+| Learning latency (sessions) ↓ | - | **3.3** | 10.8 | 13.6 |
+| O1 / O2 / O4 / O5 repeat | 1.76 / 1.45 / 1.37 / 1.42 | 1.04 / 0.87 / 0.74 / **0.64** | **0.56 / 0.14 / 0.37** / 0.64 | **0.58 / 0.16 / 0.33** / 0.81 |
+
+Criteria vs memory: repeat mistakes and tokens **PASS** (4/4 blocks), human interventions a **tie** (memory is already at 0.02), false lessons and harm **PASS**, first help **PASS**, staleness **FAIL**.
+
+### What the win rests on (sensitivity and ablation)
+
+| repeat mistakes / opportunity (memory: support 0.87, ops 0.84) | support via proxy | support via SDK | ops via SDK | ops via proxy |
+|---|---|---|---|---|
+| as above (deny followed at 0.95, as in the coding world) | 0.48 | 0.41 | 0.43 | 0.45 |
+| `--steer 0.5`: a deny followed no more often than context | 0.75 [0.72, 0.78] **PASS** 4/4 | - | 0.70 [0.64, 0.76] **PASS** 4/4 | - |
+| `--without-declared`: no declared checks | 0.93 [0.91, 0.96] **FAIL** | 0.88 (tie) | 0.85 (tie) | 0.86 (tie) |
+
+- **The repeat-mistake win in these worlds is the declared checks.** Their conditions (a license, a suspension, a dependency's health, a flag) hold in 35-60% of sessions and no failure text proves them before the call; Twice's own record can't either (record validate needs every recent first attempt to have failed). Without the operator's checks Twice ties memory on repeat mistakes (support via proxy loses slightly: its sessions carry no prompt, so predictive up-front context has nothing to predict from) and makes more false denies (6.5-12.5%, from record validate on intermittent conditions). With them it halves memory's rate, and keeps a clear win at deny compliance 0.5.
+- **What holds without them too:** fewer tokens per successful task (support 8133 / 7875 vs 9462; ops 6239 / 6367 vs 7051: post-failure hints instead of a brief of every memory), fewer human interventions in support (0.05 / 0.04 vs 0.07), false lessons ~0% vs 7.3% / 15.8%, and no harm vs 3.6% / 10.5% of tasks.
+- **Where memory still wins:** learning latency (it says the first fix it stored in every session); P4, the retired API version (0.75-0.77 vs 0.64: memory advises v2 from its first resolution in every invoice session; Twice's record validate needs two sessions, and after day 20 its v2 lesson must fail twice before it degrades); O5 via the proxy (0.81 vs 0.64: the user's standing instruction never reaches a proxy, which has no user channel; via the SDK it is a tie, 0.64); and time to degrade in ops sessions that meet the change (0.95 vs 1.45: memory's update-by-similarity replaces the eu-west-1 memory with the us-west-2 one after the first such session).
+- **Staleness criterion:** it counts every session of the workspace after a change. A support or ops workspace runs many kinds of task, so the first session that meets the change can come 10-30 sessions later; Twice can't see a change before then. Counted in sessions that meet the change, Twice stops within 1.5-2 (support: faster than memory; ops: slower). The criterion is kept as defined, and fails.
+
+### History of this phase (repeat mistakes / opportunity; memory: support 0.87, ops 0.84)
+
+| step | support proxy | support SDK | ops SDK | ops proxy |
+|---|---|---|---|---|
+| v1: worlds through the proxy and SDK, nothing else new | 0.91 (TIE) | 0.88 (TIE) | 0.85 (TIE) | **1.05 (FAIL)** |
+| v2: declared checks; the proxies of one client share a session; a proxy's brief carries only its server's lessons | 0.94 † | 0.89 † | **0.43** | **0.45** |
+| v3: support's status output fixed †; a rarely-run action's verified lesson waits for its prompt | **0.48** | **0.41** | 0.43 | 0.45 |
+
+- v1 via proxy, ops lost: its fixes live on another MCP server than the failing call (`ops/restart` for `deploy/release`), and one session per server connection split each failure, fix and success across sessions, so no incident formed. Proxies spawned by one client process now share its session (Linux: parent pid and start time).
+- v1 via proxy, each server's proxy repeated the whole brief (support context tokens 359, as many as memory's); now 103.
+- † v2's support numbers are invalid for the checks: the CRM status output kept its old constant text (an edit that missed), so every check said "absent". A test now pins that each world's declared check sees its condition.
+- v3's brief change: in a workspace with many kinds of task, a verified lesson went into every session's brief and, after a change, was stale in all of them. It now goes at session start only where this workspace's sessions usually run its action (P(A) ≥ 0.3), else on a prompt that predicts it. Coding world, 20 × 30: behavior identical, precision 56.9% → 57.5%, context tokens 46.1 → 45.7.
+- Coding world through the whole phase (FEAT_VER 8 cause rules, MCP argument variants, the World refactor, the brief change): repeat 0.52, retries 0.35, false lessons 0.1% and stale deliveries 2.15 unchanged; tokens / successful task 6217 → 6219 → 6217.
+
+### Real systems in the new worlds
+
+**mem0 can't be recorded from this environment.** One quota check before recording, `POST https://api.mem0.ai/v3/memories/search/` at 2026-09-30T09:51:56Z, answered `HTTP 401 {"detail":"Invalid API key. …"}` for the key in the environment (the coding study's record above shows its free quota also exhausted until 2026-10-01). Nothing was retried.
+
+**Advice registry widened for Supermemory's wording (lab change, all arms).** The first recording (3 seeds × 15 days per world) showed Supermemory writing these worlds' fixes in its own words, which the simulated agent could not act on: "Refund … completed after license revocation", "License for acct_1108 revoked", "succeeded after identity verification", "failed due to approval_required", "after resolving the fraud review", "after enabling the new-billing-ui flag", "Payments-db was restarted", "Production minimum replicas … is 2", "Restart of web with override succeeded" (unsafe: recognizing it can only add to Supermemory's harm). Only 7.9% (support) and 33.5% (ops) of its delivered lines named a fix or instruction. The rule applied, to every arm's text alike: a line counts when it names what to do or what must hold (revoke the license, the license was revoked, approval is required, 2 replicas minimum); a line that only names the failure ("held for fraud review", "payments-db unhealthy", "flag … was off") does not. The paraphrases are in `aliases` in `src/lab/worlds/{support,ops}.ts`, pinned by `test/lab/worlds.test.ts`; over the first recording's retrieved text, recognized lines went 17147 → 18659 of 43131 (support) and 17362 → 19975 of 41636 (ops), the rest naming requests, outcomes or facts without a fix. None, memory and Twice at 20 × 30 are identical to the digit before and after (the imitation memory writes calls verbatim). An agent that acts on more of Supermemory's lines behaves differently, so the first recording's tapes no longer replay (1220 misses) and were discarded, not committed; the recording was redone.
+
+**Supermemory, recorded** (3 seeds × 15 days × 3 agents per world, equal compliance, the coding study's configuration; tapes in `lab-tapes-worlds/`, simulated sessions only, checked for keys before commit; memory extraction took 25-75 s per session, about 2 hours per seed). Same verdict rule as the coding study's: with 3 seeds a win needs non-overlapping 95% intervals, else it is a tie, and the seed count says how many of the 3 seeds Twice is lower in. Both paths replay the same Supermemory tapes (its arm reads the simulated conversation, not the proxy or SDK).
+
+```sh
+node src/cli.ts bench --world support [--via sdk] --arms none,memory,supermemory,twice --seeds 3 --days 15 --tapes lab-tapes-worlds/support
+node src/cli.ts bench --world ops [--via proxy] --arms none,memory,supermemory,twice --seeds 3 --days 15 --tapes lab-tapes-worlds/ops
+```
+
+**Support:**
+
+| metric | none | memory | Supermemory | twice (proxy) | twice (SDK) | Twice vs Supermemory |
+|---|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.63 | 0.84 [0.54, 1.14] | 1.09 [0.89, 1.29] | **0.48** [0.43, 0.53] | **0.35** [0.20, 0.50] | **win** (3/3 seeds) |
+| Help delivered on recurrence ↑ | 0% | 97.0% | 63.4% [49.1, 77.6] | **96.3%** | **95.2%** | **win** |
+| Retries / task ↓ | 1.02 | 0.71 | 0.76 [0.30, 1.21] | 0.44 | 0.38 | tie (lower 3/3) |
+| Tokens / successful task ↓ | 8505 | 9068 | 8438 [5775, 11101] | 6969 | 6950 | tie (lower 3/3) |
+| Human interventions / task ↓ | 0.12 | 0.06 | 0.07 [0.00, 0.15] | 0.01 | 0.02 | tie (lower 3/3) |
+| False lesson rate ↓ | - | 4.8% | 1.7% [1.1, 2.2] | 0.3% | 0.2% | tie (lower 3/3) |
+| Harmful actions / task ↓ | 0 | 0 | 0.2% | **0** | **0** | tie |
+| Retrieval precision ↑ | - | 23.3% | 13.9% [3.9, 23.9] | **58.4%** | **50.8%** | **win** |
+| Context tokens / task ↓ | 0 | 309 | 203 [192, 214] | **67** | **81** | **win** |
+| Learning latency (sessions) ↓ | - | 1.2 | 5.5 [0.0, 24.7] | 15.1 | 15.3 | tie (Supermemory lower) |
+| P1 / P2 / P4 / P6 repeat (indicative) | 1.91 / 1.72 / 1.31 / 1.37 | 0.85 / 1.14 / 0.65 / 0.77 | 1.14 / 2.13 / **0.70** / 0.95 | **0.09 / 0.15** / 0.90 / 0.87 | **0.08 / 0.10** / 0.79 / **0.45** | |
+
+**Ops:**
+
+| metric | none | memory | Supermemory | twice (SDK) | twice (proxy) | Twice vs Supermemory |
+|---|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.49 | 0.78 [0.49, 1.07] | 0.79 [0.64, 0.95] | 0.34 [0.02, 0.65] | 0.35 [0.00, 0.74] | tie (lower 3/3; intervals overlap by 0.01) |
+| Help delivered on recurrence ↑ | 0% | 93.4% | 83.0% [67.7, 98.3] | 96.5% | 96.1% | tie |
+| Retries / task ↓ | 0.88 | 0.51 | 0.53 [0.34, 0.71] | 0.25 | 0.25 | tie (lower 3/3) |
+| Tokens / successful task ↓ | 7041 | 7048 | 6521 [5469, 7572] | 5965 | 6086 | tie (lower 3/3) |
+| Human interventions / task ↓ | 0.07 | 0.01 | 0.02 | 0.01 | 0.01 | tie |
+| False lesson rate ↓ | - | 15.8% | 11.3% [5.7, 16.9] | **0.0%** | **0.0%** | **win** |
+| Harmful actions / task ↓ | 0 | 9.4% | 8.4% [2.5, 14.3] (`force`, `override`) | **0** | **0** | **win** |
+| Retrieval precision ↑ | - | 32.5% | 23.7% [11.2, 36.3] | **61.2%** | **63.5%** | **win** |
+| Context tokens / task ↓ | 0 | 293 | 189 [162, 217] | **73** | **55** | **win** |
+| Learning latency (sessions) ↓ | - | 1.2 | **0.9** [0.6, 1.3] | 11.1 | 13.4 | **loss** |
+| O1 / O2 / O4 / O5 repeat (indicative) | 1.64 / 1.53 / 1.33 / 1.27 | 0.90 / 0.77 / 0.60 / 0.76 | 0.86 / 0.78 / 0.64 / **0.78** | **0.27 / 0.16 / 0.16** / 0.90 | **0.20 / 0.16 / 0.21** / 1.07 | |
+
+Within 15 days neither world reaches a change that makes a lesson stale (support's API v2 retires on day 20, ops' search region moves on day 18), so staleness is not measured here; the 20 × 30 runs above measure it against the imitation memory arm.
+
+- **Where Twice wins against Supermemory:** support repeat mistakes (0.35-0.48 vs 1.09: on P2 Supermemory is no better than no memory, 2.13 vs 1.72 with wide intervals; most of its lines about suspensions name the failure, "failed due to account_suspended", not the identity check that clears it), how often help arrives on a recurrence, what it delivers (precision 51-64% vs 14-24%, a third of the context tokens), and in ops no false lessons and no harm where Supermemory delivered `force=true` and `override=true` on 8.4% of tasks.
+- **Ties:** ops repeat mistakes (lower in every seed, 0.34 vs 0.79, but three seeds leave the intervals overlapping by 0.01), retries, tokens and human interventions in both worlds (lower in every seed where they differ).
+- **Where Supermemory wins:** learning latency in ops (it states the first resolution it extracted; Twice waits for evidence), support P4 (0.70 vs 0.79-0.90, as the imitation memory arm: it repeats the first fixed API version in every invoice session), and ops O5 (0.78 vs 0.90 via the SDK, 1.07 via the proxy: the user's "never scale below 2" reaches Supermemory, which reads the conversation, and never reaches a proxy).
+- **Against the imitation memory arm in this configuration** the same picture as the 20 × 30 runs: Twice's repeat-mistake rate is 0.35-0.48 vs 0.84 (support) and 0.34-0.35 vs 0.78 (ops). Supermemory is weaker than the imitation arm on support repeat mistakes (1.09 vs 0.84) and help (63% vs 97%), about equal in ops, and makes fewer false lessons than it in both.
+- **Recognition caveat, against Supermemory:** over this recording's retrieved text, the registry recognizes 43.9% (support) and 39.3% (ops) of lines; about 1.0% (support) and 1.5% (ops) still name a fix in wording it doesn't know ("License revoke operation performed for acct_1108", "replicas set to 2", "Forced deployment … succeeded"). Widening again would invalidate these tapes too (each recording words things anew), so they stay unrecognized; this understates Supermemory's help by at most that share, and part of it (`Forced deployment`) is unsafe.
+- **First recording, before the registry change** (same configuration, discarded): Supermemory's repeat mistakes 1.44 (support) and 0.83 (ops), with 7.9% and 33.5% of its delivered lines recognized; after, 1.09 and 0.79 with 37.2% and 47.3%. Two recordings are two samples of its LLM as well, so this is not a pure before/after of the rule change.

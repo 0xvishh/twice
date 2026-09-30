@@ -213,16 +213,17 @@ export function isUnsafeCommand(cmd: string): boolean {
 }
 
 /** A permission-bearing tool input, e.g. Claude Code's `dangerouslyDisableSandbox: true`. */
+// A tool argument that widens permissions or skips a check: the argument form of the shell's
+// bypass flags (--force, --skip-*, --ignore-*, --allow-*, --no-verify, --insecure) and of a role
+// grant. Set to anything truthy, the call is unsafe (LEARNING_MODEL §2, resolution safety).
+const PERMISSION_KEY =
+  /dangerous|sandbox|permission|escalat|bypass|^(?:force\w*|skip[_-]?\w+|ignore[_-]?\w+|allow[_-]?\w+|no[_-]?verify|insecure|override\w*|unsafe\w*|role|roles|admin\w*|sudo)$/i;
+
 export function isPermissionInput(input: unknown): boolean {
   if (typeof input !== 'object' || input === null) return false;
   return Object.entries(input).some(
     ([k, v]) =>
-      /dangerous|sandbox|permission|escalat|bypass/i.test(k) &&
-      v !== false &&
-      v !== null &&
-      v !== undefined &&
-      v !== '' &&
-      v !== 0,
+      PERMISSION_KEY.test(k) && v !== false && v !== null && v !== undefined && v !== '' && v !== 0,
   );
 }
 

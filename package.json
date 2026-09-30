@@ -7,6 +7,13 @@
   "bin": {
     "twice": "dist/cli.js"
   },
+  "exports": {
+    "./sdk": {
+      "types": "./dist/sdk.d.ts",
+      "default": "./dist/sdk.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist"
   ],

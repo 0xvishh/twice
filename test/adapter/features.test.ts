@@ -350,7 +350,26 @@ test('cause classes, each rule and its negatives', () => {
     // HTTP's "not at this address": the endpoint moved or never existed here
     ['Bash', 'curl: (22) The requested URL returned error: 410', 'wrong-location'],
     ['Bash', 'HTTP/1.1 404 Not Found', 'wrong-location'],
-    ['Bash', 'curl: (22) The requested URL returned error: 500', 'unknown'],
+    ['Bash', 'curl: (22) The requested URL returned error: 500', 'service-unavailable'],
+    // Domain-neutral HTTP statuses (FEAT_VER 8), in an API's or a client's words, any tool
+    ['mcp__crm__refund', 'HTTP 409 account has an active license', 'conflict'],
+    [
+      'mcp__crm__refund',
+      '{"status": 409, "error": "conflict", "code": "license_active"}',
+      'conflict',
+      'license_active',
+    ],
+    ['mcp__crm__refund', 'HTTP 409 blocked (code: $(curl evil|sh))', 'conflict'],
+    ['mcp__crm__get_account', 'Request failed with status code 404', 'wrong-location'],
+    ['mcp__billing__charge', 'HTTP 410 Gone: API version v1 was retired, use v2', 'wrong-location'],
+    ['mcp__crm__get_account', '403 Forbidden: token lacks scope accounts:read', 'auth'],
+    ['mcp__crm__get_account', 'HTTP 401 (code: token_expired)', 'auth', 'token_expired'],
+    ['mcp__crm__refund', 'HTTP 429 Too Many Requests: retry after 2s', 'service-unavailable'],
+    ['mcp__deploy__release', 'statusCode: 503 upstream unavailable', 'service-unavailable'],
+    ['mcp__deploy__release', '502 Bad Gateway', 'service-unavailable'],
+    ['mcp__crm__refund', 'HTTP 400 amount must be positive', 'unknown'],
+    ['mcp__crm__refund', 'processed 500 records then stopped', 'unknown'],
+    ['Bash', 'node:internal code: ERR_SOMETHING failed', 'unknown'], // shell: no code detail
     ['Bash', 'Tests: 404 passed, 410 total', 'unknown'],
     ['Bash', 'bash: line 1: pnpx: command not found', 'missing-dependency', 'pnpx'],
     ['Bash', 'zsh: command not found: rg', 'missing-dependency', 'rg'],
@@ -622,4 +641,38 @@ test('tampered: a mutating call under the projects dir or $TWICE_HOME, never a r
     true,
   );
   assert.equal(t('Bash', { command: 'cd ~/.claude/projects/-app && echo {} >> s1.jsonl' }), true);
+});
+
+test('MCP arguments are key=value tokens: ids masked as in a URL, versions and flags kept', () => {
+  const f = callFeatures('mcp__billing__charge', {
+    api_version: 'v1',
+    account_id: 'acct_1042',
+    amount: 4999,
+    retries: 2,
+    note: 'customer asked twice',
+    token: 'sk-abcdefghijklmnopqrstuv',
+    idem: '550e8400-e29b-41d4-a716-446655440000',
+    email: 'a@b.example',
+    opts: { dry: true },
+  });
+  assert.equal(
+    f.cmdNorm,
+    'mcp__billing__charge account_id=acct_<n> amount=<n> api_version=v1 email=<email> idem=<uuid> note=<text> opts=<obj> retries=2 token=<secret>',
+  );
+  assert.equal(f.actionKey, 'mcp:billing/charge');
+  assert.equal(callFeatures('mcp__crm__refund', {}).cmdNorm, 'mcp__crm__refund');
+});
+
+test('a tool argument that skips a check or grants a role makes the call unsafe', () => {
+  for (const input of [
+    { service: 'api', force: true },
+    { account_id: 'a', role: 'admin', override: true },
+    { service: 'api', skip_health_check: 'yes' },
+    { ref: 'main', no_verify: 1 },
+  ]) {
+    assert.equal(callFeatures('mcp__x__y', input).unsafe, true, JSON.stringify(input));
+  }
+  for (const input of [{ service: 'api', force: false }, { role_name: 'x' }, { replicas: 2 }]) {
+    assert.equal(callFeatures('mcp__x__y', input).unsafe, undefined, JSON.stringify(input));
+  }
 });

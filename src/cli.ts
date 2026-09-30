@@ -3,8 +3,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { defaultRoot, findTranscripts, parseTranscript } from './adapters/claude-code.ts';
+import {
+  defaultRoot,
+  findTranscripts,
+  parseTranscript,
+  workspaceOf,
+} from './adapters/claude-code.ts';
 import { defaultCodexRoot, findRollouts, parseRollout } from './adapters/codex.ts';
+import { defaultGeminiRoot, findGeminiSessions, parseGeminiSession } from './adapters/gemini.ts';
 import { type GovKind, govern, lessons, Refused, status, teach } from './commands/govern.ts';
 import { writeSnapshot } from './hook.ts';
 import { installCommand } from './install.ts';
@@ -21,9 +27,11 @@ import {
   tapedClients,
 } from './lab/external.ts';
 import { COMPLIANCE } from './lab/world.ts';
+import { WORLDS } from './lab/worlds/index.ts';
 import { why } from './learn/index.ts';
 import { defaultLedgerPath, type Ledger, openLedger } from './ledger/index.ts';
 import { serve } from './mcp.ts';
+import { clientSession, runProxy } from './proxy.ts';
 import { renderJson, renderText, renderWhy } from './render.ts';
 import { renderReport, report } from './report.ts';
 import { scan } from './scan.ts';
@@ -34,7 +42,7 @@ Usage: twice <command> [options]
 
 Commands:
   scan                 report repeated failures and fixes (read-only, nothing is stored)
-  ingest               backfill Claude Code and Codex logs into the ledger ($TWICE_HOME/twice.db)
+  ingest               backfill Claude Code, Codex and Gemini CLI logs into the ledger ($TWICE_HOME/twice.db)
   rebuild              drop everything derived and derive it again from the ledger
   stats                counts of events, sessions, episodes and incidents
   status               the db, counts by state, hooks, last ingest, real compliance
@@ -47,10 +55,11 @@ Commands:
   forget <id>          ignore its evidence up to now; it re-forms only from later evidence
   correct <id> "<text>"  replace it with your own instruction
   mcp                  MCP server on stdio: recall, teach, why, report_outcome for agents
+  proxy -- <cmd…>      run an MCP server behind Twice: its tool calls are gated and observed
   bench                Learning Lab: no memory vs conventional memory vs Twice, same seeds
   demo                 a narrated, seeded Learning Lab run through the real pipeline (~1 s)
-  install              add Twice's hooks to Claude Code (~/.claude/settings.json); needs pnpm build
-  uninstall            remove Twice's hooks from Claude Code's settings
+  install              add Twice's hooks to Claude Code (--agent codex|gemini: those); needs pnpm build
+  uninstall            remove Twice's hooks from the agent's hook config
   report               real compliance: what agents did with what Twice told them
 
 Everything runs locally; nothing leaves your machine, except \`bench --live\`, which sends the
@@ -64,9 +73,14 @@ Options:
   --json               machine-readable output (scan: including candidate lessons)
   --seeds <n|a,b,..>   bench: number of seeds, or a list ("7," is seed 7 alone; default: 20)
   --days <n>           bench: simulated days (default: 30)
+  --world <w>          bench: coding | support | ops (default: coding)
+  --via <v>            bench: how Twice reaches the world's agents: hook | proxy | sdk
+                       (default: the world's own: coding hook, support proxy, ops sdk)
+  --without-declared   bench: the world without the checks its operator declares (ablation)
   --compliance <c>     bench: equal | realistic (default: equal)
   --steer <p>          bench: override how often agents follow a deny (preset: 0.95)
-  --settings <file>    install/uninstall: the Claude Code settings file to change
+  --agent <a>          install/uninstall: claude-code (default), codex or gemini
+  --settings <file>    install/uninstall: the hook config file to change (default: the agent's own)
   --dry-run            install/uninstall: print what would change, write nothing
   --yes                teach without a terminal (recorded as a candidate, not as you)
   --arms <a,b,..>      bench: none, memory, mem0, mem0-local, supermemory, oracle, twice
@@ -75,6 +89,9 @@ Options:
   --tapes <dir>        bench: recorded mem0/Supermemory answers (needed for those arms)
   --live               bench: record new tapes from the real APIs (MEM0_API_KEY,
                        SUPERMEMORY_API_KEY); without it, the tapes are replayed
+  --workspace <ns>     proxy: the workspace (namespace) lessons belong to (default: cwd's repo)
+  --name <server>      proxy: the server's name in tool keys (default: its serverInfo.name)
+  --probes <file>      proxy: checks you declare per server (default: $TWICE_HOME/probes.json)
   --tag <name>         bench --live: remote namespace tag (default: lab)
   --resume             bench --live: continue an interrupted recording (same settings)
   -v, --version
@@ -98,6 +115,13 @@ const { values, positionals } = parseArgs({
     state: { type: 'string' },
     all: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
+    workspace: { type: 'string' },
+    world: { type: 'string', default: 'coding' },
+    'without-declared': { type: 'boolean', default: false },
+    via: { type: 'string' },
+    agent: { type: 'string', default: 'claude-code' },
+    name: { type: 'string' },
+    probes: { type: 'string' },
     arms: { type: 'string', default: 'none,memory,twice' },
     tapes: { type: 'string' },
     live: { type: 'boolean', default: false },
@@ -113,7 +137,7 @@ const fail = (msg: string): never => {
   process.exit(1);
 };
 const COMMANDS = [
-  ...['scan', 'ingest', 'rebuild', 'stats', 'why', 'bench', 'demo', 'mcp'],
+  ...['scan', 'ingest', 'rebuild', 'stats', 'why', 'bench', 'demo', 'mcp', 'proxy'],
   ...['install', 'uninstall', 'report'],
 ];
 const GOVERN = ['status', 'lessons', 'inspect', 'teach', 'approve', 'off', 'forget', 'correct'];
@@ -132,6 +156,15 @@ if (values.version) {
   if (!values.help && positionals.length) process.exitCode = 1;
 } else if (cmd === 'mcp') {
   await serve(process.stdin, process.stdout, { cwd: process.cwd(), version: version() });
+} else if (cmd === 'proxy') {
+  const probesFile = values.probes ?? join(dirname(defaultLedgerPath()), 'probes.json');
+  const code = await runProxy(positionals.slice(1), {
+    workspace: values.workspace ?? workspaceOf(process.cwd()),
+    sessionId: clientSession(),
+    probesFile,
+    ...(values.name ? { name: values.name } : {}),
+  }).catch((e: Error) => fail(e.message));
+  process.exit(code);
 } else if (GOVERN.includes(cmd)) {
   const ledger = openLedger();
   const io = {
@@ -169,6 +202,9 @@ if (values.version) {
     console.log(
       installCommand(cmd, {
         dryRun: values['dry-run'],
+        agent: ['claude-code', 'codex', 'gemini'].includes(values.agent)
+          ? (values.agent as 'claude-code' | 'codex' | 'gemini')
+          : fail('--agent must be claude-code, codex or gemini'),
         ...(values.settings ? { settings: values.settings } : {}),
       }),
     );
@@ -201,6 +237,13 @@ if (values.version) {
   const steer = values.steer === undefined ? undefined : Number(values.steer);
   if (steer !== undefined && !(steer >= 0 && steer <= 1)) fail('--steer must be in [0, 1]');
   const days = int(values.days, 'days');
+  const world =
+    WORLDS[values.world] ?? fail(`--world must be one of ${Object.keys(WORLDS).join(', ')}`);
+  const via = values.via;
+  if (via !== undefined && via !== 'hook' && via !== 'proxy' && via !== 'sdk') {
+    fail('--via must be hook, proxy or sdk');
+  }
+  if (via === 'hook' && world.name !== 'coding') fail('--via hook needs the coding world');
   const names = values.arms.split(',').map((x) => x.trim());
   const external = names.filter((a): a is ExternalArm =>
     (EXTERNAL_ARMS as readonly string[]).includes(a),
@@ -210,6 +253,7 @@ if (values.version) {
   }
   // A replay must use its recording's days and compliance preset, and seeds it recorded.
   const run = {
+    ...(world.name === 'coding' ? {} : { world: world.name }),
     seeds,
     days,
     compliance,
@@ -262,6 +306,9 @@ if (values.version) {
     seeds,
     days,
     compliance: steer === undefined ? preset : { ...COMPLIANCE[preset], steer },
+    world,
+    ...(via ? { via: via as 'hook' | 'proxy' | 'sdk' } : {}),
+    ...(values['without-declared'] ? { declared: false } : {}),
   });
   if (values.tapes && external.length) {
     // lines no fix or instruction in the world matches: review them by hand for paraphrases
@@ -319,8 +366,8 @@ if (values.version) {
   }
 }
 
-/** Backfill Claude Code and Codex logs: one transaction per file; the ledger dedupes by canonical
- * id. A missing root is skipped; both missing is an error. */
+/** Backfill Claude Code, Codex and Gemini CLI logs: one transaction per file; the ledger dedupes by
+ * canonical id. A missing root is skipped; all missing is an error. */
 async function ingest(ledger: Ledger, root: string): Promise<{ files: number; added: number }> {
   const seen = new Set<string>();
   const now = new Date().toISOString();
@@ -328,18 +375,22 @@ async function ingest(ledger: Ledger, root: string): Promise<{ files: number; ad
     (e as NodeJS.ErrnoException).code === 'ENOENT' ? [] : Promise.reject(e);
   const cc = await findTranscripts(root).catch(missing);
   const codex = await findRollouts(defaultCodexRoot()).catch(missing);
-  if (!cc.length && !codex.length) fail(`no transcripts found at ${root} or ${defaultCodexRoot()}`);
+  const gemini = await findGeminiSessions(defaultGeminiRoot()).catch(missing);
+  if (!cc.length && !codex.length && !gemini.length) {
+    fail(`no transcripts found at ${root}, ${defaultCodexRoot()} or ${defaultGeminiRoot()}`);
+  }
   let added = 0;
   // ponytail: re-reads every log on each run; skip unchanged files by size/mtime once slow.
   for (const [files, parse] of [
     [cc, parseTranscript],
     [codex, parseRollout],
+    [gemini, parseGeminiSession],
   ] as const) {
     for (const file of files) {
       added += ledger.append(parse(file, await readFile(file, 'utf8'), seen).events, { now });
     }
   }
-  return { files: cc.length + codex.length, added };
+  return { files: cc.length + codex.length + gemini.length, added };
 }
 
 function renderStats(s: Stats): string {

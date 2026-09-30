@@ -115,7 +115,7 @@ function seed(db: string, ws: string): void {
 const pct = (xs: number[], p: number) =>
   [...xs].sort((a, b) => a - b)[Math.ceil(p * xs.length) - 1] ?? 0;
 
-test('latency: the installed hook command, 30 spawns per event, on a 5k-object ledger', (t) => {
+test('latency: the installed hook command, 30 spawns per event, on a 5k-object ledger', async (t) => {
   // The build, as `pnpm build` makes it, into a scratch dist/.
   const dist = join(tmp, 'dist');
   execFileSync(join(ROOT, 'node_modules', '.bin', 'tsc'), [
@@ -269,15 +269,25 @@ test('latency: the installed hook command, 30 spawns per event, on a 5k-object l
   );
   assert.ok(Math.max(...turns) <= 1000 * SLACK, `long-session Stop ${Math.max(...turns)} ms`);
   for (const l of lines) t.diagnostic(l);
-  // The runs did real work: hints and briefs went out, and every Stop tail landed.
-  const l = openLedger(join(home, 'twice.db'));
-  const sessions = Number(
-    l.db
-      .prepare(
-        "SELECT count(DISTINCT session_id) AS n FROM events WHERE channel = 'transcript-backfill'",
-      )
-      .get()?.n,
-  );
-  l.close();
+  // The runs did real work: hints and briefs went out, and every Stop tail landed. A Stop that met
+  // another derivation's lock hands its tail to its detached derivation, which lands it shortly
+  // after (it may wait 10 s for the lock): wait for that, bounded.
+  const landed = () => {
+    const l = openLedger(join(home, 'twice.db'));
+    const n = Number(
+      l.db
+        .prepare(
+          "SELECT count(DISTINCT session_id) AS n FROM events WHERE channel = 'transcript-backfill'",
+        )
+        .get()?.n,
+    );
+    l.close();
+    return n;
+  };
+  let sessions = landed();
+  for (let i = 0; i < 120 && sessions < RUNS + 1; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+    sessions = landed();
+  }
   assert.equal(sessions, RUNS + 1);
 });

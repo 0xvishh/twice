@@ -28,17 +28,18 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import {
+  type HookRuntime,
+  NATIVE_EVENTS,
+  sessionLogOf,
+  tailOf,
+  toCanonical,
+  toNative,
+} from './adapters/hooks.ts';
 import type { Ledger } from './ledger/index.ts';
 
-/** The events the installer registers. */
-export const HOOK_EVENTS = [
-  'SessionStart',
-  'UserPromptSubmit',
-  'PreToolUse',
-  'PostToolUse',
-  'PostToolUseFailure',
-  'Stop',
-] as const;
+/** The events the installer registers for Claude Code. */
+export const HOOK_EVENTS = NATIVE_EVENTS['claude-code'];
 
 /** A hook never waits long for a lock another session holds: it fails open instead. */
 const BUSY_MS = 250;
@@ -52,6 +53,8 @@ const HOLD_BYTES = 1 << 20;
  * for the Stop budget (~4k tool calls); a long backlog, e.g. the first Stop after install in a
  * big resumed session, catches up over several Stops. */
 const TAIL_BYTES = 4 << 20;
+/** A whole Codex or Gemini CLI session log read at Stop, at most. */
+const LOG_BYTES = 32 << 20;
 export const SNAPSHOT = 'hook-index.json';
 
 type Json = Record<string, unknown>;
@@ -64,13 +67,23 @@ const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && 
 export async function runHook(
   event: string,
   stdin: string,
-  opts: { now?: string; ledgerPath?: string; projects?: string; detach?: boolean } = {},
+  opts: {
+    now?: string;
+    ledgerPath?: string;
+    projects?: string;
+    detach?: boolean;
+    /** Whose hook this is (default claude-code): Codex and Gemini CLI speak their own JSON. */
+    runtime?: HookRuntime;
+  } = {},
 ): Promise<string> {
   let ledger: Ledger | undefined;
+  const rt = opts.runtime ?? 'claude-code';
   try {
     const parsed: unknown = JSON.parse(stdin);
     if (!isObj(parsed)) return '';
-    const input: Json = { hook_event_name: event, ...parsed };
+    const input =
+      rt === 'claude-code' ? { hook_event_name: event, ...parsed } : toCanonical(rt, event, parsed);
+    if (!input) return '';
     const name = String(input.hook_event_name);
     // defaultLedgerPath(), without loading the ledger module on the fast path
     const path =
@@ -81,28 +94,44 @@ export async function runHook(
     if (name === 'PreToolUse' && !mayMatter(readSnapshot(dirname(path)), input)) return '';
     const { openLedger } = await import('./ledger/index.ts');
     const now = opts.now ?? new Date().toISOString();
-    ledger = openLedger(path);
-    ledger.db.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
     if (name === 'Stop') {
       const projects =
         opts.projects ??
         join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
-      const file = transcriptOf(projects, String(input.transcript_path ?? ''), input.session_id);
-      if (file) await ingestSession(ledger, file, now);
+      const log = String(input.transcript_path ?? '');
+      const file =
+        rt === 'claude-code'
+          ? transcriptOf(projects, log, input.session_id)
+          : sessionLogOf(rt, log, input.session_id);
+      // Locked past BUSY_MS (another session's derivation is writing), opening the db or writing
+      // the tail: the detached process below, which may wait for the lock, ingests the tail
+      // instead. Otherwise a session's last Stop would lose its last turn for good (no later Stop
+      // comes to catch up).
+      let later = false;
+      try {
+        ledger = openLedger(path, BUSY_MS);
+        if (file) await ingestLog(ledger, rt, file, now);
+      } catch (e) {
+        if (!opts.detach || !/locked|busy/i.test(String((e as Error).message))) throw e;
+        later = true;
+      }
       // Deriving is O(session) for L1 and O(ledger) for the fold: past a few thousand calls or
       // ~50k events it outgrows the Stop budget. The installed hook hands it to a detached process
       // and returns; in process (tests, the lab's flow) it runs inline.
       if (opts.detach) {
         const { spawn } = await import('node:child_process');
-        spawn(process.execPath, [...process.execArgv, process.argv[1] ?? '', 'derive', path], {
-          detached: true,
-          stdio: 'ignore',
-        }).unref();
-      } else await deriveNow(ledger, path);
+        const tail = later && file ? [log, String(input.session_id), rt] : [];
+        spawn(
+          process.execPath,
+          [...process.execArgv, process.argv[1] ?? '', 'derive', path, ...tail],
+          { detached: true, stdio: 'ignore' },
+        ).unref();
+      } else if (ledger) await deriveNow(ledger, path);
       return '';
     }
+    ledger = openLedger(path, BUSY_MS);
     const { decide } = await import('./intervene/index.ts');
-    const { output, events } = decide(ledger.db, input, { now });
+    const { output, events } = decide(ledger.db, input, { now, runtime: rt });
     try {
       if (events.length) ledger.append(events, { now });
     } catch {
@@ -112,7 +141,8 @@ export async function runHook(
       // would be a promise the lost attested event can't keep, so it says nothing.
       if (name === 'UserPromptSubmit') return '';
     }
-    return output ? JSON.stringify(output) : '';
+    const native = toNative(rt, event, output);
+    return native ? JSON.stringify(native) : '';
   } catch {
     return '';
   } finally {
@@ -235,6 +265,26 @@ export async function ingestSession(
   return n;
 }
 
+/** A session's log through its runtime's adapter: Claude Code by tail (a cursor per file, its
+ * subagents too); a Codex rollout or a Gemini CLI session whole (its meta line keys the rest;
+ * canonical ids dedupe what an earlier Stop stored). ponytail: whole-file re-reads, up to
+ * LOG_BYTES; a cursor with the meta line kept once long sessions make Stop slow. */
+export async function ingestLog(
+  ledger: Ledger,
+  rt: HookRuntime,
+  file: string,
+  now: string,
+): Promise<number> {
+  if (rt === 'claude-code') return ingestSession(ledger, file, now);
+  const text = tailOf(file, LOG_BYTES);
+  if (!text || Buffer.byteLength(text) >= LOG_BYTES) return 0;
+  const { events } =
+    rt === 'codex'
+      ? (await import('./adapters/codex.ts')).parseRollout(file, text, new Set())
+      : (await import('./adapters/gemini.ts')).parseGeminiSession(file, text);
+  return ledger.append(events, { now });
+}
+
 /**
  * Appends the complete lines past this file's cursor and moves the cursor. A partial last line (the
  * session is still writing) waits for the next Stop. A tool call whose result isn't written yet
@@ -305,11 +355,15 @@ async function readStdin(ms: number): Promise<string> {
 }
 
 /** Derive whatever changed, then the PreToolUse snapshot. */
-async function deriveNow(ledger: Ledger, path: string): Promise<void> {
+export async function deriveNow(ledger: Ledger, path: string): Promise<void> {
   const { deriveIncremental } = await import('./knowledge/index.ts');
   deriveIncremental(ledger);
   writeSnapshot(ledger.db, dirname(path));
 }
+
+/** The runtime a hook command names after its event (`hook PreToolUse codex`); default Claude Code. */
+const runtimeOf = (s: string | undefined): HookRuntime =>
+  s === 'codex' || s === 'gemini' ? s : 'claude-code';
 
 export async function main(argv: string[]): Promise<void> {
   // Nothing reaches stderr: Claude Code would show it, and a hook must never get in the way.
@@ -320,12 +374,24 @@ export async function main(argv: string[]): Promise<void> {
     // The detached derivation after a Stop: no one waits on it, so it may wait for the lock.
     // ponytail: Stops of busy parallel sessions each start one; the later ones find little left.
     const { openLedger } = await import('./ledger/index.ts');
-    const ledger = openLedger(argv[1] ?? '');
-    ledger.db.exec(`PRAGMA busy_timeout = ${DERIVE_BUSY_MS}`);
-    await deriveNow(ledger, argv[1] ?? '').finally(() => ledger.close());
+    const ledger = openLedger(argv[1] ?? '', DERIVE_BUSY_MS);
+    // A Stop that found the db locked left its tail here. Checked again: anyone can run this.
+    const projects = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
+    const rt = runtimeOf(argv[4]);
+    const file = !argv[2]
+      ? undefined
+      : rt === 'claude-code'
+        ? transcriptOf(projects, argv[2], argv[3])
+        : sessionLogOf(rt, argv[2], argv[3]);
+    await (file ? ingestLog(ledger, rt, file, new Date().toISOString()) : Promise.resolve(0))
+      .then(() => deriveNow(ledger, argv[1] ?? ''))
+      .finally(() => ledger.close());
     return quit();
   }
-  const out = await runHook(argv[1] ?? '', await readStdin(STDIN_MS), { detach: true });
+  const out = await runHook(argv[1] ?? '', await readStdin(STDIN_MS), {
+    detach: true,
+    runtime: runtimeOf(argv[2]),
+  });
   if (out) process.stdout.write(out, quit);
   else quit();
 }

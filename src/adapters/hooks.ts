@@ -1,0 +1,347 @@
+// Coding-agent hooks other than Claude Code's: their native hook JSON in, the Claude Code-shaped
+// input decide() reads out, and decide()'s output back in their native shape. Verified on the real
+// CLIs (docs/ARCHITECTURE.md "Hooks (Codex, Gemini CLI)"): Codex CLI 0.159.2 and Gemini CLI
+// 0.62.0, driven against a local mock model so their hooks fired for real.
+//
+// - Codex: Claude Code's events and shapes (Bash {command}, mcp__<server>__<tool>, a deny as
+//   permissionDecision), except that there is no PostToolUseFailure: PostToolUse fires for a
+//   non-zero exit too, with the output alone. The exit code is in the session's rollout by then
+//   (item_completed, keyed by the call id), so a failure is read from there.
+// - Gemini CLI: BeforeTool / AfterTool / BeforeAgent (the prompt) / SessionStart / AfterAgent and
+//   SessionEnd (the turn and the session end). Tools are run_shell_command, read_file, …, and
+//   mcp_<server>_<tool> with mcp_context naming both. No failure event and no call id: a shell
+//   failure is `Exit Code: N` in the result, an MCP one tool_response.error; the call id is a
+//   digest of the call. A deny is {decision: "deny", reason}; context is
+//   hookSpecificOutput.additionalContext.
+// Anything unexpected is undefined: the hook does nothing (fail open).
+
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join, sep } from 'node:path';
+
+export type HookRuntime = 'claude-code' | 'codex' | 'gemini';
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** The events `twice install` registers, per runtime (their native names). */
+export const NATIVE_EVENTS: Record<HookRuntime, readonly string[]> = {
+  'claude-code': [
+    'SessionStart',
+    'UserPromptSubmit',
+    'PreToolUse',
+    'PostToolUse',
+    'PostToolUseFailure',
+    'Stop',
+  ],
+  codex: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'],
+  gemini: ['SessionStart', 'BeforeAgent', 'BeforeTool', 'AfterTool', 'AfterAgent', 'SessionEnd'],
+};
+
+const GEMINI_EVENTS: Record<string, string> = {
+  SessionStart: 'SessionStart',
+  BeforeAgent: 'UserPromptSubmit',
+  BeforeTool: 'PreToolUse',
+  AfterTool: 'PostToolUse',
+  AfterAgent: 'Stop',
+  SessionEnd: 'Stop',
+};
+
+export const codexSessions = () =>
+  join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions');
+export const geminiTmp = () => join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'tmp');
+
+/** The runtime's own session log for this session, resolved, or undefined (hook input is not
+ * trusted: only a file of the right name under the runtime's own directory is read). Codex:
+ * `<sessions>/…/rollout-<ts>-<session_id>.jsonl`. Gemini: `<tmp>/<project>/chats/session-<ts>-
+ * <first 8 of session_id>.jsonl`. */
+export function sessionLogOf(
+  rt: 'codex' | 'gemini',
+  path: string,
+  sid: unknown,
+): string | undefined {
+  try {
+    if (typeof sid !== 'string' || !/^[\w-]{8,128}$/.test(sid)) return undefined;
+    const file = realpathSync(path);
+    const root = realpathSync(rt === 'codex' ? codexSessions() : geminiTmp()) + sep;
+    const name = basename(file);
+    const ok =
+      rt === 'codex'
+        ? name.startsWith('rollout-') && name.endsWith(`-${sid}.jsonl`)
+        : name.startsWith('session-') &&
+          name.endsWith(`-${sid.slice(0, 8)}.jsonl`) &&
+          basename(join(file, '..')) === 'chats';
+    return ok && file.startsWith(root) ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The last `bytes` of a regular file (non-blocking open: a FIFO must not hang the hook). */
+export function tailOf(file: string, bytes: number): string {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    const st = fstatSync(fd);
+    if (!st.isFile()) return '';
+    const n = Math.min(st.size, bytes);
+    const buf = Buffer.alloc(n);
+    return buf.toString('utf8', 0, readSync(fd, buf, 0, n, st.size - n));
+  } catch {
+    return '';
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+const ROLLOUT_TAIL = 1 << 20;
+
+/** How Codex's rollout says a call ended: an exit code, or true for a failed MCP call. */
+function codexEnded(
+  input: Json,
+  callId: string,
+): { code?: number; failed: boolean; text: string } | undefined {
+  const file = sessionLogOf('codex', str(input.transcript_path), input.session_id);
+  if (!file) return undefined;
+  const lines = tailOf(file, ROLLOUT_TAIL).split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i] ?? '';
+    if (!l.includes('"item_completed"') || !l.includes(`"id":"${callId}"`)) continue;
+    try {
+      const item = (JSON.parse(l) as { payload?: { item?: Json } }).payload?.item;
+      if (!isObj(item) || item.id !== callId) continue;
+      if (typeof item.exit_code === 'number') {
+        return {
+          code: item.exit_code,
+          failed: item.exit_code !== 0,
+          text: str(item.aggregated_output),
+        };
+      }
+      const r = isObj(item.result) ? item.result : {};
+      const blocks = Array.isArray(r.content) ? r.content : [];
+      const text = blocks.map((b) => (isObj(b) ? str(b.text) : '')).join('\n');
+      return { failed: item.status === 'failed' || r.isError === true, text };
+    } catch {
+      // a partial line
+    }
+  }
+  return undefined;
+}
+
+// Gemini CLI tools and results, shared with its transcript adapter (src/adapters/gemini.ts).
+
+const ostr = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const first = (args: Json, ...keys: string[]): string | undefined =>
+  keys.map((k) => ostr(args[k])).find((v) => v !== undefined);
+const HOOK_CONTEXT = /<hook_context>[\s\S]*?<\/hook_context>/g;
+const UNTRUSTED = /<untrusted_context>\n?([\s\S]*?)\n?<\/untrusted_context>/;
+// Trailing status lines of a shell result (older versions add the `(none)` forms).
+const SHELL_META =
+  /^(?:Exit Code: (?:-?\d+|\(none\))|Signal: .*|Process Group PGID: .*|Background PIDs: .*|Error: \(none\))$/;
+
+/** MCP `mcp_<server>_<tool>` as Claude Code's `mcp__<server>__<tool>`; the displayName tells
+ * where the server ends (server names may hold underscores). */
+function mcpName(name: string, displayName: unknown): string {
+  const m = /^(.+) \((.+) MCP Server\)$/.exec(ostr(displayName) ?? '');
+  if (m && name === `mcp_${m[2]}_${m[1]}`) return `mcp__${m[2]}__${m[1]}`;
+  const rest = name.slice(4);
+  const i = rest.indexOf('_');
+  return i > 0 && i < rest.length - 1 ? `mcp__${rest.slice(0, i)}__${rest.slice(i + 1)}` : name;
+}
+
+/** A Gemini tool call as the Claude Code tool it is, so features and action keys are the same. */
+export function geminiTool(name: string, args: Json, displayName: unknown): [string, Json] {
+  const path = (): Json => {
+    const p = first(args, 'file_path', 'absolute_path', 'path', 'dir_path');
+    return p === undefined ? {} : { file_path: p };
+  };
+  switch (name) {
+    case 'run_shell_command':
+      return ['Bash', { command: ostr(args.command) ?? '' }];
+    case 'read_file':
+      return ['Read', path()];
+    case 'write_file':
+      return ['Write', { ...path(), content: ostr(args.content) ?? '' }];
+    case 'replace':
+      return [
+        'Edit',
+        {
+          ...path(),
+          old_string: ostr(args.old_string) ?? '',
+          new_string: ostr(args.new_string) ?? '',
+        },
+      ];
+    case 'glob':
+      return ['Glob', args];
+    case 'search_file_content':
+    case 'grep':
+    case 'grep_search':
+      return ['Grep', args];
+    case 'list_directory': {
+      const p = first(args, 'path', 'dir_path');
+      return ['LS', p === undefined ? {} : { path: p }];
+    }
+    case 'web_fetch': {
+      const url = ostr(args.url) ?? /https?:\/\/\S+/.exec(ostr(args.prompt) ?? '')?.[0];
+      return ['WebFetch', url ? { url } : args];
+    }
+    case 'google_web_search':
+      return ['WebSearch', args];
+  }
+  if (/^mcp_[^_]/.test(name)) return [mcpName(name, displayName), args];
+  return [name, args];
+}
+
+/** Text blocks inside an MCP error ("… with response: [{functionResponse: {response: {content:
+ * [{type: text, text}]}}}]"), else the message itself. */
+function mcpErrorText(error: string): string {
+  const m = /with response: (\[[\s\S]*\])\s*$/.exec(error);
+  if (!m) return error;
+  const texts: string[] = [];
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) v.forEach(walk);
+    else if (isObj(v)) {
+      if (v.type === 'text' && typeof v.text === 'string') texts.push(v.text);
+      else Object.values(v).forEach(walk);
+    }
+  };
+  try {
+    walk(JSON.parse(m[1] ?? ''));
+  } catch {
+    return error;
+  }
+  return texts.length ? texts.join('\n') : error;
+}
+
+/** Result text and whether it failed; a non-zero shell exit leads with `Exit code N` as in Claude
+ * Code, and a hook block with Claude Code's hook-error header, so both normalize the same way. */
+export function geminiOutput(call: Json, tool: string): { text: string; isError: boolean } {
+  const results = Array.isArray(call.result) ? call.result : [];
+  const fr = results.map((r) =>
+    isObj(r) && isObj(r.functionResponse) ? r.functionResponse : null,
+  );
+  const response = fr.find((r) => r && isObj(r.response))?.response as Json | undefined;
+  const error = response ? response.error : undefined;
+  const raw = response
+    ? (ostr(error) ?? ostr(response.output) ?? JSON.stringify(error ?? response.output ?? response))
+    : '';
+  let isError = error !== undefined || (call.status !== undefined && call.status !== 'success');
+  const wrapped = UNTRUSTED.exec(raw);
+  let text = (wrapped ? (wrapped[1] ?? '') : raw.replace(HOOK_CONTEXT, '')).trim();
+
+  if (tool === 'Bash' && wrapped) {
+    const lines = text.split('\n');
+    let exit: number | undefined;
+    while (lines.length && SHELL_META.test(lines.at(-1) ?? '')) {
+      const line = lines.pop() ?? '';
+      const code = /^Exit Code: (-?\d+)$/.exec(line);
+      if (code) exit = Number(code[1]);
+      if (/^Signal: (?!\(none\))/.test(line)) isError = true;
+    }
+    text = lines.join('\n').replace(/^Output: ?/, '');
+    if (text.trim() === '(empty)') text = '';
+    if (exit !== undefined && exit !== 0) {
+      isError = true;
+      text = `Exit code ${exit}\n${text}`;
+    }
+  }
+  if (typeof error === 'string') {
+    if (error.startsWith('Tool execution blocked:'))
+      text = `PreToolUse:${tool} hook error: ${error}`;
+    else if (tool.startsWith('mcp__')) text = mcpErrorText(error);
+  }
+  // ponytail: assumed; a cancelled call is the user declining it, as Claude Code words it.
+  if (call.status === 'cancelled' && !text.startsWith('PreToolUse:')) {
+    text = `The tool use was rejected${text ? `: ${text}` : ''}`;
+  }
+  return { text, isError };
+}
+
+const INJECTED_CONTEXT = /<hook_context>[\s\S]*?<\/hook_context>\s*/g;
+/** A call id for Gemini's id-less calls: FNV-1a twice over the call (the PreToolUse fast path
+ * loads no node:crypto). */
+function digest(...parts: unknown[]): string {
+  const text = JSON.stringify(parts);
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    b = Math.imul(b ^ text.charCodeAt(text.length - 1 - i), 0x811c9dc5) >>> 0;
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
+
+/**
+ * Native hook input -> the Claude Code-shaped input decide() reads, with its event name, or
+ * undefined for an event Twice doesn't act on.
+ */
+export function toCanonical(rt: HookRuntime, event: string, input: Json): Json | undefined {
+  if (rt === 'claude-code')
+    return { ...input, hook_event_name: str(input.hook_event_name) || event };
+  if (rt === 'codex') {
+    if (!NATIVE_EVENTS.codex.includes(event)) return undefined;
+    const out: Json = { ...input, hook_event_name: event };
+    if (event !== 'PostToolUse') return out;
+    const ended = codexEnded(input, str(input.tool_use_id));
+    if (!ended?.failed) return out;
+    const response = typeof input.tool_response === 'string' ? input.tool_response : ended.text;
+    const { tool_response: _, ...rest } = out;
+    return {
+      ...rest,
+      hook_event_name: 'PostToolUseFailure',
+      error: ended.code ? `Exit code ${ended.code}\n${response}` : response,
+      is_interrupt: false,
+    };
+  }
+  const name = GEMINI_EVENTS[event];
+  if (!name) return undefined;
+  const out: Json = { ...input, hook_event_name: name };
+  if (name === 'UserPromptSubmit') {
+    // Twice's own session context, prepended by Gemini to the prompt, is not the user's text.
+    out.prompt = str(input.prompt).replace(INJECTED_CONTEXT, '').trim();
+  }
+  if (name !== 'PreToolUse' && name !== 'PostToolUse') return out;
+  const args = isObj(input.tool_input) ? input.tool_input : {};
+  const mcp = isObj(input.mcp_context) ? input.mcp_context : {};
+  const shown =
+    mcp.server_name && mcp.tool_name
+      ? `${str(mcp.tool_name)} (${str(mcp.server_name)} MCP Server)`
+      : '';
+  const [tool, mapped] = geminiTool(str(input.tool_name), args, shown);
+  out.tool_name = tool;
+  out.tool_input = mapped;
+  out.tool_use_id = `gem_${digest(input.session_id, input.timestamp, tool, mapped)}`;
+  if (name === 'PreToolUse') return out;
+  // The result as the transcript records it, read by the transcript adapter's own rules.
+  const r = isObj(input.tool_response) ? input.tool_response : {};
+  const error = isObj(r.error) ? str(r.error.message) : str(r.error);
+  const response = error ? { error } : { output: str(r.llmContent) };
+  const res = geminiOutput(
+    { result: [{ functionResponse: { response } }], status: error ? 'error' : 'success' },
+    tool,
+  );
+  if (!res.isError) return out;
+  return { ...out, hook_event_name: 'PostToolUseFailure', error: res.text, is_interrupt: false };
+}
+
+/** decide()'s output -> the runtime's native hook output (undefined: print nothing). */
+export function toNative(
+  rt: HookRuntime,
+  event: string,
+  output: Json | undefined,
+): Json | undefined {
+  const spec = isObj(output?.hookSpecificOutput) ? output.hookSpecificOutput : undefined;
+  if (!output || !spec || rt === 'claude-code') return output;
+  if (spec.permissionDecision === 'deny') {
+    return rt === 'gemini'
+      ? { decision: 'deny', reason: str(spec.permissionDecisionReason) }
+      : output;
+  }
+  // Rewrite is Read-only (the hook's rewrite never touches another tool): Codex takes Claude's
+  // shape; Gemini's read_file args are named differently, so it gets no rewrite (deferred).
+  if (spec.permissionDecision === 'allow') return rt === 'codex' ? output : undefined;
+  const context = str(spec.additionalContext);
+  return context
+    ? { hookSpecificOutput: { hookEventName: event, additionalContext: context } }
+    : undefined;
+}

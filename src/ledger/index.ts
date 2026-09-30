@@ -150,15 +150,17 @@ export function defaultLedgerPath(): string {
   return join(process.env.TWICE_HOME ?? join(homedir(), '.twice'), 'twice.db');
 }
 
-export function openLedger(path = defaultLedgerPath()): Ledger {
+/** `busyMs`: how long any statement, the open's own included, waits for another writer's lock. */
+export function openLedger(path = defaultLedgerPath(), busyMs = 5000): Ledger {
   if (path !== ':memory:') {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     closeSync(openSync(path, 'a', 0o600));
     chmodSync(path, 0o600); // SQLite gives the -wal/-shm files the db file's mode
   }
   const db = new (loadSqlite().DatabaseSync)(path);
+  // First: switching to WAL and creating the schema may meet another writer's lock too.
+  db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(busyMs))}`);
   db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA busy_timeout = 5000');
   db.exec('PRAGMA recursive_triggers = ON'); // otherwise INSERT OR REPLACE skips the DELETE trigger
   db.exec(SCHEMA);
 
@@ -268,7 +270,7 @@ const KINDS = new Set<string>([
   'off',
   'purge',
 ]);
-const RUNTIMES = new Set(['claude-code', 'codex', 'lab', 'mcp', 'sdk', 'cli']);
+const RUNTIMES = new Set(['claude-code', 'codex', 'gemini', 'lab', 'mcp', 'sdk', 'cli']);
 const CHANNELS = new Set([
   'cli-tty',
   'hook-user-prompt',
@@ -276,6 +278,8 @@ const CHANNELS = new Set([
   'transcript-backfill',
   'mcp',
   'sdk',
+  'proxy',
+  'sdk-user',
   'lab',
 ]);
 const ACTORS = new Set(['user', 'agent', 'tool', 'environment', 'twice']);
@@ -292,12 +296,12 @@ const PROVENANCES = new Set([
 /** Governance only a human at the CLI may issue (THREAT_MODEL.md). teach may be agent-relayed. */
 const HUMAN_ONLY = new Set(['correct', 'forget', 'approve', 'off', 'purge']);
 /** Attested channels: the only ones that carry user authority. */
-const ATTESTED = new Set(['cli-tty', 'hook-user-prompt']);
+const ATTESTED = new Set(['cli-tty', 'hook-user-prompt', 'sdk-user']);
 /** Canonical ids of runtimes with transcripts: only the transcript writes them. */
-const TRANSCRIPT_ID = /^(?:claude-code|codex):[^:]+:(?:call|result|user|usage|interrupt):/;
-const TRANSCRIPT_RUNTIMES = new Set(['claude-code', 'codex']);
-/** Where Twice itself speaks: its hooks (and the lab, which simulates them). */
-const TWICE_CHANNELS = new Set(['hook-tool', 'hook-user-prompt', 'lab']);
+const TRANSCRIPT_ID = /^(?:claude-code|codex|gemini):[^:]+:(?:call|result|user|usage|interrupt):/;
+const TRANSCRIPT_RUNTIMES = new Set(['claude-code', 'codex', 'gemini']);
+/** Where Twice itself speaks: its hooks, the proxy and the SDK in the call path (and the lab). */
+const TWICE_CHANNELS = new Set(['hook-tool', 'hook-user-prompt', 'proxy', 'sdk', 'lab']);
 
 const nonEmpty = (v: unknown, max = 512) =>
   typeof v === 'string' && v.length > 0 && v.length <= max;

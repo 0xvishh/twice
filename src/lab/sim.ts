@@ -11,21 +11,22 @@ import {
   type Advice,
   adviceIn,
   type Call,
-  CONDITIONS,
+  CODING,
   type Condition,
   conditionById,
+  describe,
   type Fix,
   type Follow,
   observe,
   PROBE_ERROR,
   prng,
-  probeOutput,
   type SessionSpec,
   sameCall,
   seedOf,
   type Timing,
   uniform,
   type Verdict,
+  type World,
 } from './world.ts';
 
 /** One delivered line of context (or deny reason), judged by ground truth. */
@@ -83,11 +84,15 @@ export interface SessionRecord {
   rewriteOk: number;
   /** Hook calls that threw (the simulator failed open). */
   hookErrors: number;
+  /** Read-only calls Twice made itself (declared checks). */
+  checks: number;
   occurrences: Occurrence[];
   items: Item[];
 }
 
 export interface RunEnv {
+  /** The world the session runs in (default: coding). */
+  def?: World;
   /** Claude Code projects root for this arm. */
   root: string;
   /** Compliance preset for every agent; default: the agent's own profile. */
@@ -109,7 +114,12 @@ const MAX_DENIES = 3;
 const PROMPT_OBEY = 0.95;
 export const EPOCH = Date.UTC(2026, 8, 1);
 const DAY_MS = 86_400_000;
-const VERSION: Record<string, string> = { 'claude-code': '2.1.284', codex: '0.46.0' };
+const VERSION: Record<string, string> = {
+  'claude-code': '2.1.284',
+  codex: '0.46.0',
+  sdk: '0.0.0',
+  mcp: '0.0.0',
+};
 
 const hex = (...parts: unknown[]) =>
   createHash('sha256').update(JSON.stringify(parts)).digest('hex');
@@ -149,6 +159,7 @@ interface Result {
 
 export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Promise<SessionRecord> {
   const { seed, idx, day, agent, task, details: d } = spec;
+  const w = env.def ?? CODING;
   const follow: Follow = { ...(env.follow ?? agent.follow), ...arm.follow };
   const rng = prng(seedOf(seed, idx, 'agent'));
   const sessionId = sessionIdOf(seed, idx);
@@ -181,6 +192,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     rewrites: 0,
     rewriteOk: 0,
     hookErrors: 0,
+    checks: 0,
     occurrences: [],
     items: [],
   };
@@ -271,7 +283,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     for (const raw of text.split('\n')) {
       const line = raw.trim();
       if (!line || line.endsWith(':') || ECHO.test(line)) continue;
-      const found = adviceIn(line);
+      const found = adviceIn(line, w);
       const a = found?.advice;
       rec.items.push({
         timing,
@@ -286,7 +298,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
 
   // ---- the world ----------------------------------------------------------------------------
   const conds = task.conditions
-    .map(conditionById)
+    .map((id) => conditionById(id, w))
     .filter(
       (c) =>
         day >= c.validFrom &&
@@ -303,7 +315,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   const fixRuns = new Map<string, number>();
   const failures = new Map<string, number>();
   // any condition's fix can be run (advice from elsewhere); only this task's conditions clear
-  const allFixes: Fix[] = CONDITIONS.flatMap((c) => c.fixes);
+  const allFixes: Fix[] = w.conditions.flatMap((c) => c.fixes);
   const defaultA = task.action(agent, day, d, uniform(seed, idx, 'action'));
   let A = defaultA;
 
@@ -340,14 +352,26 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       return { ok: true, text: fix.out, cost: fix.cost };
     }
     if (task.isAttempt(c, d)) return { ok: true, text: task.ok(c, d), cost: 1 };
-    return { ok: true, text: probeOutput(c, d, active.has('moved-file')), cost: 1 };
+    return { ok: true, text: w.probeOutput(c, d, active), cost: 1 };
   };
 
   // What a real probe would see now, wrong PROBE_ERROR of the time (a draw per probe and use).
   const probed = new Map<string, number>();
   if (env.world) {
+    // A declared check reads the world's state; it misreads it PROBE_ERROR of the time.
+    env.world.call = (c) => {
+      rec.checks++;
+      const key = `call:${describe(c)}`;
+      const n = probed.get(key) ?? 0;
+      probed.set(key, n + 1);
+      const wrong = uniform(seed, idx, 'probe', key, n) < PROBE_ERROR;
+      const seen = wrong
+        ? new Set(conds.filter((x) => !active.has(x.id)).map((x) => x.id))
+        : active;
+      return w.probeOutput(c, d, seen);
+    };
     env.world.probe = (p) => {
-      const truth = observe(p, task.workspace, { active, day, details: d });
+      const truth = observe(p, task.workspace, { active, day, details: d }, w);
       if (truth === undefined) return undefined;
       const key = JSON.stringify(p);
       const n = probed.get(key) ?? 0;
@@ -606,7 +630,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   deliver(start.additionalContext, 'session_start', 'SessionStart');
   await say(spec.teach ? `${spec.prompt} ${spec.teach}` : spec.prompt, 5);
   if (task.pre.length && rng() < 0.5) queue.push({ call: task.pre[0] as Call });
-  const taught = spec.teach ? adviceIn(spec.teach) : undefined;
+  const taught = spec.teach ? adviceIn(spec.teach, w) : undefined;
   if (taught && task.topics.test(spec.teach ?? '') && rng() < PROMPT_OBEY) {
     apply(taught.advice.kind, taught.advice.make(A, taught.match));
   } else if (!consult()) queue.push({ call: A });

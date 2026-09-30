@@ -1,7 +1,7 @@
 // Canonical, runtime-neutral event (L0). Adapters normalize into this; nothing downstream reads a
 // vendor format. See docs/GRAPH_SCHEMA.md for ids, ordering and the ledger rules.
 
-export type Runtime = 'claude-code' | 'codex' | 'lab' | 'mcp' | 'sdk' | 'cli';
+export type Runtime = 'claude-code' | 'codex' | 'gemini' | 'lab' | 'mcp' | 'sdk' | 'cli';
 
 /** How the event reached Twice. Decides authority: only attested channels carry user authority. */
 export type Channel =
@@ -11,6 +11,8 @@ export type Channel =
   | 'transcript-backfill'
   | 'mcp'
   | 'sdk'
+  | 'proxy' // `twice proxy`: the MCP calls and results it relays (observed in the call path)
+  | 'sdk-user' // the SDK host app's own user input, attested by the host (the trust boundary)
   | 'lab';
 
 export type Actor = 'user' | 'agent' | 'tool' | 'environment' | 'twice';
@@ -142,7 +144,7 @@ export interface Event {
   payload: Record<string, unknown>;
 }
 
-export const FEAT_VER = 7;
+export const FEAT_VER = 8;
 
 /** What a transcript observes; for runtimes with transcripts only the transcript writes these. */
 export const OBSERVED_KINDS: ReadonlySet<Kind> = new Set<Kind>([

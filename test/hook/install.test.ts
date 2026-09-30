@@ -263,3 +263,66 @@ test('report: compliance per level and timing, deny compliance against the lab, 
   const empty = new DatabaseSync(':memory:');
   assert.match(renderReport(report(empty)), /n\/a \(none decided yet\)[\s\S]*none yet/);
 });
+
+test('install --agent codex / gemini: their own files and shapes; idempotent; uninstall leaves the rest', () => {
+  writeFileSync(HOOK, '');
+  const codex = join(tmp, 'agents', 'codex-hooks.json');
+  const gemini = join(tmp, 'agents', 'gemini-settings.json');
+  mkdirSync(join(tmp, 'agents'), { recursive: true });
+  writeFileSync(
+    codex,
+    JSON.stringify({
+      description: 'mine',
+      hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo bye' }] }] },
+    }),
+  );
+  writeFileSync(gemini, JSON.stringify({ security: { auth: { selectedType: 'gemini-api-key' } } }));
+  const now = '2026-09-30T00:00:00.000Z';
+
+  const c = installCommand('install', { settings: codex, hook: HOOK, now, agent: 'codex' });
+  assert.match(c, /open \/hooks to review and trust/);
+  const cj = JSON.parse(readFileSync(codex, 'utf8'));
+  assert.deepEqual(Object.keys(cj.hooks).sort(), [
+    'PostToolUse',
+    'PreToolUse',
+    'SessionStart',
+    'Stop',
+    'UserPromptSubmit',
+  ]);
+  assert.equal(cj.description, 'mine');
+  assert.equal(cj.hooks.Stop.length, 2, 'the foreign Stop hook stays');
+  const cmd = cj.hooks.PreToolUse[0].hooks[0];
+  assert.equal(cmd.timeout, 5);
+  assert.match(cmd.command, /hook\.mjs hook PreToolUse codex 2>\/dev\/null \|\| true$/);
+  assert.ok(isTwice(cmd));
+
+  installCommand('install', { settings: gemini, hook: HOOK, now, agent: 'gemini' });
+  const gj = JSON.parse(readFileSync(gemini, 'utf8'));
+  assert.deepEqual(Object.keys(gj.hooks).sort(), [
+    'AfterAgent',
+    'AfterTool',
+    'BeforeAgent',
+    'BeforeTool',
+    'SessionEnd',
+    'SessionStart',
+  ]);
+  assert.deepEqual(gj.security, { auth: { selectedType: 'gemini-api-key' } });
+  const g = gj.hooks.BeforeTool[0];
+  assert.equal(g.matcher, '*');
+  assert.deepEqual([g.hooks[0].name, g.hooks[0].timeout], ['twice-BeforeTool', 5000]);
+  assert.match(g.hooks[0].command, /hook BeforeTool gemini 2>\/dev\/null \|\| true$/);
+
+  assert.match(
+    installCommand('install', { settings: gemini, hook: HOOK, now, agent: 'gemini' }),
+    /already installed/,
+  );
+  installCommand('uninstall', { settings: codex, hook: HOOK, now, agent: 'codex' });
+  assert.deepEqual(JSON.parse(readFileSync(codex, 'utf8')), {
+    description: 'mine',
+    hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo bye' }] }] },
+  });
+  installCommand('uninstall', { settings: gemini, hook: HOOK, now, agent: 'gemini' });
+  assert.deepEqual(JSON.parse(readFileSync(gemini, 'utf8')), {
+    security: { auth: { selectedType: 'gemini-api-key' } },
+  });
+});
