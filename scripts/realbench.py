@@ -84,6 +84,11 @@ def cmd_streams(o):
         version = max({r["version"] for r in rs}, key=lambda v: sum(r["version"] == v for r in rs))
         rs = sorted((r for r in rs if r["version"] == version), key=lambda r: r["created_at"])
         streams[f"swe-{repo}"] = [r["instance_id"] for r in rs[: o.n]]
+    # Sonnet 5.5 resolves the version streams in ~3 tool calls: the harder stream is django's tasks
+    # annotated "1-4 hours", every version, in the order they were filed
+    hard = sorted((r for r in rows if r["repo"] == "django/django" and r["difficulty"] == "1-4 hours"),
+                  key=lambda r: r["created_at"])
+    streams["swe-django-hard"] = [r["instance_id"] for r in hard[: o.n]]
     RESULTS.mkdir(exist_ok=True)
     (RESULTS / "streams.json").write_text(json.dumps(streams, indent=1) + "\n")
     print(json.dumps({k: len(v) for k, v in streams.items()}))

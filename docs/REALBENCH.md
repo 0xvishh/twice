@@ -114,4 +114,23 @@ The comparison that counts is within this harness: each arm against `none` with 
 
 ## Results
 
-(filled in as streams complete)
+### `swe-django` (Sonnet 5.5, chronological order, 5 arms run concurrently)
+
+`python3 scripts/realbench.py report --stream swe-django`, verbatim (cost in $ per task):
+
+| run | n | resolved | tool calls | explore before edit | tokens (M) | cost $ | wall s | repeated failures |
+|---|---|---|---|---|---|---|---|---|
+| none | 15 | 86.7% | 3.0 | 2.1 | 0.07 | 0.05 | 14 | 0.00 |
+| twice | 15 | 80.0% | 3.2 | 2.3 | 0.07 | 0.03 | 15 | 0.00 |
+| twice-off | 15 | 86.7% | 3.3 | 2.3 | 0.07 | 0.04 | 16 | 0.00 |
+| mem0 | 15 | 86.7% | 3.3 | 2.4 | 0.08 | 0.05 | 17 | 0.00 |
+| supermemory | 15 | 80.0% | 3.2 | 2.4 | 0.08 | 0.05 | 20 | 0.00 |
+
+- **The no-memory baseline is in the published range:** 86.7% on this stream, against Sonnet 5's published 85.2% on all of Verified. Anthropic has published no Verified score for Sonnet 5.5.
+- **Learning curve:** every arm is 5/5, 5/5 and then 2-3/5 by position. The misses are the same tasks in every arm: django-13195 and django-13212, plus django-13158 for twice and supermemory. That is task difficulty, not experience.
+- **Paired against `none`**, every resolved interval includes 0.
+  - Supermemory costs +12k tokens per task [+3.8k, +21k] and +6.6 s of wall time, from its recalled context: about 2.1k characters per task. mem0 injects as much, with no measurable effect.
+- **Twice delivered nothing on any task** (0 hook characters). The agent almost never fails a tool call (0 repeated failures in every arm, about 3 calls per task), so there is nothing for an outcome learner to learn.
+- **Cost is confounded here, so use tokens.** Concurrent arms share Anthropic's prompt cache, and whichever arm reaches a prompt first pays for cache creation. That is why `twice-off` shows as cheaper than `none` with the same tokens.
+
+**Reading.** Sonnet 5.5 goes almost straight to the fix on these issues: about 2 tool calls before the first edit. The easy Verified streams are saturated, and probably memorized, so they cannot show learning for any arm. Hence the harder stream `swe-django-hard`: django's Verified tasks annotated "1-4 hours", every version, in filing order.
