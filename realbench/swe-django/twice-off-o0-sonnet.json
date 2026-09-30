@@ -371,6 +371,193 @@
      "failure": 0
     }
    }
+  },
+  {
+   "pos": 10,
+   "task": "django__django-13128",
+   "resolved": true,
+   "patch_lines": 68,
+   "wall_s": 36.8,
+   "error": "",
+   "tool_calls": 6,
+   "explore_before_edit": 6,
+   "edited": false,
+   "failures": [
+    "bash||<tool_use_error>Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead.<<path>>"
+   ],
+   "tokens": 137644,
+   "output_tokens": 4330,
+   "cost_usd": 0.0992,
+   "turns": 7,
+   "stop": "success",
+   "api_ms": 27623,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 7,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 134,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 11,
+   "task": "django__django-13158",
+   "resolved": true,
+   "patch_lines": 15,
+   "wall_s": 16.0,
+   "error": "",
+   "tool_calls": 4,
+   "explore_before_edit": 4,
+   "edited": false,
+   "failures": [],
+   "tokens": 66872,
+   "output_tokens": 1227,
+   "cost_usd": 0.0347,
+   "turns": 5,
+   "stop": "success",
+   "api_ms": 11089,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 1,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 29,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 12,
+   "task": "django__django-13195",
+   "resolved": false,
+   "patch_lines": 49,
+   "wall_s": 13.3,
+   "error": "",
+   "tool_calls": 3,
+   "explore_before_edit": 2,
+   "edited": true,
+   "failures": [],
+   "tokens": 67338,
+   "output_tokens": 1145,
+   "cost_usd": 0.031,
+   "turns": 4,
+   "stop": "success",
+   "api_ms": 9792,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 4,
+     "failure": 1
+    },
+    "PASS_TO_PASS": {
+     "success": 382,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 13,
+   "task": "django__django-13212",
+   "resolved": false,
+   "patch_lines": 151,
+   "wall_s": 14.7,
+   "error": "",
+   "tool_calls": 3,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 68647,
+   "output_tokens": 828,
+   "cost_usd": 0.037,
+   "turns": 4,
+   "stop": "success",
+   "api_ms": 8892,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 3,
+     "failure": 2
+    },
+    "PASS_TO_PASS": {
+     "success": 2,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 14,
+   "task": "django__django-13279",
+   "resolved": true,
+   "patch_lines": 25,
+   "wall_s": 13.1,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 2,
+   "edited": false,
+   "failures": [],
+   "tokens": 48411,
+   "output_tokens": 787,
+   "cost_usd": 0.024,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 8768,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 9,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 346,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
   }
  ],
  "meta": {

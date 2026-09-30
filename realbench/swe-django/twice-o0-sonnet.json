@@ -332,6 +332,230 @@
      "failure": 0
     }
    }
+  },
+  {
+   "pos": 9,
+   "task": "django__django-13121",
+   "resolved": true,
+   "patch_lines": 34,
+   "wall_s": 29.1,
+   "error": "",
+   "tool_calls": 6,
+   "explore_before_edit": 6,
+   "edited": false,
+   "failures": [],
+   "tokens": 114485,
+   "output_tokens": 2329,
+   "cost_usd": 0.0699,
+   "turns": 7,
+   "stop": "success",
+   "api_ms": 18775,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 1,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 168,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 10,
+   "task": "django__django-13128",
+   "resolved": true,
+   "patch_lines": 23,
+   "wall_s": 23.6,
+   "error": "",
+   "tool_calls": 5,
+   "explore_before_edit": 5,
+   "edited": false,
+   "failures": [
+    "bash||<tool_use_error>Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead.<<path>>"
+   ],
+   "tokens": 113268,
+   "output_tokens": 2001,
+   "cost_usd": 0.0642,
+   "turns": 6,
+   "stop": "success",
+   "api_ms": 16303,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 7,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 134,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 11,
+   "task": "django__django-13158",
+   "resolved": false,
+   "patch_lines": 13,
+   "wall_s": 9.0,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 47517,
+   "output_tokens": 528,
+   "cost_usd": 0.0179,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 6227,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 0,
+     "failure": 1
+    },
+    "PASS_TO_PASS": {
+     "success": 29,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 12,
+   "task": "django__django-13195",
+   "resolved": false,
+   "patch_lines": 49,
+   "wall_s": 15.6,
+   "error": "",
+   "tool_calls": 4,
+   "explore_before_edit": 3,
+   "edited": true,
+   "failures": [],
+   "tokens": 85070,
+   "output_tokens": 1200,
+   "cost_usd": 0.0374,
+   "turns": 5,
+   "stop": "success",
+   "api_ms": 11104,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 4,
+     "failure": 1
+    },
+    "PASS_TO_PASS": {
+     "success": 382,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 13,
+   "task": "django__django-13212",
+   "resolved": false,
+   "patch_lines": 153,
+   "wall_s": 12.6,
+   "error": "",
+   "tool_calls": 3,
+   "explore_before_edit": 1,
+   "edited": true,
+   "failures": [],
+   "tokens": 66751,
+   "output_tokens": 928,
+   "cost_usd": 0.0336,
+   "turns": 4,
+   "stop": "success",
+   "api_ms": 9159,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 3,
+     "failure": 2
+    },
+    "PASS_TO_PASS": {
+     "success": 2,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
+  },
+  {
+   "pos": 14,
+   "task": "django__django-13279",
+   "resolved": true,
+   "patch_lines": 25,
+   "wall_s": 11.1,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 2,
+   "edited": false,
+   "failures": [],
+   "tokens": 48416,
+   "output_tokens": 807,
+   "cost_usd": 0.0241,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 7340,
+   "hook_chars": 0,
+   "report": {
+    "FAIL_TO_PASS": {
+     "success": 9,
+     "failure": 0
+    },
+    "PASS_TO_PASS": {
+     "success": 346,
+     "failure": 0
+    },
+    "FAIL_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    },
+    "PASS_TO_FAIL": {
+     "success": 0,
+     "failure": 0
+    }
+   }
   }
  ],
  "meta": {
