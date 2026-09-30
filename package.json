@@ -1,7 +1,6 @@
 {
-  "name": "twice",
+  "name": "twice-ai",
   "version": "0.0.0",
-  "private": true,
   "description": "Your AI agents keep making the same mistakes. Twice finds them, and makes sure they don't happen a third time.",
   "license": "Apache-2.0",
   "type": "module",
@@ -28,5 +27,18 @@
     "@biomejs/biome": "2.5.14",
     "@types/node": "22.20.4",
     "typescript": "7.0.2"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vishruthsk/twice.git"
+  },
+  "keywords": [
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "mcp",
+    "memory",
+    "learning",
+    "hooks"
+  ]
 }
