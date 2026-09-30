@@ -75,7 +75,7 @@ test('sdk: a guarded tool learns from its real outcomes, hints, then denies befo
   const two = await session('d2');
   assert.match(
     two[0] ?? '',
-    /^\[twice:l-[\w-]+\] Seen here, not yet verified: `mcp__deploy__release` fails with conflict(?: \(flag_off\))?\. Resolved in 1 session by: `mcp__deploy__enable_flag/,
+    /^\[twice:l-[\w-]+\] Seen here, not yet verified: `mcp__deploy__release` fails with conflict \(flag_off\)\. Resolved in 1 session by: `mcp__deploy__enable_flag/,
   );
   const before = ran;
   const three = await session('d3');

@@ -428,7 +428,22 @@ function related(a: Act, b: Act): boolean {
     return ta[0] === tb[0] && jaccard(new Set(ta), new Set(tb)) >= 0.5;
   }
   if (a.targetHash !== null || b.targetHash !== null) return a.targetHash === b.targetHash;
-  return a.action.cmdNorm === b.action.cmdNorm;
+  // An MCP call with other arguments is the same tool asked differently (its variant or retry).
+  return a.action.toolClass === 'mcp' || a.action.cmdNorm === b.action.cmdNorm;
+}
+
+/** The change from a to b as a variant sees it: shell tokens, or an MCP call's `key=value`
+ * arguments (normalized at ingest: ids masked, digits kept, so `v1` -> `v2` is a change); '' for
+ * anything else (a different file: a path-fix). */
+function variantDiff(a: Act, b: Act): string | null {
+  if (a.action.toolClass === 'shell') return diffOf(a, b);
+  if (a.action.toolClass !== 'mcp') return '';
+  const ta = cmdOf(a).split(' ').slice(1);
+  const tb = cmdOf(b).split(' ').slice(1);
+  return [
+    ...tb.filter((t) => !ta.includes(t)).map((t) => `+${t}`),
+    ...ta.filter((t) => !tb.includes(t)).map((t) => `-${t}`),
+  ].join(' ');
 }
 
 /** Segments of a list (`x && y; z`) that run something; a `cd` only moves. */
@@ -612,7 +627,7 @@ function deriveIncidents(
       // (steps, then the same A) or a small variant's (A changed by a few tokens, nothing before
       // it), it is that kind, with the same identity as the fix found without help; anything
       // else stays human-instructed.
-      const d = same(a, b) || steps.length ? null : diffOf(a, b);
+      const d = same(a, b) || steps.length ? null : variantDiff(a, b);
       if (same(a, b) && steps.length > 0) {
         kind = 'prerequisite';
         rSteps = steps;
@@ -629,7 +644,7 @@ function deriveIncidents(
     } else if (b.episode !== a.episode) {
       kind = 'unresolved'; // only a human instruction may bridge a user message
     } else if (!same(a, b)) {
-      diff = a.action.toolClass === 'shell' ? diffOf(a, b) : '';
+      diff = variantDiff(a, b);
       // After mutating steps the change isn't shown to be the fix (it may be the steps), and a
       // dropped or added segment is a change no token diff shows: neither is a clean variant.
       // So is a success that drops what A operates on without a replacement (`pnpm jest

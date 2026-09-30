@@ -145,3 +145,46 @@ test('live: fails open on a closed ledger', () => {
   assert.deepEqual(s.result(g.id, { ok: false, text: ACTIVE }), []);
   s.end();
 });
+
+test('live: an argument change that fixes a call is a variant; another target is not a lesson', () => {
+  const home = mkdtempSync(join(tmpdir(), 'twice-live-'));
+  const c = clock();
+  const live = openLive({
+    workspace: 'billing',
+    runtime: 'sdk',
+    ledgerPath: join(home, 'twice.db'),
+    now: c.now,
+  });
+  const CHARGE = toolName('billing', 'charge');
+  const GET = toolName('crm', 'get_account');
+  const run = (sid: string) => {
+    const s = live.session(sid);
+    const out: string[] = [];
+    c.tick();
+    const g = s.gate(CHARGE, { api_version: 'v1', account_id: 'acct_1042', amount: 20 });
+    if (g.deny) out.push(g.deny);
+    else
+      out.push(...s.result(g.id, { ok: false, text: 'HTTP 410 Gone: API version v1 was retired' }));
+    c.tick();
+    const v2 = s.gate(CHARGE, { api_version: 'v2', account_id: 'acct_1042', amount: 20 });
+    s.result(v2.id, { ok: true, text: '{"charged":true}' });
+    // a wrong account id, then the right one: a different target, never a lesson (a path-fix)
+    c.tick();
+    const wrong = s.gate(GET, { account_id: `acct_${sid === 'v1' ? 1001 : 2002}` });
+    out.push(...s.result(wrong.id, { ok: false, text: 'HTTP 404 Not Found: no such account' }));
+    c.tick();
+    const right = s.gate(GET, { account_id: 'acct_3003' });
+    s.result(right.id, { ok: true, text: '{"id":"acct_3003"}' });
+    s.end();
+    c.tick(86_400_000);
+    return out;
+  };
+  assert.deepEqual(run('v1'), []);
+  const two = run('v2');
+  assert.equal(two.length, 1, two.join('\n'));
+  assert.match(
+    two[0] ?? '',
+    /`mcp__billing__charge` fails with wrong-location\. Resolved in 1 session by: `mcp__billing__charge .*api_version=v2.*` instead\./,
+  );
+  live.close();
+});
