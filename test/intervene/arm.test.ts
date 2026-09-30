@@ -125,9 +125,10 @@ test('arm: a session teaches, the next session gets a post-failure hint through 
     next.items.map((i) => [i.timing, i.advice]),
     [['session_start', 'run-in-band']],
   );
-  // one episode per prompt: the hook's attested copy doesn't open a second one
+  // one episode per prompt: the hook's attested copy doesn't open a second one (a session-start
+  // delivery opens its own episode with no intent before the prompt)
   const episodes = db
-    .prepare('SELECT count(*) AS n FROM episodes WHERE session_id = ?')
+    .prepare("SELECT count(*) AS n FROM episodes WHERE session_id = ? AND intent != ''")
     .get(sessionIdOf(1, 2));
   assert.equal(episodes?.n, 1);
   db.close();

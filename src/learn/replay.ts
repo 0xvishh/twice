@@ -155,6 +155,9 @@ export interface Acc {
   absent: boolean;
   /** Degraded by belief alone: fresh independent support can bring it back (§6). */
   soft: boolean;
+  /** Since when predictive up-front context is retracted (a followed failure, R failing after a
+   * delivery, the condition looking absent): until FORMATION_UNITS fresh independent units (§7). */
+  hold: string | null;
   holdout: boolean[];
   formedLts: string | null;
   stateSince: string | null;
@@ -186,6 +189,7 @@ export const fresh = (x: { cell: string; workspace: string; runtime: string }): 
   recover: 0,
   absent: false,
   soft: false,
+  hold: null,
   holdout: [],
   formedLts: null,
   stateSince: null,
@@ -321,6 +325,8 @@ export interface LessonOut {
 
 interface Signal {
   followedFailure?: boolean;
+  /** A step of R failed after a delivery. */
+  rFailed?: boolean;
   supporting?: boolean;
   reval?: string;
   /** The condition looks gone (degrade, recoverable: it may come back). */
@@ -472,8 +478,30 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
   const support = (c: Acc, unit: string, lts: string) => {
     if (!c.support.some((s) => s.unit === unit)) c.support.push({ unit, lts });
   };
+  // Predictive up-front context (§7): an unverified lesson of >= 2 independent units of one clean,
+  // safe fix whose first attempts fail often enough; decide() delivers it only when it predicts
+  // this episode runs A. A retraction holds until FORMATION_UNITS fresh units support it again.
+  const clean =
+    (l.resolutionKind === 'prerequisite' || l.resolutionKind === 'variant') &&
+    l.causeClass !== null &&
+    l.causeClass !== 'unknown' &&
+    l.safety === 'safe';
+  const upfront = (c: Acc, s: CellStats) => {
+    if (!clean || (c.state !== 'candidate' && c.state !== 'shadow')) return false;
+    // its own units: a cell formed on a transferred prior has not seen the fix work here yet
+    if (s.units < FORMATION_UNITS) return false;
+    const since = c.hold;
+    if (since !== null) {
+      if (independent(c.support.filter((x) => x.lts > since)).length < FORMATION_UNITS) {
+        return false;
+      }
+      c.hold = null;
+    }
+    return s.baseRate >= PROACTIVE_BASE_RATE;
+  };
   const level = (c: Acc, it: Item) => {
-    const br = stats(c).baseRate;
+    const s = stats(c);
+    const br = s.baseRate;
     let lvl: Level = 'context';
     if (l.safety === 'unsafe' || c.state === 'degraded' || c.state === 'retired') lvl = 'explain';
     else if (c.state === 'observed') lvl = 'observe';
@@ -482,6 +510,7 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
     // Proactive steer needs approval; proactive context needs a common failure (§7).
     if (lvl === 'steer' && lv.approved && br >= PRE_ACTION_BASE_RATE) when = 'pre_action';
     else if (lvl === 'context' && firm(c) && br >= PROACTIVE_BASE_RATE) when = 'session_start';
+    else if (lvl === 'context' && upfront(c, s)) when = 'session_start';
     if (lvl !== c.level || when !== c.at) {
       log(c, it, 'level', `${c.level}@${c.at}`, `${lvl}@${when}`, `state ${c.state}`);
       c.level = lvl;
@@ -531,6 +560,9 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
                   ? sig.gone
                   : '';
       const reval = sig.followedFailure ? 'followed failure' : sig.reval;
+      if (!firm(c) && (sig.followedFailure || sig.rFailed || sig.gone !== undefined)) {
+        c.hold = it.lts;
+      }
       if (sig.followedFailure && c.state === 'tentative') {
         move(c, it, 'observed', 'followed failure while tentative');
       } else if (RANK[c.state] >= RANK.tentative && degrade) {
@@ -627,7 +659,10 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
       }
       return;
     }
-    if (o.rFailed) sig.reval = 'R failed after delivery';
+    if (o.rFailed) {
+      sig.reval = 'R failed after delivery';
+      sig.rFailed = true;
+    }
     // ponytail: revalidation on env_snapshot file changes and on a harness runtime major.minor
     // change waits for those events to carry what a lesson depends on; the stale-steer rule
     // (force context after 20 deliveries without an untreated trial) belongs to delivery.

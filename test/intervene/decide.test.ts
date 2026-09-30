@@ -16,6 +16,7 @@ import {
   decide,
   holdout,
   type Probe,
+  predictor,
   realProbe,
 } from '../../src/intervene/index.ts';
 import { deriveIncremental } from '../../src/knowledge/index.ts';
@@ -876,6 +877,163 @@ test('session start: policies, facts, proactive lessons, within 1,500 chars, ids
     '[twice:p-bad] You told me "always use --force"; following it failed 0 times. Keep it? (twice approve p-bad / twice off p-bad)',
   );
   assert.deepEqual(run(capped, start('s-q2')), { events: [] });
+});
+
+// ---- predictive up-front context (§7) ----------------------------------------------------------
+
+/** A db with the L1 tables (episodes, actions) and this workspace's past episodes: [session,
+ * intent, ran `pnpm test`]. */
+function history(runs: [string, string, boolean][], ws = WS): DatabaseSync {
+  const ledger = openLedger(':memory:');
+  deriveIncremental(ledger);
+  const d = ledger.db;
+  d.exec(LEARN_SCHEMA);
+  runs.forEach(([sid, intent, ran], i) => {
+    const lts = new Date(Date.parse('2026-09-01T10:00:00.000Z') + i * 3_600_000).toISOString();
+    d.prepare(
+      'INSERT INTO episodes (id, session_id, workspace, intent, started_lts) VALUES (?, ?, ?, ?, ?)',
+    ).run(`ep-${i}`, sid, ws, intent, lts);
+    const key = ran ? 'shell:pnpm test' : 'shell:pnpm build';
+    d.prepare(
+      'INSERT INTO actions (event_id, session_id, episode_id, workspace, action_key, lts) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(`a-${i}`, sid, `ep-${i}`, ws, key, lts);
+  });
+  return d;
+}
+
+const TESTS = 'Run the test suite and fix anything that fails.';
+const BUILD = 'Build the app for production.';
+/** 10 past sessions here: 4 ran the tests, 6 built the app. */
+const PAST: [string, string, boolean][] = [
+  ...[0, 1, 2, 3].map((i): [string, string, boolean] => [`t${i}`, TESTS, true]),
+  ...[0, 1, 2, 3, 4, 5].map((i): [string, string, boolean] => [`b${i}`, BUILD, false]),
+];
+/** A lesson the learner marked for up-front context: candidate, 2 units, 7 of 20 first A failed. */
+const UPFRONT: Row = {
+  state: 'candidate',
+  at: 'session_start',
+  units: 2,
+  base_rate_hits: 7,
+  base_rate_n: 20,
+};
+const UPFRONT_LINE =
+  '[twice:l-pg] In this repo, `pnpm test` failed with service-unavailable (:5432 postgresql) in 7 of the last 20 sessions that ran it; `docker compose up -d` fixed it in 2 sessions (not yet verified). If this task runs `pnpm test`, run `docker compose up -d` first.';
+
+test('predictor: P(A in this episode | workspace, intent) from past episodes, Laplace-smoothed', () => {
+  const d = history(PAST);
+  const near = (x: number, y: number) => assert.ok(Math.abs(x - y) < 1e-9, `${x} vs ${y}`);
+  // no prompt: the per-session rate, (4 + 1) / (10 + 2)
+  const pws = 5 / 12;
+  near(predictor(d, WS, 's-now')('shell:pnpm test'), pws);
+  near(predictor(d, WS, 's-now')('shell:pnpm build'), 7 / 12);
+  // a prompt: the episodes whose intent shares the most with it, smoothed toward the rate (m = 2)
+  near(
+    predictor(d, WS, 's-now', 'run the test suite please')('shell:pnpm test'),
+    (4 + 2 * pws) / 6,
+  );
+  near(predictor(d, WS, 's-now', 'build the app')('shell:pnpm test'), (0 + 2 * pws) / 8);
+  // a word every intent here shares weighs little: "the app" matches the builds, "tests" wins
+  near(
+    predictor(d, WS, 's-now', 'do the tests pass in the app?')('shell:pnpm test'),
+    (4 + 2 * pws) / 6,
+  );
+  // nothing in common with any intent: the rate
+  near(predictor(d, WS, 's-now', 'rename the mailer module')('shell:pnpm test'), pws);
+  // this session's own episodes and other workspaces don't count
+  near(predictor(d, WS, 't0')('shell:pnpm test'), 4 / 11);
+  near(predictor(d, '/elsewhere', 's-now')('shell:pnpm test'), 1 / 2);
+  // no ledger tables: nothing is predicted
+  assert.equal(predictor(db(), WS, 's-now')('shell:pnpm test'), 0);
+});
+
+test('up-front: an unverified lesson speaks at session start when the workspace predicts A', () => {
+  const d = history(PAST);
+  lesson(d, [UPFRONT]);
+  const sid = sessionWhere('l-pg', false);
+  const x = run(d, start(sid));
+  assert.equal(textOf(x), UPFRONT_LINE);
+  assert.deepEqual(
+    x.events.map((e) => [e.payload.objectId, e.payload.at, e.payload.mode, e.payload.basis]),
+    [['l-pg', 'session_start', 'live', 'unverified-upfront']],
+  );
+  assert.equal(x.events[0]?.payload.predicted, Math.round((5 / 12) * 1000) / 1000);
+  // told once per session: not at the prompt again
+  assert.deepEqual(run(d, prompt(sid, TESTS)).events.length, 1, 'only the prompt event');
+
+  // the workspace rarely runs A (1 of 7 sessions: 2 / 9): nothing at the start, but a prompt
+  // that predicts it gets the line, and one that doesn't gets nothing
+  const r = history([...PAST.slice(3)]);
+  lesson(r, [UPFRONT]);
+  assert.deepEqual(run(r, start(sid)), { events: [] });
+  const t = run(r, prompt(sid, 'Run the test suite and fix anything that fails.'));
+  assert.equal(textOf(t), UPFRONT_LINE);
+  assert.deepEqual(
+    t.events.slice(1).map((e) => [e.payload.at, e.payload.basis]),
+    [['prompt', 'unverified-upfront']],
+  );
+  assert.equal(run(r, prompt('s-other', BUILD)).output, undefined);
+
+  // the 10% holdout: no line, a holdout event
+  const h = history(PAST);
+  lesson(h, [UPFRONT]);
+  const held = run(h, start(sessionWhere('l-pg', true)));
+  assert.equal(held.output, undefined);
+  assert.deepEqual(
+    held.events.map((e) => [e.payload.mode, e.payload.basis]),
+    [['holdout', 'unverified-upfront']],
+  );
+});
+
+test('up-front gating: only lessons the learner marked, safe, local, first attempts >= 30%', () => {
+  const sid = sessionWhere('l-pg', false);
+  const cases: [string, Row, Row][] = [
+    ['not marked (post-failure only)', { ...UPFRONT, at: 'post_failure' }, {}],
+    ['tentative', { ...UPFRONT, state: 'tentative' }, {}],
+    ['revalidating', { ...UPFRONT, state: 'revalidating' }, {}],
+    ['degraded', { ...UPFRONT, state: 'degraded' }, {}],
+    ['rare (5 of 20)', { ...UPFRONT, base_rate_hits: 5 }, {}],
+    ['read-suggested', UPFRONT, { safety: 'read-suggested' }],
+    ['unsafe', UPFRONT, { safety: 'unsafe', resolution_key: 'sudo systemctl start postgresql' }],
+    ['another runtime', { ...UPFRONT, runtime: 'codex' }, {}],
+    ['another workspace', { ...UPFRONT, workspace: '/elsewhere' }, {}],
+  ];
+  for (const [why, c, l] of cases) {
+    const d = history(PAST);
+    lesson(d, [c], l);
+    assert.deepEqual(run(d, start(sid)), { events: [] }, why);
+    assert.equal(run(d, prompt(sid, TESTS)).events.length, 1, `${why}: only the prompt event`);
+  }
+  // a verified lesson keeps its own rule (base rate >= 0.3), whatever the prediction
+  const v = history(PAST.slice(3));
+  lesson(v, [{ ...UPFRONT, state: 'verified' }]);
+  assert.match(textOf(run(v, start(sid))), /^\[twice:l-pg\] Known issue here: /);
+});
+
+test('up-front budget: at most 3 items and 600 characters, shared with prompt recall', () => {
+  const d = history(PAST);
+  for (let i = 0; i < 5; i++) {
+    lesson(d, [UPFRONT], {
+      id: `l-u${i}`,
+      cause_detail: `:${5430 + i} postgresql`,
+      resolution_key: `docker compose up -d db${i}`,
+    });
+  }
+  const sids = ['l-u0', 'l-u1', 'l-u2', 'l-u3', 'l-u4'];
+  let sid = '';
+  for (let i = 0; !sid; i++) if (sids.every((x) => !holdout(`s-b${i}`, x))) sid = `s-b${i}`;
+  const lines = textOf(run(d, start(sid))).split('\n');
+  assert.ok(lines.length <= 3 && lines.join('\n').length <= 600, `${lines.length}`);
+  assert.ok(lines.every((x) => /^\[twice:l-u\d\] In this repo, /.test(x)));
+  // at the prompt: recall first, then predictions, 3 items and 600 characters in all
+  const p = history(PAST);
+  policy(p, 'p-t', 'always run the test suite with the fixtures loaded');
+  for (let i = 0; i < 3; i++) lesson(p, [UPFRONT], { id: `l-u${i}`, cause_detail: `:${5430 + i}` });
+  const out = textOf(run(p, prompt(sid, TESTS))).split('\n');
+  assert.equal(
+    out[0],
+    '[twice:p-t] Your instruction: always run the test suite with the fixtures loaded',
+  );
+  assert.ok(out.length <= 3 && out.join('\n').length <= 600, `${out.length}`);
 });
 
 test('holdout is deterministic: sha256(session ‖ lesson) mod 10 = 0, about 10%', () => {

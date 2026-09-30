@@ -60,6 +60,13 @@ export interface DecideOptions {
 const BRIEF_CHARS = 1500;
 const PROMPT_CHARS = 600;
 const PROMPT_ITEMS = 3;
+/** Predictive up-front context (unverified lessons, §7): at most this much of any one delivery. */
+const PREDICTED_CHARS = 600;
+const PREDICTED_ITEMS = 3;
+/** Deliver an unverified lesson up front only when P(A in this episode) is at least this. */
+const PREDICT_MIN = 0.3;
+/** The predictor reads this many of the workspace's most recent episodes. */
+const EPISODE_WINDOW = 500;
 const LINE_CHARS = 300;
 /** A proactive steer needs a failure this recent (the cell's last supporting evidence). */
 const RECENT_MS = 7 * 86_400_000;
@@ -205,10 +212,16 @@ function intervention(
     message: string;
   } & {
     probe?: 'present' | 'absent';
+    /** An unverified lesson delivered up front on a prediction: P(A in this episode). */
+    predicted?: number;
   },
 ): void {
   const payload: Json = { objectId, level: p.level, at: p.at, mode: p.mode, message: p.message };
   if (p.probe) payload.probe = p.probe;
+  if (p.predicted !== undefined) {
+    payload.basis = 'unverified-upfront';
+    payload.predicted = Math.round(p.predicted * 1000) / 1000;
+  }
   const toolUse = str(c.input.tool_use_id);
   c.events.push({
     id: `twice:${c.sid}:${ref}:${objectId}:${hookEvent}`,
@@ -346,6 +359,8 @@ interface Item {
   line: string;
   match: string;
   lesson?: CellView;
+  /** An unverified lesson, up front on a prediction: P(A in this episode). */
+  predicted?: number;
 }
 
 const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
@@ -390,6 +405,116 @@ function pack(items: Item[], budget: number, max = Number.POSITIVE_INFINITY): It
 }
 
 // ---------------------------------------------------------------------------------------------
+// Predictive up-front context (§7): an unverified lesson (candidate or shadow, >= 2 independent
+// units of one clean, safe fix, first attempts failing >= 30% of the time: the learner marks it
+// at session_start) speaks before the task only when this episode is predicted to run A.
+
+/** Unverified local lessons the learner marked for up-front context. */
+function upfrontLessons(c: Ctx): CellView[] {
+  const keys = c.db
+    .prepare(
+      `SELECT DISTINCT l.action_key AS k FROM lesson_cells c JOIN lessons l ON l.id = c.lesson_id
+       WHERE c.workspace = ? AND c.runtime = ? AND c.state IN ('candidate', 'shadow')
+       AND c.at = 'session_start' ORDER BY k`,
+    )
+    .all(c.ws, c.runtime)
+    .map((r) => str(r.k));
+  return keys
+    .flatMap((k) => cellsForAction(c.db, c.ws, c.runtime, k, c.now))
+    .filter(
+      (x) =>
+        (x.effective === 'candidate' || x.effective === 'shadow') &&
+        x.at === 'session_start' &&
+        x.level === 'context' &&
+        x.lesson.safety === 'safe' &&
+        rateOf(x) >= PROACTIVE_BASE_RATE,
+    );
+}
+
+/**
+ * P(A in this episode | this workspace, the prompt's intent), from the ledger's past episodes here
+ * (other sessions only). No prompt: the workspace's per-session rate of A, Laplace-smoothed. With
+ * one: the past episodes whose intent shares the most with it (terms weighted by idf over this
+ * workspace's intents), the share of them that ran A, smoothed toward the per-session rate (m = 2).
+ * ponytail: the last EPISODE_WINDOW episodes; no ledger tables reads as 0 (nothing up front).
+ */
+export function predictor(
+  db: DatabaseSync,
+  ws: string,
+  sid: string,
+  prompt?: string,
+): (actionKey: string) => number {
+  let eps: { id: string; sid: string; terms: Set<string> }[];
+  try {
+    eps = db
+      .prepare(
+        `SELECT id, session_id, intent FROM episodes WHERE workspace = ? AND session_id != ?
+         AND intent != '' ORDER BY started_lts DESC, id LIMIT ?`,
+      )
+      .all(ws, sid, EPISODE_WINDOW)
+      .map((r) => ({ id: str(r.id), sid: str(r.session_id), terms: termsOf(str(r.intent)) }));
+  } catch {
+    return () => 0;
+  }
+  const sessions = new Set(eps.map((e) => e.sid));
+  const q = prompt === undefined ? new Set<string>() : termsOf(prompt);
+  const df = new Map<string, number>();
+  for (const e of eps) for (const t of e.terms) if (q.has(t)) df.set(t, (df.get(t) ?? 0) + 1);
+  const sim = eps.map((e) =>
+    [...e.terms].reduce(
+      (n, t) => n + (q.has(t) ? Math.log(1 + eps.length / (df.get(t) ?? 1)) : 0),
+      0,
+    ),
+  );
+  const best = Math.max(0, ...sim);
+  const tier = best > 0 ? eps.filter((_, i) => (sim[i] ?? 0) >= best - 1e-9) : [];
+  const ran = db.prepare(
+    'SELECT DISTINCT episode_id, session_id FROM actions WHERE workspace = ? AND action_key = ?',
+  );
+  return (actionKey) => {
+    const rows = ran.all(ws, actionKey);
+    const inEp = new Set(rows.map((r) => str(r.episode_id)));
+    const inSession = new Set(rows.map((r) => str(r.session_id)));
+    const k = [...sessions].filter((s) => inSession.has(s)).length;
+    const pws = (k + 1) / (sessions.size + 2);
+    if (prompt === undefined || !tier.length) return pws;
+    return (tier.filter((e) => inEp.has(e.id)).length + 2 * pws) / (tier.length + 2);
+  };
+}
+
+function upfrontLine(c: Ctx, cell: CellView): string {
+  const l = cell.lesson;
+  const a = display(l.actionKey);
+  const r = fixText(c, l);
+  const act = l.resolutionKind === 'variant' ? `use \`${r}\` instead` : `run \`${r}\` first`;
+  return clip(
+    `[twice:${l.id}] In this repo, \`${a}\` failed with ${causeText(l)} in ${cell.baseRateHits} of the last ${cell.baseRateN} sessions that ran it; \`${r}\` fixed it in ${sessions(Math.max(1, cell.units))} (not yet verified). If this task runs \`${a}\`, ${act}.`,
+    2 * LINE_CHARS,
+  );
+}
+
+/** Unverified lessons predicted to matter in this episode, most likely failure first. */
+function predicted(c: Ctx, prompt?: string): Item[] {
+  const cells = upfrontLessons(c);
+  if (!cells.length) return [];
+  const p = predictor(c.db, c.ws, c.sid, prompt);
+  return cells
+    .map((cell) => ({ cell, p: p(cell.lesson.actionKey) }))
+    .filter((x) => x.p >= PREDICT_MIN)
+    .sort(
+      (x, y) =>
+        y.p * rateOf(y.cell) - x.p * rateOf(x.cell) || cmp(x.cell.lessonId, y.cell.lessonId),
+    )
+    .map(({ cell, p: pa }) => ({
+      id: cell.lessonId,
+      line: upfrontLine(c, cell),
+      match: cell.lesson.text,
+      lesson: cell,
+      predicted: pa,
+    }));
+}
+
+// ---------------------------------------------------------------------------------------------
 // SessionStart: the brief.
 
 function sessionStart(c: Ctx): HookOutput | undefined {
@@ -415,21 +540,22 @@ function sessionStart(c: Ctx): HookOutput | undefined {
     items.unshift({ id: p.id, line, match: p.text });
   }
   const ref = `start-${hex(c.now).slice(0, 12)}`;
-  const live: Item[] = [];
-  for (const it of items) {
-    if (shown.has(it.id)) continue;
-    if (it.lesson && holdout(c.sid, it.id)) {
+  const unheld = (xs: Item[]): Item[] =>
+    xs.filter((it) => {
+      if (shown.has(it.id)) return false;
+      if (!it.lesson || !holdout(c.sid, it.id)) return true;
       intervention(c, 'SessionStart', ref, it.id, {
         level: 'context',
         at: 'session_start',
         mode: 'holdout',
         message: it.line,
+        ...(it.predicted === undefined ? {} : { predicted: it.predicted }),
       });
-      continue;
-    }
-    live.push(it);
-  }
-  const out = pack(live, BRIEF_CHARS);
+      return false;
+    });
+  // No prompt yet: unverified lessons on the workspace's per-session rate of A, within the brief.
+  const guess = pack(unheld(predicted(c)), PREDICTED_CHARS, PREDICTED_ITEMS);
+  const out = pack([...unheld(items), ...guess], BRIEF_CHARS);
   for (const it of out) {
     spool(c, 'shown', it.id);
     intervention(c, 'SessionStart', ref, it.id, {
@@ -437,6 +563,7 @@ function sessionStart(c: Ctx): HookOutput | undefined {
       at: 'session_start',
       mode: 'live',
       message: it.line,
+      ...(it.predicted === undefined ? {} : { predicted: it.predicted }),
     });
   }
   return context(
@@ -504,14 +631,17 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
     .filter((x) => x.m >= 2)
     .sort((x, y) => y.m - x.m || x.it.line.length - y.it.line.length || cmp(x.it.id, y.it.id))
     .map((x) => x.it);
+  // Unverified lessons whose A this prompt predicts, after recall, in the same budget.
+  const guess = predicted(c, text).filter((it) => !shown.has(it.id) && !holdout(c.sid, it.id));
   const budget = PROMPT_CHARS - lines.reduce((n, l) => n + l.length + 1, 0);
-  for (const it of pack(items, budget, PROMPT_ITEMS)) {
+  for (const it of pack([...items, ...guess], budget, PROMPT_ITEMS)) {
     spool(c, 'shown', it.id);
     intervention(c, 'UserPromptSubmit', pid, it.id, {
       level: 'context',
       at: 'prompt',
       mode: 'live',
       message: it.line,
+      ...(it.predicted === undefined ? {} : { predicted: it.predicted }),
     });
     lines.push(it.line);
   }
