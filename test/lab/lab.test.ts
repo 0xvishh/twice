@@ -251,9 +251,11 @@ test('lab: a deny is written as Claude Code writes it, censored by the adapter, 
     .filter(Boolean)
     .map((l) => JSON.parse(l))
     .find((l) => l.message?.content?.[0]?.is_error === true);
-  assert.equal(line.message.content[0].content, reason);
+  // Claude Code 2.1.285 writes the reason under its hook-error header (verified live)
+  const written = `PreToolUse:Bash hook error: ${reason}`;
+  assert.equal(line.message.content[0].content, written);
   assert.equal(line.message.content[0].is_error, true);
-  const censored = events.find((e) => e.kind === 'tool_result' && e.payload.text === reason);
+  const censored = events.find((e) => e.kind === 'tool_result' && e.payload.text === written);
   assert.equal(censored?.features.outcome, 'censored');
   assert.ok(exp.actions.some((a) => a.outcome === 'censored'));
   assert.deepEqual([rec.steers, rec.steerOk, rec.occurrences[0]?.failures], [1, 1, 0]);
