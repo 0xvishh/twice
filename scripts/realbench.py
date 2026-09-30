@@ -132,7 +132,8 @@ def claude_env(cfg, home, tmp, ctr, extra=None):
     env.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(cfg), TMPDIR=str(tmp), IS_SANDBOX="1",
                CLAUDE_CODE_SHELL=str(ROOT / "scripts" / "realbench-bash"), RB_CTR=ctr,
                CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
-               DISABLE_AUTOUPDATER="1")
+               DISABLE_AUTOUPDATER="1", NODE_USE_ENV_PROXY="1",  # Node's fetch (hooks) ignores HTTPS_PROXY otherwise
+               NODE_OPTIONS="--disable-warning=UNDICI-EHPA")
     env.update(extra or {})
     return env
 
@@ -197,12 +198,20 @@ class Arm:
         sh("claude", "plugin", "marketplace", "add", str(self.plugin), env=env)
         sh("claude", "plugin", "install", plugin, "--scope", "user", env=env)
 
-    def settle(self, home):
+    def settle(self, cfg, env):
         """Waits until what the session sent the arm is stored, so the next task can recall it."""
         if self.name == "mem0":
             wait_procs("flush_worker", 900)
         if self.name == "supermemory":
+            # Its Stop hook is async, and `claude -p` exits without waiting for it: run the plugin's
+            # own capture with the same Stop input (it sends only what no earlier capture sent).
             wait_procs(str(PLUGINS / "claude-supermemory"), 120)
+            root = next(cfg.glob("plugins/cache/supermemory-plugins/supermemory/*"))
+            for t in cfg.glob("projects/*/*.jsonl"):
+                stop = {"session_id": t.stem, "transcript_path": str(t), "cwd": "/testbed", "hook_event_name": "Stop"}
+                p = subprocess.run(["node", str(root / "hooks" / "capture.js")], input=json.dumps(stop), text=True,
+                                   capture_output=True, env={**env, "CLAUDE_PLUGIN_ROOT": str(root)}, cwd=cfg)
+                log("  supermemory capture:", (p.stderr.strip() or p.stdout.strip())[-200:])
             wait_supermemory(self.tag)
         if self.name == "twice":
             wait_procs(str(self.twice / "dist"), 300)  # the detached derivation after Stop
@@ -283,7 +292,7 @@ def run_task(arm, inst, pos, o, run_dir):
         except subprocess.TimeoutExpired:
             err = "timeout"
     wall = time.time() - t0
-    arm.settle(home)
+    arm.settle(cfg, env)
     patch = sh("docker", "exec", ctr, "bash", "-c",
                "cd /testbed && git add -A && git diff --cached --text HEAD", check=False).stdout
     sh("docker", "rm", "-f", ctr, check=False)
