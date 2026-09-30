@@ -290,7 +290,7 @@ A pilot recording (seeds 11-16, 5 days, both systems) showed Supermemory writing
 
 ### E5: up-front context from a tentative lesson (dropped)
 
-A tentative lesson (one clean unit) spoke up front when the record showed A failing on ≥ 30% of ≥ 3 first attempts here. Repeat mistakes 0.54 → 0.54, S15 1.06 → 1.02, S5 1.23 → 1.25: no gain, reverted. The trace showed why: the lesson was there, but retracted.
+A tentative lesson (one clean unit) spoke up front when the record showed A failing on ≥ 30% of ≥ 3 first attempts here. Repeat mistakes 0.54 → 0.54, S15 1.06 → 1.02, S5 1.23 → 1.25: no gain, reverted. The trace showed why: the lesson was there, but retracted. Retested on top of E9 (after E6 removed that retraction): 0.52 → 0.51 (S15 1.01 → 0.97), and 0.74 → 0.73 at `--steer 0.5`, inside the noise; still not kept.
 
 ### E6: an unverified lesson's first followed failure is no verdict (kept)
 
