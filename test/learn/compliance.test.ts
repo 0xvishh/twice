@@ -496,7 +496,7 @@ function randomInput(seed: number) {
       unit: `b${i}`,
       lts: day(1 + i, 8),
       eventId: `b${i}`,
-      ...((hit: boolean) => ({ hit, ok: !hit }))(rnd() < 0.5),
+      hit: rnd() < 0.5,
     })),
     deliveries: Array.from({ length: Math.floor(rnd() * 12) }, (_, i) => delivery(rnd, i)),
     govs: [] as Gov[],

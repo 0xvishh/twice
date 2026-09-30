@@ -399,8 +399,7 @@ function exposuresOf(
   const out: ExposureRow[] = [];
   for (const ws of [...new Set(base.map((b) => b.workspace))].sort()) {
     const obs = base
-      // a first attempt that failed another way is censored: it could not show whether S holds
-      .filter((b) => b.workspace === ws && (b.hit || b.ok))
+      .filter((b) => b.workspace === ws)
       .sort((x, y) => (x.lts < y.lts ? -1 : x.lts > y.lts ? 1 : x.eventId < y.eventId ? -1 : 1))
       .slice(-BASE_RATE_UNITS)
       .map((b) => ({ hit: b.hit, args: args(b.eventId) }));

@@ -318,8 +318,6 @@ export interface BaseObs {
   lts: string;
   eventId: string;
   hit: boolean;
-  /** The first attempt passed (a miss that failed another way could not show S). */
-  ok: boolean;
 }
 
 function streamsOf(l: Lesson, ix: ActionIndex): string[] {
@@ -369,7 +367,6 @@ export function trialsOf(
       lts: x.lts,
       eventId: x.eventId,
       hit,
-      ok: x.outcome === 'ok',
     };
     const key = `${obs.cell}\0${obs.unit}`;
     const prev = firsts.get(key);
@@ -409,12 +406,8 @@ export function trialsOf(
         } else {
           firstSeen = true;
           // a first attempt that already is the fix (the variant A') has R done: not A untreated
-          if (
-            !rDone &&
-            !x.censored &&
-            !m.rShape(x) &&
-            (x.outcome === 'ok' || x.outcome === 'fail')
-          ) {
+          // one that failed another way could not show whether S holds: censored, not a miss
+          if (!rDone && !x.censored && !m.rShape(x) && (x.outcome === 'ok' || m.failS(x))) {
             first(x, m.failS(x));
           }
         }
