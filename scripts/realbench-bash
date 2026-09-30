@@ -1,0 +1,6 @@
+#!/bin/bash
+# Claude Code's shell for scripts/realbench.py (CLAUDE_CODE_SHELL): every Bash tool call runs in the
+# task's container ($RB_CTR), in the same directory. The repo (/testbed) and $TMPDIR (where Claude
+# Code keeps its cwd file) are mounted at the same paths on both sides; /etc/rb-env is the task's
+# environment (SWE-bench: the conda env its tests run in), sourced by every non-interactive shell.
+exec docker exec -i -e BASH_ENV=/etc/rb-env -w "$PWD" "$RB_CTR" /bin/bash "$@"

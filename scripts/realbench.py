@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""Real-agent continual benchmark (docs/REALBENCH.md): real Claude Code, headless, works through a
+stream of industry-benchmark tasks with one memory arm installed; the arm's store carries over from
+task to task, and each task is graded by the benchmark's own grader.
+
+    python3 scripts/realbench.py streams                        # write realbench/streams.json
+    python3 scripts/realbench.py run --stream swe-django --arm twice [--order 0] [--twice PATH|REF]
+    python3 scripts/realbench.py report [--stream swe-django]
+
+Arms (identical otherwise: model, tools, budgets, prompt, task order):
+  none         fresh every task
+  twice        `twice install` into the agent's Claude Code; its store ($TWICE_HOME) carries over
+  twice-off    the same hooks, the store reset every task (the channel without learning)
+  mem0         mem0's official Claude Code plugin against self-hosted mem0 (scripts/mem0-local.py)
+  supermemory  Supermemory's official Claude Code plugin (hosted; SUPERMEMORY_API_KEY)
+
+Only the arm's own store carries over: every task gets a fresh Claude Code config dir with auto
+memory off, a fresh copy of the repo, and a fresh container. Per task, everything is kept under
+$RB_DATA (default ~/realbench-data: stream-json transcript, session log, patch, grader report);
+the small per-task records land in realbench/<stream>/<arm>-o<order>.json.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "realbench"
+DATA = Path(os.environ.get("RB_DATA", Path.home() / "realbench-data"))
+SWE_PY = os.environ.get("RB_SWEBENCH_PY", "/opt/swebench-venv/bin/python")
+os.environ.setdefault("HF_HOME", str(DATA / "hf"))  # the dataset cache, where the agent's tools can't read
+MEM0_PY = os.environ.get("RB_MEM0_PY", "/opt/mem0-venv/bin/python")
+PLUGINS = DATA / "plugins"  # clones of the official plugins, pinned below
+SUPERMEMORY_PLUGIN = ("https://github.com/supermemoryai/claude-supermemory", "915aba1b8056ddb3630fa833973032ba6b788fdb")
+MEM0_PLUGIN = ("https://github.com/mem0ai/mem0", "94c3fe9f238f3dbf29c9ce98643bd71eb13077cd")
+MODELS = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
+ARMS = ("none", "twice", "twice-off", "mem0", "supermemory")
+TASK_PATH = "/opt/miniconda3/envs/testbed/bin:/opt/miniconda3/condabin:/opt/miniconda3/bin"  # SWE-bench images
+EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
+
+PROMPT = """<issue>
+{problem}
+</issue>
+
+The repository with this issue is checked out at /testbed, your working directory. Resolve the issue by editing the repository's non-test source files so that the described behavior is fixed. The environment is already set up: run Python and the project's tests from /testbed. When you are done, stop: the changes left in /testbed are your answer."""
+
+
+def sh(*cmd, check=True, **kw):
+    return subprocess.run(cmd, check=check, text=True, capture_output=True, **kw)
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# --- streams -------------------------------------------------------------------------------------
+
+def verified():
+    path = DATA / "swe-verified.json"
+    if not path.exists():
+        DATA.mkdir(parents=True, exist_ok=True)
+        sh(SWE_PY, "-c", "import sys, json; from datasets import load_dataset; "
+           "json.dump(list(load_dataset('SWE-bench/SWE-bench_Verified', split='test')), open(sys.argv[1], 'w'))",
+           str(path))
+    return {r["instance_id"]: r for r in json.load(open(path))}
+
+
+def cmd_streams(o):
+    """Per repo: its Verified tasks of the repo's most common version (one environment, the same
+    conventions throughout), in the order they were filed, the first --n."""
+    rows = verified().values()
+    streams = {}
+    for repo in o.repos.split(","):
+        rs = [r for r in rows if r["repo"].split("/")[1] == repo]
+        version = max({r["version"] for r in rs}, key=lambda v: sum(r["version"] == v for r in rs))
+        rs = sorted((r for r in rs if r["version"] == version), key=lambda r: r["created_at"])
+        streams[f"swe-{repo}"] = [r["instance_id"] for r in rs[: o.n]]
+    RESULTS.mkdir(exist_ok=True)
+    (RESULTS / "streams.json").write_text(json.dumps(streams, indent=1) + "\n")
+    print(json.dumps({k: len(v) for k, v in streams.items()}))
+
+
+def stream_order(stream, order):
+    ids = json.loads((RESULTS / "streams.json").read_text())[stream]
+    if order:
+        random.Random(order).shuffle(ids)
+    return ids
+
+
+# --- arms ----------------------------------------------------------------------------------------
+
+def twice_build(spec):
+    """A Twice checkout to install from: a path, or a git ref of this repo built in a worktree."""
+    path = Path(spec).resolve() if spec else ROOT
+    if not path.exists():
+        path = DATA / "twice-builds" / re.sub(r"[^\w.-]", "_", spec)
+        if not path.exists():
+            sh("git", "-C", str(ROOT), "fetch", "origin", spec, check=False)
+            ref = sh("git", "-C", str(ROOT), "rev-parse", "--verify", f"origin/{spec}", check=False).stdout.strip() or spec
+            sh("git", "-C", str(ROOT), "worktree", "add", "--detach", str(path), ref)
+            sh("pnpm", "install", "--frozen-lockfile", cwd=path)
+    if not (path / "dist" / "cli.js").exists() or spec is None:
+        sh("pnpm", "build", cwd=path)
+    commit = sh("git", "-C", str(path), "rev-parse", "HEAD").stdout.strip()
+    dirty = bool(sh("git", "-C", str(path), "status", "--porcelain", "--untracked-files=no").stdout.strip())
+    return path, commit + ("+dirty" if dirty else "")
+
+
+def plugin_clone(url, commit):
+    dest = PLUGINS / url.rsplit("/", 1)[1]
+    if not dest.exists():
+        sh("git", "clone", "--filter=blob:none", url, str(dest))
+    sh("git", "-C", str(dest), "checkout", "-q", commit)
+    return dest
+
+
+def claude_env(cfg, home, tmp, ctr, extra=None):
+    env = {k: os.environ[k] for k in ("PATH", "HTTPS_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS",
+                                      "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE") if k in os.environ}
+    # Claude Code pins its own PATH in the shell snapshot every command sources, so the task
+    # environment's bin dirs go first (they don't exist on this host).
+    env["PATH"] = f"{TASK_PATH}:{env['PATH']}"
+    env.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(cfg), TMPDIR=str(tmp), IS_SANDBOX="1",
+               CLAUDE_CODE_SHELL=str(ROOT / "scripts" / "realbench-bash"), RB_CTR=ctr,
+               CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+               DISABLE_AUTOUPDATER="1")
+    env.update(extra or {})
+    return env
+
+
+def settings(cfg):
+    """Every arm: file tools stay out of the harness's own data under /home (the dataset holds gold
+    patches). Claude Code applies these to Bash's paths too, so they name nothing the container uses."""
+    deny = ["Read(//home/**)", "Edit(//home/**)"]
+    (cfg / "settings.json").write_text(json.dumps({"permissions": {"deny": deny}}, indent=1))
+
+
+class Arm:
+    """Per-arm setup of one task's Claude Code, and what carries over between tasks."""
+
+    def __init__(self, name, run_dir, stream, twice_spec):
+        self.name, self.run_dir, self.stream = name, run_dir, stream
+        self.meta = {"arm": name}
+        if name.startswith("twice"):
+            self.twice, self.meta["twice_commit"] = twice_build(twice_spec)
+            self.meta["twice_path"] = str(self.twice)
+        if name == "supermemory":
+            self.plugin = plugin_clone(*SUPERMEMORY_PLUGIN)
+            self.tag = f"twice_rb_{run_dir.name}"
+            self.meta.update(plugin=SUPERMEMORY_PLUGIN, container_tag=self.tag)
+        if name == "mem0":
+            self.plugin = plugin_clone(*MEM0_PLUGIN)
+            self.port = 8765 + int(hashlib.sha256(run_dir.name.encode()).hexdigest(), 16) % 200
+            self.server = subprocess.Popen(
+                [MEM0_PY, str(ROOT / "scripts" / "mem0-local.py"), "--port", str(self.port),
+                 "--data", str(run_dir / "mem0-data")],
+                env={**os.environ, "MEM0_LLM_MODEL": os.environ.get("RB_MEM0_LLM", MODELS["sonnet"])},
+                stdout=open(run_dir / "mem0-local.log", "a"), stderr=subprocess.STDOUT)
+            self.meta.update(plugin=MEM0_PLUGIN, mem0_llm=os.environ.get("RB_MEM0_LLM", MODELS["sonnet"]))
+
+    def setup(self, cfg, home, tmp, ctr):
+        """Installs the arm into a fresh config dir; returns the env for `claude`."""
+        settings(cfg)
+        if self.name.startswith("twice"):
+            th = self.run_dir / "twice-home" if self.name == "twice" else tmp / "twice-home"
+            th.mkdir(parents=True, exist_ok=True)
+            sh("node", str(self.twice / "dist" / "cli.js"), "install", "--settings", str(cfg / "settings.json"))
+            return claude_env(cfg, home, tmp, ctr, {"TWICE_HOME": str(th)})
+        if self.name == "supermemory":
+            # HOME is the arm's own: the plugin keeps state in ~/.supermemory-claude. Tool calls are
+            # captured too (its documented includeTools), so it sees what the other arms see.
+            (home / ".supermemory-claude").mkdir(parents=True, exist_ok=True)
+            (home / ".supermemory-claude" / "settings.json").write_text(
+                json.dumps({"includeTools": ["Bash", "Edit", "MultiEdit", "Write", "Read", "Grep", "Glob"]}))
+            env = claude_env(cfg, home, tmp, ctr, {"SUPERMEMORY_CC_API_KEY": os.environ["SUPERMEMORY_API_KEY"],
+                                                    "SUPERMEMORY_REPO_TAG": self.tag})
+            self.plugin_install(env, "supermemory@supermemory-plugins")
+            return env
+        if self.name == "mem0":
+            env = claude_env(cfg, home, tmp, ctr, {"MEM0_API_KEY": "local", "MEM0_API_URL": f"http://127.0.0.1:{self.port}",
+                                                    "MEM0_TELEMETRY": "false", "MEM0_USER_ID": f"rb-{self.run_dir.name}",
+                                                    "MEM0_PROJECT_ID": f"rb-{self.run_dir.name}"})
+            self.plugin_install(env, "mem0@mem0-plugins")
+            return env
+        return claude_env(cfg, home, tmp, ctr)
+
+    def plugin_install(self, env, plugin):
+        sh("claude", "plugin", "marketplace", "add", str(self.plugin), env=env)
+        sh("claude", "plugin", "install", plugin, "--scope", "user", env=env)
+
+    def settle(self, home):
+        """Waits until what the session sent the arm is stored, so the next task can recall it."""
+        if self.name == "mem0":
+            wait_procs("flush_worker", 900)
+        if self.name == "supermemory":
+            wait_procs(str(PLUGINS / "claude-supermemory"), 120)
+            wait_supermemory(self.tag)
+        if self.name == "twice":
+            wait_procs(str(self.twice / "dist"), 300)  # the detached derivation after Stop
+
+    def close(self):
+        if self.name == "mem0":
+            self.server.terminate()
+
+
+def wait_procs(pattern, limit):
+    end = time.time() + limit
+    while time.time() < end and sh("pgrep", "-f", pattern, check=False).stdout.strip():
+        time.sleep(3)
+
+
+def wait_supermemory(tag, limit=600):
+    """Documents are `done` before their memories are extracted ("dreaming")."""
+    end = time.time() + limit
+    while time.time() < end:
+        req = urllib.request.Request("https://api.supermemory.ai/v3/documents/list", method="POST",
+                                     data=json.dumps({"containerTags": [tag], "limit": 50}).encode(),
+                                     headers={"Authorization": f"Bearer {os.environ['SUPERMEMORY_API_KEY']}",
+                                              "Content-Type": "application/json"})
+        try:
+            docs = json.loads(urllib.request.urlopen(req, timeout=30).read()).get("memories", [])
+        except Exception as e:  # noqa: BLE001 - the next task starts anyway; recorded in the log
+            log("supermemory list failed:", str(e)[:200])
+            return
+        if all(d.get("status") in ("done", "failed") and d.get("dreamingStatus") not in ("dreaming", "queued")
+               for d in docs):
+            return
+        time.sleep(10)
+
+
+# --- one SWE-bench task --------------------------------------------------------------------------
+
+def ensure_image(image):
+    if sh("docker", "image", "inspect", image, check=False).returncode:
+        sh("docker", "pull", f"mirror.gcr.io/{image}")  # Docker Hub rate-limits anonymous pulls
+        sh("docker", "tag", f"mirror.gcr.io/{image}", image)
+        sh("docker", "rmi", f"mirror.gcr.io/{image}")
+
+
+def run_task(arm, inst, pos, o, run_dir):
+    iid = inst["instance_id"]
+    task_dir = run_dir / f"{pos:02d}-{iid}"
+    shutil.rmtree(task_dir, ignore_errors=True)
+    slot = Path("/tmp/rb") / run_dir.name  # mounted into the container at the same path
+    shutil.rmtree(slot, ignore_errors=True)
+    cfg, home, tmp, repo = slot / "cfg", slot / "home", slot / "tmp", task_dir / "testbed"
+    for d in (cfg, home, tmp, task_dir):
+        d.mkdir(parents=True)
+    ensure_image(inst["image"])
+    ctr = f"rb-{run_dir.name}"
+    sh("docker", "rm", "-f", ctr, check=False)
+    c = sh("docker", "create", inst["image"]).stdout.strip()
+    sh("docker", "cp", f"{c}:/testbed", str(task_dir))
+    sh("docker", "rm", c)
+    sh("docker", "run", "-d", "--name", ctr, "-v", f"{repo}:/testbed", "-v", f"{slot}:{slot}",
+       inst["image"], "tail", "-f", "/dev/null")
+    # the task's environment for every shell: BASH_ENV for plain ones, profile.d for Claude Code's
+    # login-shell snapshot (whose PATH every later command restores)
+    sh("docker", "exec", ctr, "bash", "-c", "echo 'source /opt/miniconda3/etc/profile.d/conda.sh && "
+       "conda activate testbed' > /etc/rb-env && ln -s /etc/rb-env /etc/profile.d/zz-rb-env.sh")
+    env = arm.setup(cfg, home, tmp, ctr)
+    cmd = ["claude", "-p", PROMPT.format(problem=inst["problem_statement"]), "--model", MODELS[o.model],
+           "--output-format", "stream-json", "--verbose", "--include-hook-events", "--dangerously-skip-permissions",
+           "--disallowedTools", "WebFetch,WebSearch", "--max-turns", str(o.max_turns),
+           "--max-budget-usd", str(o.max_usd)]
+    # /testbed on this host is this task's copy, in a mount namespace of the agent's own
+    wrapped = ["unshare", "-m", "sh", "-c", f'mount --bind "{repo}" /testbed && cd /testbed && exec "$@"', "sh", *cmd]
+    t0 = time.time()
+    with open(task_dir / "agent.jsonl", "w") as out:
+        try:
+            p = subprocess.run(wrapped, env=env, stdout=out, stderr=subprocess.PIPE, text=True,
+                               stdin=subprocess.DEVNULL, timeout=o.timeout)
+            err = p.stderr[-2000:] if p.returncode else ""
+        except subprocess.TimeoutExpired:
+            err = "timeout"
+    wall = time.time() - t0
+    arm.settle(home)
+    patch = sh("docker", "exec", ctr, "bash", "-c",
+               "cd /testbed && git add -A && git diff --cached --text HEAD", check=False).stdout
+    sh("docker", "rm", "-f", ctr, check=False)
+    (task_dir / "patch.diff").write_text(patch)
+    for f in cfg.glob("projects/*/*.jsonl"):
+        shutil.copy(f, task_dir / f"session-{f.name}")
+    resolved, report = grade(inst, patch, run_dir.name, task_dir)
+    shutil.rmtree(repo, ignore_errors=True)
+    shutil.rmtree(slot, ignore_errors=True)
+    rec = {"pos": pos, "task": iid, "resolved": resolved, "patch_lines": patch.count("\n"),
+           "wall_s": round(wall, 1), "error": err, **metrics(task_dir / "agent.jsonl"), "report": report}
+    return rec
+
+
+def grade(inst, patch, run_id, task_dir):
+    """The official SWE-bench harness, one instance, in a fresh container of the same image."""
+    if not patch.strip():
+        return False, {"empty_patch": True}
+    preds = task_dir / "pred.json"
+    preds.write_text(json.dumps([{"instance_id": inst["instance_id"], "model_name_or_path": run_id,
+                                  "model_patch": patch}]))
+    p = sh(SWE_PY, "-m", "swebench.harness.run_evaluation", "-d", "SWE-bench/SWE-bench_Verified",
+           "-s", "test", "-i", inst["instance_id"], "-p", str(preds), "--run_id", run_id,
+           "--max_workers", "1", "--report_dir", str(task_dir), check=False, cwd=task_dir)
+    (task_dir / "grade.log").write_text(p.stdout[-20000:] + p.stderr[-20000:])
+    rep = task_dir / "logs" / "run_evaluation" / run_id / run_id / inst["instance_id"] / "report.json"
+    if not rep.exists():
+        return False, {"grader_error": True}
+    r = json.loads(rep.read_text())[inst["instance_id"]]
+    ts = r.get("tests_status", {})
+    return bool(r.get("resolved")), {k: {s: len(v) for s, v in ts.get(k, {}).items()} for k in ts}
+
+
+# --- metrics from the agent's stream-json ----------------------------------------------------------
+
+def failure_sig(tool, text, inp):
+    """A failed call's signature: the tool, the command's first word(s), the error's last line with
+    numbers, hex and paths blurred, so the same failure in another task matches."""
+    lines = [ln.strip() for ln in str(text).splitlines() if ln.strip() and not ln.startswith("Exit code")]
+    last = re.sub(r"0x[0-9a-f]+|\d+", "#", lines[-1] if lines else "")
+    last = re.sub(r"(/[\w.-]+)+", "<path>", last)[:120]
+    head = " ".join(str(inp.get("command", "")).split()[:2]) if tool == "Bash" else ""
+    return f"{tool}|{head}|{last}"
+
+
+def metrics(path):
+    calls, fails, first_edit, result, names, ctx = [], [], None, {}, {}, 0
+    for line in open(path):
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if e.get("type") == "result":
+            result = e
+        msg = e.get("message") if isinstance(e.get("message"), dict) else {}
+        for b in msg.get("content") if isinstance(msg.get("content"), list) else []:
+            if b.get("type") == "tool_use":
+                names[b["id"]] = (b["name"], b.get("input") or {})
+                edit = b["name"] in EDIT_TOOLS or (
+                    b["name"] == "Bash" and re.search(r"\bsed -i|\bpatch\b|\bgit apply", str(b.get("input"))))
+                if edit and first_edit is None:
+                    first_edit = len(calls)
+                calls.append(b["name"])
+            if b.get("type") == "tool_result" and b.get("is_error"):
+                tool, inp = names.get(b.get("tool_use_id"), ("?", {}))
+                text = b.get("content")
+                text = " ".join(x.get("text", "") for x in text) if isinstance(text, list) else text
+                fails.append(failure_sig(tool, text, inp))
+        if e.get("type") == "system" and e.get("subtype") == "hook_response":
+            ctx += len(str(e.get("output") or e.get("stdout") or ""))
+    usage = result.get("modelUsage") or {}
+    tokens = sum(u.get(k, 0) for u in usage.values() for k in ("inputTokens", "outputTokens",
+                                                                   "cacheReadInputTokens", "cacheCreationInputTokens"))
+    return {"tool_calls": len(calls), "explore_before_edit": len(calls) if first_edit is None else first_edit,
+            "edited": first_edit is not None, "failures": fails, "tokens": tokens,
+            "output_tokens": sum(u.get("outputTokens", 0) for u in usage.values()),
+            "cost_usd": round(result.get("total_cost_usd", 0), 4), "turns": result.get("num_turns"),
+            "stop": result.get("subtype"), "api_ms": result.get("duration_api_ms"), "hook_chars": ctx}
+
+
+# --- run a stream ----------------------------------------------------------------------------------
+
+def cmd_run(o):
+    insts = verified()
+    ids = stream_order(o.stream, o.order)[: o.tasks]
+    name = f"{o.stream}-{o.arm}-o{o.order}-{o.model}{o.tag}"
+    run_dir = DATA / "runs" / name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    out = RESULTS / o.stream / f"{o.arm}-o{o.order}-{o.model}{o.tag}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    state = json.loads(out.read_text()) if out.exists() else {"tasks": []}
+    done = {r["task"] for r in state["tasks"]}
+    if done and o.arm in ("twice", "mem0", "supermemory") and not o.resume:
+        sys.exit(f"{out} has {len(done)} tasks: --resume continues the stream (the store carries over), "
+                 f"or delete it and {run_dir} to start over")
+    arm = Arm(o.arm, run_dir, o.stream, o.twice)
+    state["meta"] = {**arm.meta, "stream": o.stream, "order": o.order, "model": MODELS[o.model],
+                     "max_turns": o.max_turns, "max_usd": o.max_usd, "timeout_s": o.timeout,
+                     "claude_code": sh("claude", "--version").stdout.strip(), "data": str(run_dir)}
+    try:
+        for pos, iid in enumerate(ids):
+            if iid in done:
+                continue
+            log(f"{name} [{pos + 1}/{len(ids)}] {iid}")
+            rec = run_task(arm, insts[iid], pos, o, run_dir)
+            log(f"  resolved={rec['resolved']} calls={rec['tool_calls']} ${rec['cost_usd']} {rec['wall_s']}s {rec['error'][:200]}")
+            state["tasks"].append(rec)
+            out.write_text(json.dumps(state, indent=1) + "\n")
+            if "usage limit" in rec["error"].lower() or "rate limit" in rec["error"].lower():
+                sys.exit("stopped on a usage or rate limit: rerun with --resume once it resets")
+    finally:
+        arm.close()
+
+
+# --- report ----------------------------------------------------------------------------------------
+
+def boot_ci(diffs, n=10000, seed=1):
+    if not diffs:
+        return (float("nan"),) * 3
+    rng = random.Random(seed)
+    means = sorted(sum(rng.choice(diffs) for _ in diffs) / len(diffs) for _ in range(n))
+    return sum(diffs) / len(diffs), means[int(0.025 * n)], means[int(0.975 * n)]
+
+
+def cmd_report(o):
+    for sdir in sorted(p for p in RESULTS.iterdir() if p.is_dir() and (not o.stream or p.name == o.stream)):
+        runs = {f.stem: json.loads(f.read_text()) for f in sorted(sdir.glob("*.json"))}
+        print(f"\n## {sdir.name}\n")
+        print("| run | n | resolved | tool calls | explore before edit | tokens (M) | cost $ | wall s | repeated failures (from earlier tasks) |")
+        print("|---|---|---|---|---|---|---|---|---|")
+        for name, r in runs.items():
+            ts, seen, rep = r["tasks"], set(), 0
+            for t in sorted(ts, key=lambda t: t["pos"]):
+                rep += sum(f in seen for f in t["failures"])
+                seen |= set(t["failures"])
+            n = len(ts)
+            if not n:
+                continue
+            avg = lambda k: sum(t[k] for t in ts) / n  # noqa: E731
+            print(f"| {name} | {n} | {sum(t['resolved'] for t in ts) / n:.1%} | {avg('tool_calls'):.1f} | "
+                  f"{avg('explore_before_edit'):.1f} | {avg('tokens') / 1e6:.2f} | {avg('cost_usd'):.2f} | "
+                  f"{avg('wall_s'):.0f} | {rep / n:.2f} |")
+        print("\nLearning curve (resolved, by position in the stream, windows of 5):\n")
+        for name, r in runs.items():
+            ts = sorted(r["tasks"], key=lambda t: t["pos"])
+            wins = [ts[i:i + 5] for i in range(0, len(ts), 5)]
+            print(f"- {name}: " + ", ".join(f"{w[0]['pos'] + 1}-{w[-1]['pos'] + 1}: {sum(t['resolved'] for t in w)}/{len(w)}" for w in wins))
+        print("\nPaired against the same order's `none` (mean difference per task, 95% bootstrap interval):\n")
+        for name, r in runs.items():
+            base = name.split("-o")[0].rsplit("-", 1)
+            ref = runs.get(name.replace(r["meta"]["arm"], "none", 1))
+            if not ref or ref is r:
+                continue
+            b = {t["task"]: t for t in ref["tasks"]}
+            pairs = [(t, b[t["task"]]) for t in r["tasks"] if t["task"] in b]
+            cells = []
+            for k, label in (("resolved", "resolved"), ("tool_calls", "tool calls"), ("tokens", "tokens"),
+                             ("cost_usd", "cost $"), ("explore_before_edit", "explore")):
+                m, lo, hi = boot_ci([float(x[k]) - float(y[k]) for x, y in pairs])
+                cells.append(f"{label} {m:+.3g} [{lo:+.3g}, {hi:+.3g}]")
+            print(f"- {name} vs none (n={len(pairs)}): " + "; ".join(cells))
+            del base
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("streams")
+    s.add_argument("--repos", default="django,sympy,scikit-learn")
+    s.add_argument("--n", type=int, default=15)
+    r = sub.add_parser("run")
+    r.add_argument("--stream", required=True)
+    r.add_argument("--arm", choices=ARMS, required=True)
+    r.add_argument("--order", type=int, default=0, help="0: chronological; k: seeded shuffle k")
+    r.add_argument("--tasks", type=int, default=15)
+    r.add_argument("--model", choices=MODELS, default="sonnet")
+    r.add_argument("--twice", help="Twice to install: a checkout path or a git ref (default: this checkout)")
+    r.add_argument("--max-turns", type=int, default=150)
+    r.add_argument("--max-usd", type=float, default=5.0)
+    r.add_argument("--timeout", type=int, default=2700)
+    r.add_argument("--tag", default="", help="suffix for the run's name")
+    r.add_argument("--resume", action="store_true")
+    p = sub.add_parser("report")
+    p.add_argument("--stream")
+    o = ap.parse_args()
+    {"streams": cmd_streams, "run": cmd_run, "report": cmd_report}[o.cmd](o)
+
+
+if __name__ == "__main__":
+    main()
