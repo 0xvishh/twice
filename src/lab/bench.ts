@@ -34,6 +34,8 @@ export interface Stat {
   hi: number;
   /** Seeds with a value. */
   n: number;
+  /** The per-seed values, in seed order (a run's metrics keep them for paired comparisons). */
+  values?: number[];
 }
 
 export const METRICS = [
@@ -338,11 +340,14 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
     metrics[name] = Object.fromEntries(
       METRICS.map(([id]) => [
         id,
-        stat(
-          perSeed.map((m) => m[id]),
-          id === 'transfer' ? Number.NEGATIVE_INFINITY : 0,
-          RATES.has(id) ? 1 : Number.POSITIVE_INFINITY,
-        ),
+        {
+          ...stat(
+            perSeed.map((m) => m[id]),
+            id === 'transfer' ? Number.NEGATIVE_INFINITY : 0,
+            RATES.has(id) ? 1 : Number.POSITIVE_INFINITY,
+          ),
+          values: perSeed.map((m) => m[id]),
+        },
       ]),
     ) as Record<MetricId, Stat>;
     firstHelp[name] = median((records[name] ?? []).flatMap((recs) => condStats(recs).firstHelp));
