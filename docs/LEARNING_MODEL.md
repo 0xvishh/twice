@@ -180,6 +180,8 @@ Revalidating is entered on any of:
 - a change to a file the lesson depends on (env snapshot)
 - for harness-tool lessons only, a major.minor runtime change
 
+A probe finding the condition absent is not on that list. An intermittent condition (S1, base rate ≈ 0.35) is correctly absent in most sessions, so counting absent probes against the lesson would keep bouncing it into revalidating. A `probe-absent` check treats nothing (§7): its session is an untreated base-rate observation and counts against the lesson only through the condition-looks-absent rule, which takes a run of absences improbable at the base rate, a share well above `1 − base_rate`. A probe that said absent before A failed with S anyway contradicts the probe, not the lesson: the session is a base-rate hit, and R's recovery supports the lesson. A probe that says present when A works without R is a false alarm, which pauses validation (§7) and says nothing about R.
+
 Tentative retracts to observed on its first followed_failure. Revalidating returns to active after 2 fresh supporting outcomes.
 
 **Up-front retraction (unverified lessons).** A candidate or shadow lesson's predictive up-front context (§7) is withdrawn on a followed failure, R failing after a delivery, the line ignored while A passed anyway, or the condition looking absent (above). It comes back once 2 fresh independent units support the lesson. A unit of support is an incident, or a followed success whose counterfactual failure was real: observed (post-failure) or probed (validate). R followed on an up-front line and A passing never saw the condition, and after a change it still "works", so it adds belief (`w_f = 2 × base_rate`) but no unit: it can neither form a cell nor lift a retraction.

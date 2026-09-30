@@ -73,6 +73,29 @@ mem0 would record roughly this from the assistant's own summary. Note there's no
 
 **No decay, no verification, no enforcement, no post-failure trigger.** These are exactly the mechanisms under test.
 
+### Real memory systems (mem0, Supermemory)
+
+The memory arm is our imitation, so a win over it is a win over a mem0-shaped baseline, not over mem0. `src/lab/external.ts` runs the real systems as two more arms, over their REST APIs (no SDKs), with the same hook contract and the same delivery as the memory arm: at most five "Relevant memories" lines, none repeated in a session.
+
+| arm | Stop | session start | prompt |
+|---|---|---|---|
+| mem0 | the session as chat messages to `POST /v3/memories/add/`; its LLM extracts and ADD/UPDATE/DELETEs | the workspace's newest memories (`POST /v3/memories/`, filtered by `cwd` metadata) | `POST /v3/memories/search/`, top 5 |
+| supermemory | the session as one document, `POST /v3/documents` | the profile for the workspace (`POST /v4/profile`, `cwd` metadata filter) | `POST /v4/search`, memories, top 5 |
+
+What they are sent is what the memory arm reads: the user's prompts verbatim and each tool call as "ran `x` → ok" or "→ failed: <error line>". Both ingest asynchronously; the arm waits at Stop until the add is processed, so the next session can retrieve it (generous: a real session may start sooner). Each seed gets its own namespace, `twice-lab-<tag>-s<seed>` (mem0 `user_id`, Supermemory `containerTag`), cleared before its first session and after its last.
+
+Their extraction is an LLM, so a run is **recorded once and replayed**: the lab stays deterministic, and a replay needs neither keys nor network.
+
+```sh
+MEM0_API_KEY=… SUPERMEMORY_API_KEY=… node src/cli.ts bench --arms none,memory,mem0,supermemory,twice \
+  --seeds 5 --days 30 --tapes lab-tapes --live      # records lab-tapes/<arm>/seed-<n>.jsonl
+node src/cli.ts bench --arms none,memory,mem0,supermemory,twice --seeds 5 --days 30 --tapes lab-tapes
+```
+
+`--live` sends the lab's simulated sessions (no real data) to both services. At 30 days a seed is about 270 sessions and 3 to 5 calls each, so 5 seeds is roughly 5,000 calls per system, plus the ingestion waits: expect an hour or more. A replay must use the recording's seeds, days and compliance (kept in `run.json`); a request that differs from the tape is a hook error. The bench prints pass criteria against every memory arm present, and for each arm the share of injected context lines that name a fix or instruction the world knows. Lines that name none go to `<tapes>/unrecognized-<arm>.txt`: an LLM that paraphrases a fix ("start Postgres first") gives the simulated agent nothing to run, so read them before trusting the numbers, and widen the advice registry for every arm alike if they name fixes in other words.
+
+Caveats: one recording is one sample of each system's LLM; mem0's event status endpoint isn't in its SDK, so without an event id the arm waits a fixed 3 s after an add; Supermemory's profile is not workspace-scoped unless its metadata filter applies to extracted memories.
+
 ## Scenario suite (ground truth)
 
 | # | Domain | Condition | Twice should |

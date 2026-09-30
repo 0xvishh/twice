@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { defaultRoot, findTranscripts, parseTranscript } from './adapters/claude-code.ts';
 import { defaultCodexRoot, findRollouts, parseRollout } from './adapters/codex.ts';
@@ -9,8 +9,17 @@ import { type GovKind, govern, lessons, Refused, status, teach } from './command
 import { writeSnapshot } from './hook.ts';
 import { installCommand } from './install.ts';
 import { deriveIncremental, rebuild, type Stats, stats } from './knowledge/index.ts';
+import { type ArmFactory, BUILTIN_ARMS } from './lab/arms.ts';
 import { renderBench, runBench } from './lab/bench.ts';
 import { runDemo } from './lab/demo.ts';
+import {
+  API,
+  apiKey,
+  EXTERNAL_ARMS,
+  EXTERNAL_FACTORIES,
+  type ExternalArm,
+  tapedClients,
+} from './lab/external.ts';
 import { COMPLIANCE } from './lab/world.ts';
 import { why } from './learn/index.ts';
 import { defaultLedgerPath, type Ledger, openLedger } from './ledger/index.ts';
@@ -44,7 +53,8 @@ Commands:
   uninstall            remove Twice's hooks from Claude Code's settings
   report               real compliance: what agents did with what Twice told them
 
-Everything runs locally; nothing leaves your machine.
+Everything runs locally; nothing leaves your machine, except \`bench --live\`, which sends the
+lab's simulated sessions (no real data) to mem0 and Supermemory to record their answers.
 
 Options:
   --path <dir>         transcripts root for scan and ingest (default: ~/.claude/projects)
@@ -59,6 +69,12 @@ Options:
   --settings <file>    install/uninstall: the Claude Code settings file to change
   --dry-run            install/uninstall: print what would change, write nothing
   --yes                teach without a terminal (recorded as a candidate, not as you)
+  --arms <a,b,..>      bench: none, memory, mem0, supermemory, oracle, twice
+                       (default: none,memory,twice)
+  --tapes <dir>        bench: recorded mem0/Supermemory answers (needed for those arms)
+  --live               bench: record new tapes from the real APIs (MEM0_API_KEY,
+                       SUPERMEMORY_API_KEY); without it, the tapes are replayed
+  --tag <name>         bench --live: remote namespace tag (default: lab)
   -v, --version
   -h, --help`;
 
@@ -80,6 +96,10 @@ const { values, positionals } = parseArgs({
     state: { type: 'string' },
     all: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
+    arms: { type: 'string', default: 'none,memory,twice' },
+    tapes: { type: 'string' },
+    live: { type: 'boolean', default: false },
+    tag: { type: 'string', default: 'lab' },
     version: { type: 'boolean', short: 'v' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -174,12 +194,71 @@ if (values.version) {
   const preset = compliance as 'equal' | 'realistic';
   const steer = values.steer === undefined ? undefined : Number(values.steer);
   if (steer !== undefined && !(steer >= 0 && steer <= 1)) fail('--steer must be in [0, 1]');
-  const result = await runBench({
-    arms: ['none', 'memory', 'twice'],
+  const days = int(values.days, 'days');
+  const names = values.arms.split(',').map((x) => x.trim());
+  const external = names.filter((a): a is ExternalArm =>
+    (EXTERNAL_ARMS as readonly string[]).includes(a),
+  );
+  for (const a of names) {
+    if (!BUILTIN_ARMS[a] && !external.includes(a as ExternalArm)) fail(`unknown arm ${a}`);
+  }
+  // A recording's settings, --steer included, must match its replay.
+  const run = {
     seeds,
-    days: int(values.days, 'days'),
+    days,
+    compliance,
+    ...(steer === undefined ? {} : { steer }),
+    tag: values.tag,
+  };
+  let tag = values.tag;
+  if (external.length) {
+    const dir = values.tapes ?? fail(`--tapes <dir> is needed for ${external.join(', ')}`);
+    const meta = join(dir, 'run.json');
+    if (values.live) {
+      for (const a of external) {
+        if (!apiKey(a)) fail(`recording ${a} needs ${API[a].env} in the environment`);
+        if (existsSync(join(dir, a)))
+          fail(`${join(dir, a)} exists: record to a new --tapes directory`);
+      }
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(meta, `${JSON.stringify(run, null, 2)}\n`);
+    } else {
+      const rec = existsSync(meta) ? JSON.parse(readFileSync(meta, 'utf8')) : undefined;
+      if (!rec) fail(`no recording in ${dir}: record one with --live`);
+      const { tag: t, ...want } = rec;
+      const { tag: _, ...got } = run;
+      if (JSON.stringify(want) !== JSON.stringify(got)) {
+        fail(
+          `${dir} was recorded with ${JSON.stringify(want)}; this run is ${JSON.stringify(got)}`,
+        );
+      }
+      tag = t;
+    }
+  }
+  const http = values.tapes
+    ? tapedClients(values.tapes, values.live ? 'record' : 'replay')
+    : undefined;
+  const arms = names.map((a): string | ArmFactory =>
+    http && external.includes(a as ExternalArm)
+      ? EXTERNAL_FACTORIES[a as ExternalArm]({ tag, http })
+      : a,
+  );
+  const result = await runBench({
+    arms,
+    seeds,
+    days,
     compliance: steer === undefined ? preset : { ...COMPLIANCE[preset], steer },
   });
+  if (values.tapes && external.length) {
+    // lines no fix or instruction in the world matches: review them by hand for paraphrases
+    for (const a of external) {
+      const counts = new Map<string, number>();
+      for (const r of (result.records[a] ?? []).flat())
+        for (const x of r.items) if (x.text) counts.set(x.text, (counts.get(x.text) ?? 0) + 1);
+      const lines = [...counts].sort((x, y) => y[1] - x[1]).map(([t, n]) => `${n}\t${t}`);
+      writeFileSync(join(values.tapes, `unrecognized-${a}.txt`), `${lines.join('\n')}\n`);
+    }
+  }
   const { records: _, ...summary } = result;
   console.log(values.json ? JSON.stringify(summary, null, 2) : renderBench(result));
 } else if (cmd === 'why') {
