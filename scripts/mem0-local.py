@@ -59,11 +59,16 @@ def claude(messages, json_only):
     prompt = "\n\n".join(f"{m['role']}: {m['content']}" for m in messages if m["role"] != "system")
     cmd = ["claude", "-p", "--no-session-persistence", "--tools", "", "--model", MODEL,
            "--output-format", "json", "--system-prompt", system or "You are a helpful assistant."]
-    for attempt in range(3):
+    # Rate and concurrency limits pass in a minute or two: wait them out rather than fail the add
+    # (a failed add is a session mem0 never saw, recorded on the tape as a loss for mem0).
+    for attempt in range(8):
         out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, cwd=SCRATCH, timeout=180)
         try:
             r = json.loads(out.stdout)
-            if not r.get("is_error"):
+            if r.get("is_error"):
+                print(f"claude -p error (attempt {attempt + 1}): {r.get('api_error_status')} "
+                      f"{str(r.get('result'))[:200]}", flush=True)
+            else:
                 text = r.get("result", "")
                 if DEBUG:
                     print(f"--- system:\n{system[-1500:]}\n--- prompt:\n{prompt[-1500:]}\n--- reply:\n{text}", flush=True)
@@ -71,8 +76,8 @@ def claude(messages, json_only):
                 return m.group(1).strip() if m else text.strip()
         except json.JSONDecodeError:
             pass
-        time.sleep(2 ** attempt)
-    raise RuntimeError(f"claude -p failed: {out.stderr[-300:] or out.stdout[-300:]}")
+        time.sleep(min(120, 5 * 2 ** attempt))
+    raise RuntimeError(f"claude -p failed: {out.stderr[-300:] or out.stdout[:300]}")
 
 
 def config(ns):

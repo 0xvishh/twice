@@ -59,7 +59,8 @@ export const API: Record<
     env: '',
     auth: () => 'none',
     // its add runs mem0's LLM calls before it answers (the platform queues them): minutes, not 30 s
-    timeoutMs: 600_000,
+    // (the server waits out LLM rate limits too)
+    timeoutMs: 1_800_000,
   },
   supermemory: {
     base: 'https://api.supermemory.ai',
