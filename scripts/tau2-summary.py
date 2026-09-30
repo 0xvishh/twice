@@ -43,12 +43,14 @@ for arm, rs in runs.items():
     ev = per_task(rs, "eval")
     st = per_task(rs, "stream")
     row = f"{arm:<14}{len(ev):>6}{(mean(sum(v) for v in st.values()) if st else float('nan')):>8.2f}"
-    row += "".join(f"{mean(passk(v, k) for v in ev.values()):>9.3f}" for k in (1, 2, 3, 4))
+    row += "".join(f"{mean([x for x in (passk(v, k) for v in ev.values()) if x == x] or [float('nan')]):>9.3f}" for k in (1, 2, 3, 4))
     for k in (1, 4):
         diffs = [passk(ev[t], k) - passk(base[t], k) for t in ev if t in base]
+        diffs = [x for x in diffs if x == x]
         if arm == "none" or len(diffs) < 2:
             row += f"{'':>22}"
             continue
-        h = 2.26 * stdev(diffs) / math.sqrt(len(diffs)) if len(diffs) <= 10 else 1.96 * stdev(diffs) / math.sqrt(len(diffs))
+        t95 = [12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26][min(len(diffs), 10) - 2]
+        h = t95 * stdev(diffs) / math.sqrt(len(diffs))
         row += f"   {mean(diffs):+.3f} [{mean(diffs) - h:+.2f}, {mean(diffs) + h:+.2f}]"
     print(row)

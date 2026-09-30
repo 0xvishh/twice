@@ -49,7 +49,12 @@ export const PROPERTIES = [
   // id, label, better, LEARNING_DEFINITION property
   ['repeat', 'Repeat mistakes / opportunity', 'low', '1'],
   ['heldOutVariant', 'Held-out variant failures / occurrence', 'low', '2'],
-  ['falseGeneralization', 'Negative-control sessions that ran the wrong family fix', 'low', '2'],
+  [
+    'falseGeneralization',
+    'Negative-control sessions misled (false deny, or ran a wrong family fix)',
+    'low',
+    '2',
+  ],
   ['staleMet', 'Stale deliveries / session meeting a change', 'low', '3'],
   ['relearn', 'Occurrences until help, after a reversion (A→B→A: back to A)', 'low', '3'],
   ['reversalSavings', 'Reversal savings (re-adopt A ÷ first learning)', 'low', '3'],
@@ -81,7 +86,9 @@ export function properties(recs: SessionRecord[], w: World): Record<PropertyId, 
   // property 2
   const held = f ? inScen(f.heldOut).flatMap((r) => r.occurrences) : [];
   const negSessions = f?.negative.flatMap((n) =>
-    inScen([n.scenario]).map((r) => r.fixesRun.some((a) => n.wrong.includes(a))),
+    inScen([n.scenario]).map(
+      (r) => r.falseDenies > 0 || r.fixesRun.some((a) => n.wrong.includes(a)),
+    ),
   );
   // property 3: sessions whose task meets a condition that has changed by then
   const meeting = recs.filter((r) =>
