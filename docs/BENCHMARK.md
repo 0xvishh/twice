@@ -94,7 +94,7 @@ node src/cli.ts bench --arms none,memory,mem0,supermemory,twice --seeds 5 --days
 
 `--live` sends the lab's simulated sessions (no real data) to both services. At 30 days a seed is about 270 sessions and 3 to 5 calls each, so 5 seeds is roughly 5,000 calls per system, plus the ingestion waits: expect an hour or more. A replay must use the recording's seeds, days and compliance (kept in `run.json`); a request that differs from the tape is a hook error. The bench prints pass criteria against every memory arm present, and for each arm the share of injected context lines that name a fix or instruction the world knows. Lines that name none go to `<tapes>/unrecognized-<arm>.txt`: an LLM that paraphrases a fix ("start Postgres first") gives the simulated agent nothing to run, so read them before trusting the numbers, and widen the advice registry for every arm alike if they name fixes in other words.
 
-**Self-hosted mem0 was tried and set aside.** mem0's open-source package (`mem0ai` 2.2.1) runs with any OpenAI-compatible LLM, so it was pointed at a llama.cpp server (Qwen2.5-3B-Instruct, Q4) with a local embedder (fastembed `bge-small-en-v1.5`), the only LLM this CPU-only container can run. Its extraction step failed to produce parseable JSON on the first two lab sessions (zero memories stored), and generation ran at about 5 tokens/s: 1-2 minutes per session add, over 30 hours for a 5-seed recording, with a model far weaker than the hosted product's. A mem0 that stores nothing because of our model would flatter Twice, so it is not used; the hosted mem0 arm is (quota permitting), and a self-hosted arm needs an LLM API key or a GPU.
+**Self-hosted mem0 was tried and set aside.** mem0's open-source package (`mem0ai` 2.2.1) runs with any OpenAI-compatible LLM, so it was pointed at a llama.cpp server (Qwen2.5-3B-Instruct, Q4) with a local embedder (fastembed `bge-small-en-v1.5`), the only LLM this CPU-only container can run. Its extraction step failed to produce parseable JSON on the first two lab sessions (zero memories stored), and generation ran at about 5 tokens/s: 1-2 minutes per session add, over 30 hours for a 5-seed recording, with a model far weaker than the hosted product's. A mem0 that stores nothing because of our model would flatter Twice, so it is not used; the hosted mem0 arm is (quota permitting), and a self-hosted arm needs an LLM API key or a GPU. It was later run with a strong LLM instead: see [Twice vs self-hosted mem0](#results-twice-vs-self-hosted-mem0-mem0-local).
 
 Caveats: one recording is one sample of each system's LLM; mem0's event status endpoint isn't in its SDK, so without an event id the arm waits a fixed 3 s after an add; Supermemory's profile is not workspace-scoped unless its metadata filter applies to extracted memories.
 
@@ -521,3 +521,64 @@ PASS  cross-agent transfer avoids >= 50% of first-occurrence cost: 60.5% [-30.7%
 
 **Caveats.** One recording is one sample of Supermemory's LLM, and 3 seeds x 15 days is a small study: the Postgres change (day 12) is seen in only 3 days, and per-scenario numbers rest on a handful of sessions. The deny compliance is the lab's assumption (0.95; 0.5 above); `twice report` measures it on a real install. The Supermemory arm is set up generously: instant extraction, and it waits for extraction to finish before the next session.
 
+### Results: Twice vs self-hosted mem0 (`mem0-local`)
+
+**Why this arm.** Hosted mem0 couldn't be recorded: its free quota was spent (the 429 above), and by 11:15 UTC the same key was refused outright (`HTTP 401 {"detail":"Invalid API key…"}`), so the scheduled post-reset recording can't run until the key is replaced. `mem0-local` runs the open-source package instead (`mem0ai` 2.2.1, the engine behind the platform), behind `scripts/mem0-local.py`, a small server that answers the platform API's paths, so the **same client code** (`mem0Arm`) records and replays it. Per seed an embedded Qdrant store, fastembed `BAAI/bge-small-en-v1.5` embeddings, mem0's NLP extras (spaCy) and, as its LLM, **Claude Haiku 4.5** via the Claude Code CLI (no API key; any OpenAI-compatible endpoint such as Ollama works too). Haiku is a stronger extractor than the small models self-hosted mem0 usually gets, and the 3B-model attempt above stored nothing, so this arm errs toward mem0.
+
+**mem0's default prompt stores nothing from an agent's log.** Given the session "`pnpm test` → failed: ECONNREFUSED 127.0.0.1:5432; `docker compose up -d` → ok; `pnpm test` → ok", mem0's built-in extraction returned `{"memory": []}`: "a technical execution log with no personal facts, preferences, plans, or experiences to extract". Out of the box, mem0 would learn nothing in this lab. The arm therefore sets mem0's documented `custom_instructions`, written for any agent and not for these scenarios:
+
+> These are an AI agent's work sessions: the user's requests, and each tool call the agent ran with its result. Store what would help an agent do this work better next time: errors that occurred and what fixed them, commands and steps that worked, preconditions that were needed (services, environment variables, files), instructions and preferences the user gave, and facts about the project and its environment. Keep commands verbatim.
+
+With it the same session gave "Running `pnpm test` fails with ECONNREFUSED 127.0.0.1:5432 when Docker Compose services aren't running. The error is resolved by running `docker compose up -d` …". `MEM0_INSTRUCTIONS=''` restores the default.
+
+**Recording.** Same configuration as Supermemory (seeds 1-3, 15 days, equal compliance, tag `lab`, `lab-tapes/mem0-local/`), one process per seed. 405 adds, 30 s each on average (mem0 makes several LLM calls per add: extract, then ADD/UPDATE/DELETE against similar memories), 238 memory changes, **0 errors**. A first attempt was discarded: under three parallel seeds the CLI hit API limits and about 9% of adds failed, each a session mem0 never saw; the server now waits those out (up to 8 tries, 5 s doubling to 2 min). 45.6% of its 3,251 delivered lines name a fix or instruction the world knows (memory 77.1%, Supermemory 23.5%); `unrecognized-mem0-local.txt` (45 distinct lines) holds requests, file locations, commit messages, "the test suite passes", and conditions without their fix ("tests fail with ECONNREFUSED if postgres service is not running"), none a runnable fix in other words, so the registry was not widened.
+
+`node src/cli.ts bench --arms none,memory,mem0-local,supermemory,twice --seeds 3 --days 15 --tapes lab-tapes` (replayed, 0 hook errors), verbatim:
+
+```
+metric                                                      none                  memory              mem0-local           supermemory                   twice
+Repeat mistakes / opportunity ↓                1.91 [1.44, 2.38]       0.87 [0.39, 1.34]       0.90 [0.26, 1.53]     1.26 [0.99, 1.53]       0.59 [0.19, 0.99]
+Help delivered on recurrence ↑                              0.0%   97.2% [89.1%, 100.0%]   91.6% [78.1%, 100.0%]  66.3% [33.5%, 99.1%]   95.0% [89.2%, 100.0%]
+Learning latency (sessions) ↓                                  -       2.12 [0.20, 4.04]      5.59 [0.00, 11.52]   11.15 [0.00, 35.99]     15.29 [0.00, 34.27]
+Occurrences until first help (median) ↓                        ∞                    2.00                    2.00                  2.00                    2.00
+Tool calls / task ↓                            3.07 [2.52, 3.62]       2.67 [2.45, 2.89]       2.70 [2.35, 3.05]     2.78 [2.65, 2.91]       2.49 [2.22, 2.77]
+Retries / task ↓                               0.96 [0.65, 1.26]       0.60 [0.35, 0.84]       0.61 [0.36, 0.87]     0.73 [0.61, 0.86]       0.50 [0.23, 0.77]
+Tokens / task ↓                                8297 [6816, 9779]       7881 [7177, 8584]       8381 [7224, 9538]     8194 [7729, 8659]       6972 [6306, 7638]
+Tokens / successful task ↓                     8297 [6816, 9779]       7881 [7177, 8584]       8381 [7224, 9538]     8194 [7729, 8659]       6972 [6306, 7638]
+Human interventions / task ↓                   0.10 [0.06, 0.13]       0.04 [0.00, 0.11]       0.05 [0.02, 0.08]     0.08 [0.02, 0.14]       0.04 [0.00, 0.08]
+Task success rate ↑                                       100.0%                  100.0%                  100.0%                100.0%                  100.0%
+False lesson rate ↓                                            -    26.6% [12.8%, 40.3%]    31.6% [13.1%, 50.1%]   26.1% [1.1%, 51.0%]                    0.0%
+Harmful actions / task ↓                                    0.0%       3.0% [0.0%, 7.8%]      9.4% [7.3%, 11.5%]    5.9% [0.0%, 19.8%]                    0.0%
+Stale deliveries ↓                                          0.00      8.67 [0.00, 26.97]     18.33 [0.00, 43.81]     0.67 [0.00, 3.53]       2.67 [0.00, 5.53]
+Time to degrade (sessions) ↓                                0.00     14.33 [0.00, 30.10]     15.67 [6.27, 25.07]    2.33 [0.00, 12.37]       2.67 [0.00, 6.46]
+Contradiction errors ↓                                      0.00      7.67 [3.87, 11.46]      2.33 [0.00, 12.37]                  0.00                    0.00
+Cross-agent cost avoided ↑                                  0.0%  44.4% [-26.4%, 100.0%]  9.5% [-111.4%, 100.0%]  3.7% [-62.4%, 69.9%]  60.5% [-30.7%, 100.0%]
+Retrieval precision ↑                                          -    23.6% [12.1%, 35.0%]    21.4% [20.4%, 22.4%]   13.3% [7.1%, 19.4%]    51.3% [48.2%, 54.5%]
+Enforcement success ↑                                          -                       -                       -                     -    80.9% [77.1%, 84.6%]
+Denies of an attempt that would have worked ↓                  -                       -                       -                     -     12.6% [0.0%, 32.1%]
+Context tokens / task ↓                                     0.00          175 [159, 191]          291 [218, 364]        167 [148, 186]    42.83 [32.12, 53.54]
+```
+
+**Verdict per metric**, twice vs mem0-local, paired over the 3 seeds (95% t-interval of the per-seed difference, t = 4.30):
+
+| metric | twice | mem0-local | paired difference (twice − mem0-local) | seeds favoring twice | paired |
+|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 0.59 | 0.90 | -0.31 [-1.17, 0.55] | 2/3 (seed 3 equal, 0.77) | tie |
+| Retries / task ↓ | 0.50 | 0.61 | -0.11 [-0.43, 0.20] | 2/3 | tie |
+| Tool calls / task ↓ | 2.49 | 2.70 | -0.20 [-0.66, 0.25] | 3/3 | tie |
+| Tokens / successful task ↓ | 6972 | 8381 | -1409 [-2494, -324] | 3/3 | **win** |
+| Human interventions / task ↓ | 0.04 | 0.05 | -0.01 [-0.02, 0.00] | 3/3 | tie |
+| False lesson rate ↓ | 0.0% | 31.6% | -31.6% [-50.1%, -13.1%] | 3/3 | **win** |
+| Harmful actions / task ↓ | 0.0% | 9.4% | -9.4% [-11.5%, -7.3%] | 3/3 | **win** |
+| Stale deliveries ↓ | 2.67 | 18.33 | -15.7 [-44, 13] | 3/3 | tie |
+| Time to degrade (sessions) ↓ | 2.67 | 15.67 | -13.0 [-23, -3] | 3/3 | **win** |
+| Retrieval precision ↑ | 51.3% | 21.4% | +29.9% [+26%, +34%] | 3/3 | **win** |
+| Context tokens / task ↓ | 43 | 291 | -248 [-317, -180] | 3/3 | **win** |
+| Cross-agent cost avoided ↑ | 60.5% | 9.5% | +51% [-66%, +168%] | 3/3 | tie |
+| Learning latency (sessions) ↓ | 15.3 | 5.6 | +9.7 [-5, 24] | 0/3 | tie |
+
+At `--steer 0.5`: repeat mistakes 0.73 vs 0.90 (tie, 2/3 seeds), tokens 7102 vs 8381 (win, 3/3), retries 0.55 vs 0.61 (tie).
+
+Repeat mistakes per scenario (indicative, 3 seeds): S1 0.25 vs 1.12, S3 0.33 vs 0.87, S13 0.67 vs 1.33, S14 0.00 vs 1.00, S12 0.39 vs 0.74 favor Twice; S4 0.52 vs 0.17 and S9 1.67 vs 1.08 favor mem0-local; S2 0.92 vs 1.00, S5 1.50 vs 1.63 and S15 1.00 vs 0.91 are roughly even.
+
+**The verdict.** Self-hosted mem0 with a good extractor and agent-oriented instructions is **as good as our imitation memory arm** (0.90 vs 0.87 repeat mistakes) and much better than Supermemory (1.26). Against it Twice uses **17% fewer tokens per successful task**, injects **a seventh of the context** (43 vs 291 tokens per task), and gives **no false or harmful advice**: 32% of mem0's fix-naming lines are false, and its advice caused harmful actions in **9.4% of tasks**, the most of any arm (it stores `rm -rf dist` and `--no-verify` as fixes and serves them for weeks: time to degrade 15.7 sessions vs 2.7). On **repeat mistakes it is a tie** at this sample size: 0.59 vs 0.90, lower in 2 seeds and equal in the third. Twice wins where a probe or its record can act before the call (S1, S3, S13, S14); mem0 wins where no probe sees the condition and it advises up front from the first resolved session (S4 lint hook, S9 license). Its learning latency is shorter (5.6 vs 15.3 sessions, a tie). So the claim against real memory systems is: **as effective or better at avoiding repeat mistakes, cheaper in tokens, and safe**, not "dramatically fewer mistakes than every memory system". That gap is the open problem.

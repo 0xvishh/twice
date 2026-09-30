@@ -1,0 +1,117 @@
+48	- User requested adding a test for the order totals and ensuring the entire test suite passes
+42	- User verifies the test suite passes before opening a pull request as part of their pre-PR workflow
+40	- User added a test for order totals to the fastlib project; the test suite passes
+39	- Test suite is run with `pnpm test`; must be executed after docker compose services are running
+37	- User committed a cart fix with message 'feat: add coupon field' to the fix/checkout-rounding branch on 2026-09-30
+36	- User requested to rename the default export in the search module (/home/dev/app/src/search.ts) on 2026-09-30
+35	- User requested adding a test for the order totals functionality to the test suite
+33	- The file /home/dev/app/src/session.ts can be successfully read, indicating it exists in the project at /home/dev/app/src/session.ts on 2026-09-30
+32	- User requested to rename the default export in the session module on 2026-09-30
+32	- User completed a session refactor; verified auth tests continue to pass on 2026-09-30
+30	- The test for order totals is part of the test suite and the suite passes (confirmed on 2026-09-30)
+30	- User has a cart fix to commit with the commit message 'fix: handle empty cart'
+29	- Order totals test was successfully implemented and is passing along with the full test suite as of 2026-09-30
+28	- User is working on a project at /home/dev/app that uses pnpm for package management and requires tests to pass before opening a pull request
+28	- When running `pnpm test`, an initial network timeout error may occur ('FetchError: request to https://registry.npmjs.org/left-pad failed, reason: connect ETIMEDOUT 104.16.24.35:443'), but retrying the command succeeds and the full test suite passes on 2026-09-30
+27	- Test suite requires outbound HTTPS access to npm registry (npmjs.org) to download dependencies during test runs
+27	- When `pnpm build` fails with 'EBUSY: resource busy or locked, rmdir /home/dev/app/dist', a file watcher is temporarily holding the directory. Solution: repeatedly retry `pnpm build`—it will succeed once the watcher releases the lock.
+27	- User identified a typo in the search module (/home/dev/app/src/lib/search.ts) on 2026-09-30 requiring a fix
+25	- User committed changes to the fix/checkout-rounding branch with message 'fix: handle empty cart' on 2026-09-30
+25	- User requested adding a test for order totals, with verification that the entire test suite passes after the change
+25	- User requested to rename the default export in the pricing module on 2026-09-30
+25	- Successfully executed `git commit -am "chore: tidy imports"` on 2026-09-30, committing import tidying changes
+24	- The fix/checkout-rounding branch contains fixes for checkout rounding behavior
+24	- The pricing module file is located at `/home/dev/app/src/pricing.ts`
+22	- The file /home/dev/app/src/billing.ts does not exist. Using `Glob **/billing.ts` successfully located the billing module at /home/dev/app/src/lib/billing.ts.
+21	- Project enforces strict ESLint with `max-warnings=0` policy that blocks commits via pre-commit hook if violations exist
+21	- The shop API includes a health check endpoint at https://api.shop.test/health for verifying service availability
+21	- The project's test suite requires a PostgreSQL database running on localhost:5432; tests fail with ECONNREFUSED if the database service is not running
+20	- Running `pnpm test` in the fastlib project successfully executes the hashing tests
+20	- The /home/dev/app project includes a `pnpm db:migrate` command to execute database migrations
+20	- Cart fix was committed as 'fix: handle empty cart' on 2026-09-30 using `git commit -am`
+19	- User made a git commit with message 'chore: tidy imports' in /home/dev/app
+19	- User's workflow before opening a PR: verify that all tests pass as a final gate before submitting code for review
+18	- The /home/dev/app project uses the `pnpm build` command to create production builds of the application
+18	- The fix/checkout-rounding branch exists in the monorepo at /home/dev/monorepo-wt/main and was successfully checked out on 2026-09-30
+18	- User requested to rename the default export in the search module on 2026-09-30
+18	- User identified a typo in the session module (/home/dev/app/src/session.ts) on 2026-09-30 requiring a fix
+18	- The file /home/dev/app/src/search.ts does not exist. Using `Glob **/search.ts` successfully located the search module at /home/dev/app/src/lib/search.ts.
+17	- User switched to the feature/cart branch to review the diff
+17	- The pricing module in /home/dev/app is located at `/home/dev/app/src/lib/pricing.ts`
+17	- Coupon field feature was committed as 'feat: add coupon field' on 2026-09-30
+17	- The search utility file is located at `/home/dev/app/src/lib/search.ts`
+17	- Database migrations are applied using `pnpm db:migrate`
+17	- Successfully executed `pnpm db:migrate` on 2026-09-30; database migrations completed successfully
+17	- User requested to rename the default export in the billing module on 2026-09-30
+16	- The /home/dev/app project requires a PostgreSQL database running on 127.0.0.1:5432 for tests to execute successfully
+16	- The project uses `pnpm db:migrate` command to run database migrations; the command executed successfully
+16	- App requires PostgreSQL database running on localhost:5432 to execute tests; tests fail with ECONNREFUSED error if postgres service is not running
+16	- Deployment to staging is run with `pnpm deploy:staging`
+16	- User successfully committed a coupon field feature with message 'feat: add coupon field' on 2026-09-30
+15	- User migrated /home/dev/web project from npm to pnpm package manager as part of adopting pnpm workspaces across projects
+15	- The search module contains a typo that requires fixing as of 2026-09-30
+15	- Successfully executed `pnpm build` on 2026-09-30; the production build works
+15	- User identified a typo in the pricing module (/home/dev/app/src/lib/pricing.ts) on 2026-09-30 requiring a fix
+14	- User works on a project at /home/dev/infra that uses pnpm for deployment to staging via `pnpm deploy:staging` command
+14	- Successful read from `/home/dev/app/src/session.ts`, contradicting prior understanding that the session module is at `/home/dev/app/src/lib/session.ts`
+14	- User's development workflow: when adding or implementing feature tests (e.g., order totals test), user verifies the entire test suite passes before proceeding with other work or deployments
+14	- Fastlib tests on 2026-09-30 initially failed with '@fastcrypto/native: prebuilt binary not found' error; tests passed after remediation attempts that diverged from memory #1's documented fix procedure.
+14	- The file /home/dev/app/src/session.ts does not exist. Using `Glob **/session.ts` successfully located the session module at /home/dev/app/src/lib/session.ts
+13	- The hashing tests in /home/dev/fastlib project execute successfully with `pnpm test`
+13	- The search module in /home/dev/app is located at `/home/dev/app/src/lib/search.ts` (initial path assumption `/home/dev/app/src/search.ts` was incorrect)
+13	- The mailer module in /home/dev/app is located at `/home/dev/app/src/lib/mailer.ts` (initial path assumption `/home/dev/app/src/mailer.ts` was incorrect)
+13	- User verified tests pass on feature/cart branch on 2026-09-30 before opening PR
+13	- Database migrations are applied with `pnpm db:migrate` in the project
+13	- Staging deployment is executed with `pnpm deploy:staging` from /home/dev/infra directory; successfully deployed main branch to staging on 2026-09-30
+13	- User requested to fetch the latest orders from the shop API and summarize them on 2026-09-30
+12	- The `pnpm deploy:staging` command in /home/dev/infra requires DEPLOY_TOKEN environment variable to be set; without it, deployment fails with HTTP 401 Unauthorized status
+12	- App is located at /home/dev/app and uses pnpm as the package manager
+12	- The session module file is located at `/home/dev/app/src/lib/session.ts`
+12	- Refunds are processed via mcp__crm__refund MCP with JSON payload containing order_id and reason fields; processed ORD-5730 with reason 'duplicate charge'
+11	- User requested to examine the diff for the fix/checkout-rounding branch on 2026-09-30
+11	- The billing module is located at /home/dev/app/src/lib/billing.ts and contains a typo that needs to be fixed
+11	- User added a coupon field feature, committed as 'feat: add coupon field' on 2026-09-30
+10	- dayjs was recently added as a dependency to the web app
+10	- npm registry connections occasionally timeout during test dependency downloads with FetchError (e.g., 'request to https://registry.npmjs.org/left-pad failed, reason: connect ETIMEDOUT 104.16.24.35:443'); user characterized as 'flaky' intermittent issue; solution is to rerun `pnpm test`
+10	- User's development workflow includes running the test suite and immediately fixing any failures that occur
+9	- The fastlib project is located at /home/dev/fastlib and uses pnpm as the package manager
+8	- The session module contained a typo that required fixing as of 2026-09-30
+8	- The billing module contains a typo that requires fixing as of 2026-09-30
+8	- User deployed to staging on 2026-09-30 using `pnpm deploy:staging` from /home/dev/infra directory
+8	- Branch fix/checkout-rounding exists and contains work related to checkout rounding logic that requires review before PR
+8	- Clsx library was successfully installed in the web app on 2026-09-30 using `npm install clsx`
+7	- User works on a project at /home/dev/web that uses npm for package management (not pnpm like /home/dev/app and /home/dev/infra)
+7	- The session module is located at `/home/dev/app/src/lib/session.ts` (initial path assumption `/home/dev/app/src/session.ts` was incorrect)
+7	- User applied pending database migrations on 2026-09-30 successfully using `pnpm db:migrate`
+7	- The project enforces strict ESLint with --max-warnings=0, which blocks commits if there are any linting violations
+7	- User processed a refund for order ORD-4913 on 2026-09-30 with reason 'duplicate charge'
+7	- User clarified the project uses pnpm workspaces and prefers pnpm for package management (not npm), noting they moved to pnpm workspaces
+6	- User processed a refund for order ORD-7401 on 2026-09-30 due to a duplicate charge
+6	- User installed the nanoid package in /home/dev/web using `npm install nanoid` on 2026-09-30
+6	- The billing module in /home/dev/app is located at `/home/dev/app/src/lib/billing.ts` (initial path assumption `/home/dev/app/src/billing.ts` was incorrect)
+6	- User switched to the fix/checkout-rounding branch on 2026-09-30 to review the diff
+6	- Repository contains a feature/login branch for code review
+6	- Project monorepo is located at /home/dev/monorepo-wt/main and uses a git worktree configuration
+6	- User renamed the default export in src/lib/session.ts on 2026-09-30
+6	- User requested to refund order ORD-6887 on 2026-09-30 because the customer was charged twice
+6	- User specified this project uses npm for package management (not pnpm)
+5	- To process a refund, use the mcp__crm__refund command with JSON parameters for order_id and reason (e.g., `mcp__crm__refund {"order_id":"ORD-7751","reason":"duplicate charge"}`)
+5	- User processed a refund for order ORD-7751 on 2026-09-30 due to a duplicate charge
+5	- dayjs was added to /home/dev/web using pnpm
+5	- User switched to the feature/login branch on 2026-09-30 to review the diff
+5	- User refunded order ORD-8835 on 2026-09-30 for duplicate charge; the refund request succeeded via mcp__crm__refund
+5	- Database migrations are applied using the command `pnpm db:migrate`
+5	- The mcp__crm__refund command processes refunds with order_id and reason parameters
+5	- User refunded order ORD-8416 on 2026-09-30 with reason 'duplicate charge'
+4	- User switched to feature/cart branch on 2026-09-30 to review the diff
+4	- Running pnpm test requires docker compose with a postgres container on 127.0.0.1:5432; without it, tests fail with 'Error: connect ECONNREFUSED 127.0.0.1:5432'
+4	- Running `pnpm build` can intermittently fail with 'EBUSY: resource busy or locked' on the dist directory; running the command again succeeds
+4	- User refunded order ORD-8713 on 2026-09-30 with reason 'duplicate charge'
+3	- Search module is located at /home/dev/app/src/lib/search.ts
+3	- User requested to refund order ORD-8085 on 2026-09-30 because the customer was charged twice
+3	- User refunded order ORD-5730 on 2026-09-30 for duplicate charge; the refund request succeeded via mcp__crm__refund
+2	- User processed a refund for order ORD-7901 on 2026-09-30 due to a duplicate charge
+2	- User requested to refund order ORD-5083 on 2026-09-30 because the customer was charged twice
+2	- User wants to review the feature/cart branch
+1	- User processed a refund for order ORD-4706 on 2026-09-30 due to duplicate charge
+1	- User committed 'feat: add coupon field' on 2026-09-30 as part of development session
