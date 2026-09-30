@@ -150,15 +150,17 @@ export function defaultLedgerPath(): string {
   return join(process.env.TWICE_HOME ?? join(homedir(), '.twice'), 'twice.db');
 }
 
-export function openLedger(path = defaultLedgerPath()): Ledger {
+/** `busyMs`: how long any statement, the open's own included, waits for another writer's lock. */
+export function openLedger(path = defaultLedgerPath(), busyMs = 5000): Ledger {
   if (path !== ':memory:') {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     closeSync(openSync(path, 'a', 0o600));
     chmodSync(path, 0o600); // SQLite gives the -wal/-shm files the db file's mode
   }
   const db = new (loadSqlite().DatabaseSync)(path);
+  // First: switching to WAL and creating the schema may meet another writer's lock too.
+  db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(busyMs))}`);
   db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA busy_timeout = 5000');
   db.exec('PRAGMA recursive_triggers = ON'); // otherwise INSERT OR REPLACE skips the DELETE trigger
   db.exec(SCHEMA);
 

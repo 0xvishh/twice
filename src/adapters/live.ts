@@ -79,8 +79,7 @@ export function toolName(server: string, tool: string): string {
 }
 
 export function openLive(o: LiveOptions): Live {
-  const ledger = o.ledger ?? openLedger(o.ledgerPath ?? defaultLedgerPath());
-  if (!o.ledger) ledger.db.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
+  const ledger = o.ledger ?? openLedger(o.ledgerPath ?? defaultLedgerPath(), BUSY_MS);
   const channel: Channel = o.runtime === 'mcp' ? 'proxy' : 'sdk';
   const now = () => o.now?.() ?? new Date().toISOString();
   const cwd = o.cwd ?? process.cwd();

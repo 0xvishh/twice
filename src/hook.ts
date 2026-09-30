@@ -94,8 +94,6 @@ export async function runHook(
     if (name === 'PreToolUse' && !mayMatter(readSnapshot(dirname(path)), input)) return '';
     const { openLedger } = await import('./ledger/index.ts');
     const now = opts.now ?? new Date().toISOString();
-    ledger = openLedger(path);
-    ledger.db.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
     if (name === 'Stop') {
       const projects =
         opts.projects ??
@@ -105,11 +103,13 @@ export async function runHook(
         rt === 'claude-code'
           ? transcriptOf(projects, log, input.session_id)
           : sessionLogOf(rt, log, input.session_id);
-      // Locked past BUSY_MS (another session's derivation is writing): the detached process below,
-      // which may wait for the lock, ingests the tail instead. Otherwise a session's last Stop
-      // would lose its last turn for good (no later Stop comes to catch up).
+      // Locked past BUSY_MS (another session's derivation is writing), opening the db or writing
+      // the tail: the detached process below, which may wait for the lock, ingests the tail
+      // instead. Otherwise a session's last Stop would lose its last turn for good (no later Stop
+      // comes to catch up).
       let later = false;
       try {
+        ledger = openLedger(path, BUSY_MS);
         if (file) await ingestLog(ledger, rt, file, now);
       } catch (e) {
         if (!opts.detach || !/locked|busy/i.test(String((e as Error).message))) throw e;
@@ -126,9 +126,10 @@ export async function runHook(
           [...process.execArgv, process.argv[1] ?? '', 'derive', path, ...tail],
           { detached: true, stdio: 'ignore' },
         ).unref();
-      } else await deriveNow(ledger, path);
+      } else if (ledger) await deriveNow(ledger, path);
       return '';
     }
+    ledger = openLedger(path, BUSY_MS);
     const { decide } = await import('./intervene/index.ts');
     const { output, events } = decide(ledger.db, input, { now, runtime: rt });
     try {
@@ -373,8 +374,7 @@ export async function main(argv: string[]): Promise<void> {
     // The detached derivation after a Stop: no one waits on it, so it may wait for the lock.
     // ponytail: Stops of busy parallel sessions each start one; the later ones find little left.
     const { openLedger } = await import('./ledger/index.ts');
-    const ledger = openLedger(argv[1] ?? '');
-    ledger.db.exec(`PRAGMA busy_timeout = ${DERIVE_BUSY_MS}`);
+    const ledger = openLedger(argv[1] ?? '', DERIVE_BUSY_MS);
     // A Stop that found the db locked left its tail here. Checked again: anyone can run this.
     const projects = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
     const rt = runtimeOf(argv[4]);
