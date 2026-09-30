@@ -207,7 +207,7 @@ if (values.version) {
   for (const a of names) {
     if (!BUILTIN_ARMS[a] && !external.includes(a as ExternalArm)) fail(`unknown arm ${a}`);
   }
-  // A recording's settings, --steer included, must match its replay.
+  // A replay must use its recording's days and compliance preset, and seeds it recorded.
   const run = {
     seeds,
     days,
@@ -233,8 +233,10 @@ if (values.version) {
       // A replay or a resume: the recording's days, compliance and tag, any of its seeds.
       const rec = existsSync(meta) ? JSON.parse(readFileSync(meta, 'utf8')) : undefined;
       if (!rec) fail(`no recording in ${dir}: record one with --live`);
-      const { tag: t, seeds: had, ...want } = rec;
-      const { tag: _, seeds: asked, ...got } = run;
+      // --steer is free: it is the compliance with a deny, and mem0 and Supermemory never deny,
+      // so their sessions are the same at any value
+      const { tag: t, seeds: had, steer: _s, ...want } = rec;
+      const { tag: _, seeds: asked, steer: _g, ...got } = run;
       const list = (x: number | number[]) =>
         typeof x === 'number' ? Array.from({ length: x }, (_, i) => i + 1) : x;
       if (
