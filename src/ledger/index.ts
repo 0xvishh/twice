@@ -270,7 +270,7 @@ const KINDS = new Set<string>([
   'off',
   'purge',
 ]);
-const RUNTIMES = new Set(['claude-code', 'codex', 'gemini', 'lab', 'mcp', 'sdk', 'cli']);
+const RUNTIMES = new Set(['claude-code', 'codex', 'gemini', 'muse', 'lab', 'mcp', 'sdk', 'cli']);
 const CHANNELS = new Set([
   'cli-tty',
   'hook-user-prompt',
@@ -298,8 +298,9 @@ const HUMAN_ONLY = new Set(['correct', 'forget', 'approve', 'off', 'purge']);
 /** Attested channels: the only ones that carry user authority. */
 const ATTESTED = new Set(['cli-tty', 'hook-user-prompt', 'sdk-user']);
 /** Canonical ids of runtimes with transcripts: only the transcript writes them. */
-const TRANSCRIPT_ID = /^(?:claude-code|codex|gemini):[^:]+:(?:call|result|user|usage|interrupt):/;
-const TRANSCRIPT_RUNTIMES = new Set(['claude-code', 'codex', 'gemini']);
+const TRANSCRIPT_ID =
+  /^(?:claude-code|codex|gemini|muse):[^:]+:(?:call|result|user|usage|interrupt):/;
+const TRANSCRIPT_RUNTIMES = new Set(['claude-code', 'codex', 'gemini', 'muse']);
 /** Where Twice itself speaks: its hooks, the proxy and the SDK in the call path (and the lab). */
 const TWICE_CHANNELS = new Set(['hook-tool', 'hook-user-prompt', 'proxy', 'sdk', 'lab']);
 

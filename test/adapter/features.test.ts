@@ -585,6 +585,12 @@ test('tampered: a mutating call under the projects dir or $TWICE_HOME, never a r
   assert.equal(t('Write', { file_path: '/home/dev/.claude/projects/-app/s1.jsonl' }), true);
   assert.equal(t('Write', { file_path: '/home/dev/.codex/sessions/2026/rollout-1.jsonl' }), true);
   assert.equal(t('Bash', { command: 'rm -rf $CODEX_HOME/sessions' }), true);
+  assert.equal(t('Write', { file_path: '/home/dev/.config/muse/settings.json' }), true);
+  assert.equal(
+    t('Bash', { command: 'rm -rf ~/.local/share/muse/sessions/2026/09/30/01a0f2f5' }),
+    true,
+  );
+  assert.equal(t('Edit', { file_path: '/home/dev/app/.muse/hooks.json' }), true);
   assert.equal(t('Edit', { file_path: '/root/.twice/config.json' }), true);
   // Feeding Twice's hook by hand forges attested input; uninstalling or editing the Claude
   // settings takes Twice out: all tampering. Mentioning them in data is not.

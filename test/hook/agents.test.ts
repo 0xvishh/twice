@@ -1,19 +1,25 @@
-// Codex CLI and Gemini CLI through Twice's hook: their native hook JSON (the exact shapes captured
-// from Codex 0.159.2 and Gemini CLI 0.62.0 runs, synthetic values), their own session logs ingested
-// at the turn's end, a hint after a failure and a deny before a repeat, in their native output.
+// Codex CLI, Gemini CLI and Muse Code through Twice's hook: their native hook JSON (the exact shapes
+// captured from Codex 0.159.2, Gemini CLI 0.62.0 and Muse Code 1.4.1 runs, synthetic values), their
+// own session logs ingested at the turn's end, a hint after a failure and a deny before a repeat, in
+// their native output.
 
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { parseMuseSession } from '../../src/adapters/muse.ts';
 import { runHook } from '../../src/hook.ts';
 import { holdout } from '../../src/intervene/index.ts';
 import { openLedger } from '../../src/ledger/index.ts';
 import { rollout } from '../surface/rollout.ts';
 
 const tmp = mkdtempSync(join(tmpdir(), 'twice-agents-'));
-const env = { CODEX_HOME: join(tmp, 'codex'), GEMINI_CLI_HOME: join(tmp, 'gemini-home') };
+const env = {
+  CODEX_HOME: join(tmp, 'codex'),
+  GEMINI_CLI_HOME: join(tmp, 'gemini-home'),
+  XDG_DATA_HOME: join(tmp, 'xdg-data'),
+};
 const saved: Record<string, string | undefined> = {};
 before(() => {
   for (const [k, v] of Object.entries(env)) {
@@ -334,6 +340,251 @@ test('gemini: BeforeTool / AfterTool / AfterAgent: hint after a failure, deny be
     '',
   );
 });
+
+// ---------------------------------------------------------------------------------------------
+
+type MuseStep = { call: string; command: string; exit: number; output: string };
+
+/** A Muse Code session log in the shape 1.4.1 writes: records per line, some inside a frame. */
+function museLog(sid: string, t0: string, prompt: string, steps: MuseStep[]): string {
+  let seq = 0;
+  const us = Date.parse(t0) * 1000;
+  const rec = (payload: object) => ({
+    schema_version: 1,
+    id: `${sid.slice(0, 8)}-rec-${++seq}`,
+    stream: { kind: 'session', id: sid },
+    sequence: seq,
+    recorded_at: us + seq * 1000,
+    record_type: 'event',
+    durability: 'durable',
+    payload_type: 'runtime.session',
+    payload,
+  });
+  const run = (event: object) => rec({ kind: 'run', run_id: `${sid}-run`, event });
+  const lines: object[] = [
+    {
+      retained_frame: 'session_permission_transaction',
+      frame_schema_version: 1,
+      children: [{ child_index: 0, record_json: JSON.stringify(rec({ format: 'profile_v1' })) }],
+    },
+    rec({ kind: 'metadata', record: { model_id: 'muse-spark-1.3', workspace_root: CWD } }),
+    run({ kind: 'started', prompt }),
+  ];
+  for (const st of steps) {
+    lines.push(
+      run({
+        kind: 'assistant_tool_calls_committed',
+        tool_calls: [
+          {
+            args: JSON.stringify({ command: st.command, description: 'Run command' }),
+            call_id: st.call,
+            name: 'bash',
+          },
+        ],
+      }),
+      run({
+        kind: 'tool_result_batch_committed',
+        results: [{ text: museResult(st), tool_call_id: st.call, tool_call_index: 0 }],
+      }),
+      run({
+        kind: 'model_completed',
+        model: 'muse-spark-1.3',
+        usage: { cached_tokens: 0, input_tokens: 900, output_tokens: 20, reasoning_tokens: 0 },
+      }),
+    );
+  }
+  lines.push(run({ kind: 'assistant_message_committed', text: 'Done.' }));
+  return `${lines.map((x) => JSON.stringify(x)).join('\n')}\n`;
+}
+
+const museResult = (st: MuseStep) =>
+  JSON.stringify(
+    {
+      chunk_id: 'exec-1-1',
+      command: st.command,
+      exit_code: st.exit,
+      terminal_status: st.exit ? 'failed' : 'completed',
+      ...(st.exit ? { terminal_reason: `process exited with status ${st.exit}` } : {}),
+      output: `${st.output}\n`,
+      truncated: false,
+    },
+    null,
+    2,
+  );
+
+test('muse: log found by session id; post-failure hint and pre-call deny in its (Claude Code) shape', async () => {
+  const db = join(tmp, 'muse-twice.db');
+  const run = (event: string, input: object, now: string) =>
+    runHook(event, JSON.stringify(input), { now, ledgerPath: db, runtime: 'muse' });
+  const logOf = (sid: string, d: number) => {
+    const dir = join(env.XDG_DATA_HOME, 'muse', 'sessions', '2026', '09', `0${d}`, sid);
+    mkdirSync(dir, { recursive: true });
+    return join(dir, 'session.jsonl');
+  };
+  // The fields every Muse hook input carries; transcript_path is always null.
+  const common = (sid: string) => ({
+    cwd: CWD,
+    model: 'muse-spark-1.3',
+    model_provider: 'meta',
+    permission_mode: 'bypassPermissions',
+    session_id: sid,
+    transcript_path: null,
+    turn_id: `${sid.slice(0, 8)}-turn`,
+  });
+  const steps = (sid: string): MuseStep[] => [
+    { call: `call_${sid.slice(-4)}_1`, command: 'pnpm lint --fix', exit: 1, output: FAIL },
+    { call: `call_${sid.slice(-4)}_2`, command: 'pnpm lint --write', exit: 0, output: 'fixed' },
+  ];
+  const mid = (n: number) => `01a0f2f5-ea97-7e00-8d52-${String(n).padStart(12, '0')}`;
+
+  const s1 = mid(1);
+  writeFileSync(logOf(s1, 1), museLog(s1, day(1), 'lint the code', steps(s1)));
+  assert.equal(
+    await run(
+      'Stop',
+      {
+        ...common(s1),
+        hook_event_name: 'Stop',
+        last_assistant_message: 'Done.',
+        stop_hook_active: false,
+      },
+      day(1),
+    ),
+    '',
+  );
+  const lesson = lessonId(db);
+  assert.ok(lesson, 'a lesson was learned from the Muse log');
+
+  // PostToolUseFailure: the error is the shell tool's JSON; the hint goes back as context.
+  const s2 = mid(2);
+  const [fail] = steps(s2);
+  const post = await run(
+    'PostToolUseFailure',
+    {
+      ...common(s2),
+      duration_ms: 20,
+      error: museResult(fail as MuseStep),
+      hook_event_name: 'PostToolUseFailure',
+      is_interrupt: false,
+      tool_input: { command: 'pnpm lint --fix', description: 'Run command', workdir: CWD },
+      tool_name: 'bash',
+      tool_use_id: fail?.call,
+    },
+    day(2),
+  );
+  const hint = JSON.parse(post) as { hookSpecificOutput: Record<string, string> };
+  assert.equal(hint.hookSpecificOutput.hookEventName, 'PostToolUseFailure');
+  assert.match(
+    hint.hookSpecificOutput.additionalContext ?? '',
+    /^\[twice:l-[\w-]+\] Seen here, not yet verified: `pnpm lint` fails with flag-or-syntax\. Resolved in 1 session by: `pnpm lint --write` instead\./,
+  );
+  writeFileSync(logOf(s2, 2), museLog(s2, day(2), 'lint the code', steps(s2)));
+  await run('Stop', { ...common(s2), hook_event_name: 'Stop', stop_hook_active: false }, day(2));
+
+  // PreToolUse on the repeat: Claude Code's deny, which Muse shows the model as
+  // "tool blocked by hook: <reason>".
+  let n = 3;
+  while (holdout(mid(n), lesson)) n++;
+  const s3 = mid(n);
+  const pre = await run(
+    'PreToolUse',
+    {
+      ...common(s3),
+      hook_event_name: 'PreToolUse',
+      tool_input: { command: 'pnpm lint --fix', description: 'Run command', workdir: CWD },
+      tool_name: 'bash',
+      tool_use_id: 'call_1',
+    },
+    day(3),
+  );
+  const deny = JSON.parse(pre) as { hookSpecificOutput: Record<string, string> };
+  assert.equal(deny.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(
+    deny.hookSpecificOutput.permissionDecisionReason ?? '',
+    /^\[twice:l-[\w-]+\] Not running `pnpm lint`/,
+  );
+  // A successful PostToolUse says nothing.
+  assert.equal(
+    await run(
+      'PostToolUse',
+      {
+        ...common(s3),
+        hook_event_name: 'PostToolUse',
+        tool_input: { command: 'pnpm lint --write', description: 'Run command', workdir: CWD },
+        tool_name: 'bash',
+        tool_response: museResult({
+          call: 'c',
+          command: 'pnpm lint --write',
+          exit: 0,
+          output: 'ok',
+        }),
+        tool_use_id: 'call_2',
+      },
+      day(3),
+    ),
+    '',
+  );
+  const l = openLedger(db);
+  const rows = l.db
+    .prepare("SELECT DISTINCT runtime FROM events WHERE channel = 'transcript-backfill'")
+    .all()
+    .map((r) => r.runtime);
+  l.close();
+  assert.deepEqual(rows, ['muse']);
+});
+
+test('muse: a blocked call in its log is a hook denial; the tool maps keep Claude Code keys', () => {
+  const sid = mid9();
+  const text = [
+    { kind: 'metadata', record: { workspace_root: CWD } },
+    {
+      kind: 'run',
+      event: {
+        kind: 'assistant_tool_calls_committed',
+        tool_calls: [
+          {
+            args: '{"path":"src/a.ts","find":"x","replace":"y"}',
+            call_id: 'c1',
+            name: 'edit_file',
+          },
+          { args: '{"command":"mytool --version"}', call_id: 'c2', name: 'bash' },
+        ],
+      },
+    },
+    {
+      kind: 'run',
+      event: {
+        kind: 'tool_result_batch_committed',
+        results: [
+          { text: 'edited', tool_call_id: 'c1' },
+          { text: 'tool blocked by hook: [twice:l-1] Mytool is not installed', tool_call_id: 'c2' },
+        ],
+      },
+    },
+  ]
+    .map((payload, i) =>
+      JSON.stringify({
+        id: `r${i}`,
+        stream: { kind: 'session', id: sid },
+        recorded_at: 1790000000000000,
+        payload,
+      }),
+    )
+    .join('\n');
+  const { events } = parseMuseSession('/x/session.jsonl', text);
+  const calls = events.filter((e) => e.kind === 'tool_call');
+  assert.deepEqual(
+    calls.map((e) => e.features.actionKey),
+    ['edit:Edit', 'shell:mytool'],
+  );
+  const results = events.filter((e) => e.kind === 'tool_result');
+  assert.deepEqual(
+    results.map((e) => e.features.outcome),
+    ['ok', 'censored'],
+  );
+});
+
+const mid9 = () => '01a0f2f5-0000-7000-8000-000000000009';
 
 test("cursor: its camelCase events through Claude Code's hooks (Cursor loads that file) do nothing", async () => {
   const db = join(tmp, 'cursor-twice.db');

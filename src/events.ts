@@ -1,7 +1,7 @@
 // Canonical, runtime-neutral event (L0). Adapters normalize into this; nothing downstream reads a
 // vendor format. See docs/GRAPH_SCHEMA.md for ids, ordering and the ledger rules.
 
-export type Runtime = 'claude-code' | 'codex' | 'gemini' | 'lab' | 'mcp' | 'sdk' | 'cli';
+export type Runtime = 'claude-code' | 'codex' | 'gemini' | 'muse' | 'lab' | 'mcp' | 'sdk' | 'cli';
 
 /** How the event reached Twice. Decides authority: only attested channels carry user authority. */
 export type Channel =

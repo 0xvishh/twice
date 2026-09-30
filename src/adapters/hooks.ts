@@ -13,13 +13,27 @@
 //   failure is `Exit Code: N` in the result, an MCP one tool_response.error; the call id is a
 //   digest of the call. A deny is {decision: "deny", reason}; context is
 //   hookSpecificOutput.additionalContext.
+// - Muse Code (1.4.1): Claude Code's events and output shapes, with its own tool names (bash,
+//   read_file {path}, write_file, edit_file {path, find, replace}, search, web_search) and a JSON
+//   result ({exit_code, terminal_status, output}); a failed call fires PostToolUseFailure with that
+//   JSON as `error`. transcript_path is null: its log is found by session id. Hooks run with the
+//   environment cleared (HOME, PATH, SHELL, TERM, PWD), so only default locations are seen.
 // Anything unexpected is undefined: the hook does nothing (fail open).
 
-import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, sep } from 'node:path';
 
-export type HookRuntime = 'claude-code' | 'codex' | 'gemini';
+export type HookRuntime = 'claude-code' | 'codex' | 'gemini' | 'muse';
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -36,6 +50,14 @@ export const NATIVE_EVENTS: Record<HookRuntime, readonly string[]> = {
   ],
   codex: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'],
   gemini: ['SessionStart', 'BeforeAgent', 'BeforeTool', 'AfterTool', 'AfterAgent', 'SessionEnd'],
+  muse: [
+    'SessionStart',
+    'UserPromptSubmit',
+    'PreToolUse',
+    'PostToolUse',
+    'PostToolUseFailure',
+    'Stop',
+  ],
 };
 
 const GEMINI_EVENTS: Record<string, string> = {
@@ -50,18 +72,45 @@ const GEMINI_EVENTS: Record<string, string> = {
 export const codexSessions = () =>
   join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'sessions');
 export const geminiTmp = () => join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'tmp');
+export const museSessions = () =>
+  join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'muse', 'sessions');
+
+const SESSION_ID = /^[\w-]{8,128}$/;
+/** How far back a Muse session's day directory is looked for. */
+const MUSE_DAYS = 400;
+
+/** Muse Code's log of this session: `<sessions>/YYYY/MM/DD/<session_id>/session.jsonl`, newest
+ * day first (the hook input names no path). */
+function museLogOf(sid: string): string | undefined {
+  const root = realpathSync(museSessions());
+  const dirs = (d: string) =>
+    readdirSync(d)
+      .filter((n) => /^\d+$/.test(n))
+      .sort()
+      .reverse();
+  let days = 0;
+  for (const y of dirs(root))
+    for (const m of dirs(join(root, y)))
+      for (const d of dirs(join(root, y, m))) {
+        if (++days > MUSE_DAYS) return undefined;
+        const file = join(root, y, m, d, sid, 'session.jsonl');
+        if (existsSync(file)) return realpathSync(file).startsWith(root + sep) ? file : undefined;
+      }
+  return undefined;
+}
 
 /** The runtime's own session log for this session, resolved, or undefined (hook input is not
  * trusted: only a file of the right name under the runtime's own directory is read). Codex:
  * `<sessions>/…/rollout-<ts>-<session_id>.jsonl`. Gemini: `<tmp>/<project>/chats/session-<ts>-
- * <first 8 of session_id>.jsonl`. */
+ * <first 8 of session_id>.jsonl`. Muse Code: by session id alone (above). */
 export function sessionLogOf(
-  rt: 'codex' | 'gemini',
+  rt: 'codex' | 'gemini' | 'muse',
   path: string,
   sid: unknown,
 ): string | undefined {
   try {
-    if (typeof sid !== 'string' || !/^[\w-]{8,128}$/.test(sid)) return undefined;
+    if (typeof sid !== 'string' || !SESSION_ID.test(sid)) return undefined;
+    if (rt === 'muse') return museLogOf(sid);
     const file = realpathSync(path);
     const root = realpathSync(rt === 'codex' ? codexSessions() : geminiTmp()) + sep;
     const name = basename(file);
@@ -257,6 +306,57 @@ export function geminiOutput(call: Json, tool: string): { text: string; isError:
   return { text, isError };
 }
 
+// Muse Code tools and results, shared with its log adapter (src/adapters/muse.ts).
+
+/** A Muse Code tool call as the Claude Code tool it is. */
+export function museTool(name: string, args: Json): [string, Json] {
+  const path = ostr(args.path);
+  const file = path === undefined ? {} : { file_path: path };
+  switch (name) {
+    case 'bash':
+      return ['Bash', { command: ostr(args.command) ?? '' }];
+    case 'read_file':
+      return ['Read', file];
+    case 'write_file':
+      return ['Write', { ...file, content: ostr(args.content) ?? '' }];
+    case 'edit_file':
+      return [
+        'Edit',
+        { ...file, old_string: ostr(args.find) ?? '', new_string: ostr(args.replace) ?? '' },
+      ];
+    case 'search':
+      return ['Grep', args];
+    case 'web_search':
+      return ['WebSearch', args];
+  }
+  return [name, args];
+}
+
+/** A Muse Code result: a shell call's JSON ({exit_code, terminal_status, output}) leads with
+ * `Exit code N` when non-zero, as in Claude Code; a hook block gets Claude Code's hook-error header. */
+export function museOutput(
+  raw: string,
+  tool: string,
+  failed: boolean,
+): { text: string; isError: boolean } {
+  const blocked = /^tool blocked by hook: ?/.exec(raw);
+  if (blocked)
+    return {
+      text: `PreToolUse:${tool} hook error: ${raw.slice(blocked[0].length)}`,
+      isError: true,
+    };
+  let r: unknown;
+  try {
+    r = raw.trimStart().startsWith('{') ? JSON.parse(raw) : undefined;
+  } catch {
+    r = undefined;
+  }
+  if (!isObj(r) || typeof r.exit_code !== 'number') return { text: raw, isError: failed };
+  const out = str(r.output);
+  const isError = failed || r.exit_code !== 0 || r.terminal_status === 'failed';
+  return { text: r.exit_code !== 0 ? `Exit code ${r.exit_code}\n${out}` : out, isError };
+}
+
 const INJECTED_CONTEXT = /<hook_context>[\s\S]*?<\/hook_context>\s*/g;
 /** A call id for Gemini's id-less calls: FNV-1a twice over the call (the PreToolUse fast path
  * loads no node:crypto). */
@@ -292,6 +392,23 @@ export function toCanonical(rt: HookRuntime, event: string, input: Json): Json |
       error: ended.code ? `Exit code ${ended.code}\n${response}` : response,
       is_interrupt: false,
     };
+  }
+  if (rt === 'muse') {
+    if (!NATIVE_EVENTS.muse.includes(event)) return undefined;
+    const out: Json = { ...input, hook_event_name: event };
+    if (!event.includes('ToolUse')) return out;
+    const [tool, mapped] = museTool(
+      str(input.tool_name),
+      isObj(input.tool_input) ? input.tool_input : {},
+    );
+    out.tool_name = tool;
+    out.tool_input = mapped;
+    if (event === 'PreToolUse') return out;
+    const failed = event === 'PostToolUseFailure';
+    const res = museOutput(str(failed ? input.error : input.tool_response), tool, failed);
+    if (!res.isError) return { ...out, tool_response: res.text };
+    const { tool_response: _, ...rest } = out;
+    return { ...rest, hook_event_name: 'PostToolUseFailure', error: res.text, is_interrupt: false };
   }
   const name = GEMINI_EVENTS[event];
   if (!name) return undefined;
@@ -338,7 +455,7 @@ export function toNative(
       : output;
   }
   // Rewrite is Read-only (the hook's rewrite never touches another tool): Codex takes Claude's
-  // shape; Gemini's read_file args are named differently, so it gets no rewrite (deferred).
+  // shape; Gemini's and Muse's read_file args are named differently, so no rewrite (deferred).
   if (spec.permissionDecision === 'allow') return rt === 'codex' ? output : undefined;
   const context = str(spec.additionalContext);
   return context

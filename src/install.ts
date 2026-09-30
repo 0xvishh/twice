@@ -1,6 +1,7 @@
 // `twice install` / `twice uninstall`: merge Twice's hook entries into a coding agent's user hook
 // config and take them out again: Claude Code (~/.claude/settings.json), Codex (~/.codex/hooks.json,
-// the same shape) or Gemini CLI (~/.gemini/settings.json). Only Twice's own entries are touched, found by
+// the same shape), Gemini CLI (~/.gemini/settings.json) or Muse Code (~/.config/muse/settings.json,
+// the same shape, with the schema_version it requires). Only Twice's own entries are touched, found by
 // their command string; every other setting and hook stays as it was. Idempotent; the file is
 // backed up before any write.
 
@@ -23,9 +24,9 @@ import { type HookRuntime, NATIVE_EVENTS } from './adapters/hooks.ts';
 /** Seconds; the hook itself fails open well before this. */
 const TIMEOUT_S = 5;
 /** A Twice hook command: `<node> --disable-warning=ExperimentalWarning <…/hook.mjs> hook <Event>
- * [codex|gemini]`, with or without the shell's fail-open tail (older installs have none). */
+ * [codex|gemini|muse]`, with or without the shell's fail-open tail (older installs have none). */
 const TWICE_COMMAND =
-  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+(?:codex|gemini))?(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
+  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+(?:codex|gemini|muse))?(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -35,6 +36,9 @@ export function defaultSettingsPath(agent: HookRuntime = 'claude-code'): string 
     return join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'hooks.json');
   if (agent === 'gemini') {
     return join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'settings.json');
+  }
+  if (agent === 'muse') {
+    return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'muse', 'settings.json');
   }
   return join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
 }
@@ -152,6 +156,9 @@ export function plan(
       changes.push({ event, action: 'add', command });
     }
     next = { ...next, hooks };
+    // Muse Code refuses a settings file without its schema version.
+    if (agent === 'muse' && next.schema_version === undefined)
+      next = { schema_version: 1, ...next };
   }
   // A reinstall of the same command is no change: removed and added again.
   const net = changes.filter(

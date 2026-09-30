@@ -326,3 +326,31 @@ test('install --agent codex / gemini: their own files and shapes; idempotent; un
     security: { auth: { selectedType: 'gemini-api-key' } },
   });
 });
+
+test('install --agent muse: Claude Code shape with the schema_version Muse Code requires', () => {
+  writeFileSync(HOOK, '');
+  const muse = join(tmp, 'agents', 'muse-settings.json');
+  mkdirSync(join(tmp, 'agents'), { recursive: true });
+  const now = '2026-09-30T00:00:00.000Z';
+  installCommand('install', { settings: muse, hook: HOOK, now, agent: 'muse' });
+  const mj = JSON.parse(readFileSync(muse, 'utf8'));
+  assert.equal(mj.schema_version, 1);
+  assert.deepEqual(Object.keys(mj.hooks).sort(), [
+    'PostToolUse',
+    'PostToolUseFailure',
+    'PreToolUse',
+    'SessionStart',
+    'Stop',
+    'UserPromptSubmit',
+  ]);
+  const cmd = mj.hooks.PostToolUseFailure[0].hooks[0];
+  assert.deepEqual([cmd.type, cmd.timeout], ['command', 5]);
+  assert.match(cmd.command, /hook\.mjs hook PostToolUseFailure muse 2>\/dev\/null \|\| true$/);
+  assert.ok(isTwice(cmd));
+  assert.match(
+    installCommand('install', { settings: muse, hook: HOOK, now, agent: 'muse' }),
+    /already installed/,
+  );
+  installCommand('uninstall', { settings: muse, hook: HOOK, now, agent: 'muse' });
+  assert.deepEqual(JSON.parse(readFileSync(muse, 'utf8')), { schema_version: 1 });
+});
