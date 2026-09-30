@@ -83,7 +83,7 @@ Retrieval depends on **when** it runs:
 | `post_failure` | exact (action key, cause class, cause detail) lookup | FTS, graph walks |
 | `pre_action` | compiled snapshot keyed by (tool class, action key); decisions only (deny / rewrite) | context (it would arrive after the call ran) |
 | `prompt` | FTS5 over user policies and facts, with a relevance floor (≥ 2 query terms matched, bm25 below a lab-calibrated cutoff); active proactive lessons for the workspace | anything below the floor |
-| `session_start` | active user policies, current facts, proactive lessons (`base_rate ≥ 0.3`) for this workspace and runtime | lessons without proactive evidence |
+| `session_start` | active user policies, current facts, proactive lessons (`base_rate ≥ 0.3`) for this workspace and runtime whose action its sessions usually run (else on a predicting prompt) | lessons without proactive evidence |
 
 Results are filtered by lifecycle state, scope and validity, and ranked by `value × belief × freshness × applicability`. They are capped at 3 items and 600 characters per event (1,500 at session start).
 
