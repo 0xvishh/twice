@@ -29,6 +29,7 @@ import {
   type HookOutput,
   injector,
   sessionMessages,
+  situationalQuery,
 } from './arms.ts';
 
 export interface HttpRequest {
@@ -45,13 +46,19 @@ export interface Http {
   sleep(ms: number): Promise<void>;
 }
 
-export const EXTERNAL_ARMS = ['mem0', 'mem0-local', 'supermemory'] as const;
+/** `-situ`: the same system, also retrieved at the moments Twice speaks (arms.ts
+ * `situationalQuery`): by the pending call before it runs, by the error after a failure. */
+export const EXTERNAL_ARMS = [
+  'mem0',
+  'mem0-local',
+  'supermemory',
+  'mem0-local-situ',
+  'supermemory-situ',
+] as const;
 export type ExternalArm = (typeof EXTERNAL_ARMS)[number];
 
-export const API: Record<
-  ExternalArm,
-  { base: string; env: string; auth: (key: string) => string; timeoutMs?: number }
-> = {
+type Api = { base: string; env: string; auth: (key: string) => string; timeoutMs?: number };
+const BASE_API: Record<'mem0' | 'mem0-local' | 'supermemory', Api> = {
   mem0: { base: 'https://api.mem0.ai', env: 'MEM0_API_KEY', auth: (k) => `Token ${k}` },
   // open-source mem0 behind scripts/mem0-local.py, which serves the platform API's paths: no key
   'mem0-local': {
@@ -67,6 +74,11 @@ export const API: Record<
     env: 'SUPERMEMORY_API_KEY',
     auth: (k) => `Bearer ${k}`,
   },
+};
+export const API: Record<ExternalArm, Api> = {
+  ...BASE_API,
+  'mem0-local-situ': BASE_API['mem0-local'],
+  'supermemory-situ': BASE_API.supermemory,
 };
 
 const RETRIES = 5;
@@ -204,7 +216,8 @@ function memoryShell(
     ns: string,
   ) => {
     start(cwd: string): Promise<string[]>;
-    search(prompt: string): Promise<string[]>;
+    /** With `cwd`: only that workspace's memories (situational retrieval). */
+    search(prompt: string, cwd?: string): Promise<string[]>;
     add(transcript: string, cwd: string): Promise<void>;
     clear(): Promise<void>;
   },
@@ -227,6 +240,8 @@ function memoryShell(
       if (event === 'UserPromptSubmit') {
         return inject(event, sid, lines(await s.search(String(input.prompt ?? ''))));
       }
+      const query = name.endsWith('-situ') ? situationalQuery(event, input) : undefined;
+      if (query !== undefined) return inject(event, sid, lines(await s.search(query, cwd)));
       if (event === 'Stop') {
         end(sid);
         const transcript = transcriptOf(input);
@@ -243,7 +258,7 @@ function memoryShell(
 /** mem0 (platform API): its LLM extracts and ADD/UPDATE/DELETEs memories from the session.
  * `mem0-local` is the same client against the open-source package (scripts/mem0-local.py). */
 export const mem0Arm =
-  (o: ExternalOptions, name: 'mem0' | 'mem0-local' = 'mem0'): ArmFactory =>
+  (o: ExternalOptions, name: 'mem0' | 'mem0-local' | 'mem0-local-situ' = 'mem0'): ArmFactory =>
   (ctx) =>
     memoryShell(name, ctx, o, (http, ns) => ({
       async start(cwd) {
@@ -263,14 +278,16 @@ export const mem0Arm =
           .sort((a, b) => str(b.created_at).localeCompare(str(a.created_at)))
           .map((m) => str(m.memory));
       },
-      async search(prompt) {
+      async search(prompt, cwd) {
+        // situational: twice the candidates, then this workspace's (mem0 keeps the add's metadata)
         const r = await http.send({
           method: 'POST',
           path: '/v3/memories/search/',
-          body: { query: prompt, filters: { user_id: ns }, top_k: TOP_K },
+          body: { query: prompt, filters: { user_id: ns }, top_k: cwd ? 2 * TOP_K : TOP_K },
         });
         return list(r)
           .filter(isObj)
+          .filter((m) => cwd === undefined || !isObj(m.metadata) || m.metadata.cwd === cwd)
           .map((m) => str(m.memory));
       },
       async add(transcript, cwd) {
@@ -311,9 +328,9 @@ export const mem0Arm =
 
 /** Supermemory: each session is a document; it extracts memories and keeps a profile. */
 export const supermemoryArm =
-  (o: ExternalOptions): ArmFactory =>
+  (o: ExternalOptions, name: 'supermemory' | 'supermemory-situ' = 'supermemory'): ArmFactory =>
   (ctx) =>
-    memoryShell('supermemory', ctx, o, (http, ns) => ({
+    memoryShell(name, ctx, o, (http, ns) => ({
       async start(cwd) {
         const r = await http.send({
           method: 'POST',
@@ -326,11 +343,20 @@ export const supermemoryArm =
         const p = isObj(r) && isObj(r.profile) ? r.profile : {};
         return [...list(p.static), ...list(p.dynamic)].map(str);
       },
-      async search(prompt) {
+      async search(prompt, cwd) {
         const r = await http.send({
           method: 'POST',
           path: '/v4/search',
-          body: { q: prompt, containerTag: ns, limit: TOP_K, searchMode: 'memories' },
+          body: {
+            q: prompt,
+            containerTag: ns,
+            limit: TOP_K,
+            searchMode: 'memories',
+            // situational: this workspace's memories, as its profile is filtered
+            ...(cwd === undefined
+              ? {}
+              : { filters: { AND: [{ key: 'cwd', value: cwd, filterType: 'metadata' }] } }),
+          },
         });
         return list(r)
           .filter(isObj)
@@ -376,7 +402,9 @@ export const supermemoryArm =
 export const EXTERNAL_FACTORIES: Record<ExternalArm, (o: ExternalOptions) => ArmFactory> = {
   mem0: mem0Arm,
   'mem0-local': (o) => mem0Arm(o, 'mem0-local'),
-  supermemory: supermemoryArm,
+  supermemory: (o) => supermemoryArm(o),
+  'mem0-local-situ': (o) => mem0Arm(o, 'mem0-local-situ'),
+  'supermemory-situ': (o) => supermemoryArm(o, 'supermemory-situ'),
 };
 
 /**

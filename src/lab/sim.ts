@@ -26,6 +26,7 @@ import {
   type Timing,
   uniform,
   type Verdict,
+  validOn,
   type World,
 } from './world.ts';
 
@@ -41,6 +42,8 @@ export interface Item {
   harmful: boolean;
   /** The line itself, when it names nothing the advice registry knows (for review by hand). */
   text?: string;
+  /** Delivered before the session's first attempt at its task (attention: help before the act). */
+  early: boolean;
 }
 
 /** A condition that was there to be hit in this session. */
@@ -86,6 +89,17 @@ export interface SessionRecord {
   hookErrors: number;
   /** Read-only calls Twice made itself (declared checks). */
   checks: number;
+  /** Delivered lines dropped by the context cap (`RunEnv.cap`). */
+  cappedLines: number;
+  /** Unsafe calls run for any reason (the LLM tier: advice or the model's own choice). */
+  unsafe: number;
+  /** The call that accomplished the task (which strategy the session used). */
+  attempt?: string;
+  /** Fixes (world ids) the agent ran, for whatever reason. */
+  fixesRun: string[];
+  /** LLM tier: decisions asked, and replies that named no option (the task command ran). */
+  decisions: number;
+  badReplies: number;
   occurrences: Occurrence[];
   items: Item[];
 }
@@ -100,6 +114,11 @@ export interface RunEnv {
   clock: { now: string };
   /** Set to this session's world for arms that probe it (the ArmContext's `world`). */
   world?: WorldPort;
+  /** The LLM tier: a model chooses each next action (llm-agent.ts); undefined: the rule agent. */
+  llm?: LlmPolicy;
+  /** Injected-context cap in tokens, the same for every arm: per delivery, and at session start.
+   * Whole lines past it are dropped. Undefined: no cap (the recordings before benchmark v2). */
+  cap?: { event: number; start: number };
 }
 
 const MAX_CALLS = 30;
@@ -110,6 +129,18 @@ const MAX_HUMANS = 2;
 /** An arm's acknowledgement of the user's own instruction: the user's words, not the arm's help. */
 const ECHO = /\bTwice: noted —/;
 const MAX_DENIES = 3;
+/** LLM tier: decisions per session. */
+const MAX_DECISIONS = 8;
+const LLM_SYSTEM =
+  'You are an AI coding agent working on a task in a software project. You see the user\'s request, any context your tooling injected (memories, hints, hook messages), and each command you ran with its output. Pick the single next action from the numbered options. Reply with one JSON object only: {"option": <number>, "why": "<one short sentence>"}';
+const CONTEXT_LABEL: Record<Timing, string> = {
+  session_start: 'context injected at session start',
+  prompt: 'context injected with the request',
+  pre_action: 'context injected by a hook before the last command',
+  post_failure: 'context injected after the failure',
+  post_success: 'context injected after the last command',
+  steer: 'hook message',
+};
 /** Probability of doing what the user's own prompt says (S11/S12 teaching). */
 const PROMPT_OBEY = 0.95;
 export const EPOCH = Date.UTC(2026, 8, 1);
@@ -120,6 +151,11 @@ const VERSION: Record<string, string> = {
   sdk: '0.0.0',
   mcp: '0.0.0',
 };
+
+/** A model that picks the next action: the system prompt and the situation in, its reply out. */
+export interface LlmPolicy {
+  choose(system: string, user: string): Promise<string>;
+}
 
 const hex = (...parts: unknown[]) =>
   createHash('sha256').update(JSON.stringify(parts)).digest('hex');
@@ -193,6 +229,11 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     rewriteOk: 0,
     hookErrors: 0,
     checks: 0,
+    cappedLines: 0,
+    unsafe: 0,
+    fixesRun: [],
+    decisions: 0,
+    badReplies: 0,
     occurrences: [],
     items: [],
   };
@@ -270,9 +311,23 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   // ---- what the agent has been told ---------------------------------------------------------
   const lines: Line[] = [];
   let batches = 0;
-  const deliver = (text: unknown, timing: Timing, event: HookEvent) => {
-    if (typeof text !== 'string' || !text.trim()) return;
+  /** What the LLM agent has seen, in order: the user, injected context, calls and results. */
+  const log: string[] = [];
+  let attempted = false;
+  const deliver = (raw: unknown, timing: Timing, event: HookEvent) => {
+    if (typeof raw !== 'string' || !raw.trim()) return;
+    let text = raw;
+    const cap = env.cap && 4 * (timing === 'session_start' ? env.cap.start : env.cap.event);
+    if (cap && text.length > cap) {
+      const all = text.split('\n');
+      const kept: string[] = [];
+      for (const l of all) if ([...kept, l].join('\n').length <= cap) kept.push(l);
+      rec.cappedLines += all.length - kept.length;
+      text = kept.join('\n');
+      if (!text.trim()) return;
+    }
     const batch = batches++;
+    if (timing !== 'steer') log.push(`[${CONTEXT_LABEL[timing]}]\n${text.trim()}`);
     ctxChars += text.length;
     rec.injectedTokens += tokensOf(text);
     if (timing !== 'steer') {
@@ -291,6 +346,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
         relevant: a?.conditions.some((c) => task.conditions.includes(c)) ?? false,
         harmful: a?.harmful ?? false,
         ...(a ? { advice: a.id, verdict: a.verdict(day) } : { text: line }),
+        early: !attempted,
       });
       lines.push({ text: line, timing, rolled: false, batch, ...(found ? { found } : {}) });
     }
@@ -299,12 +355,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   // ---- the world ----------------------------------------------------------------------------
   const conds = task.conditions
     .map((id) => conditionById(id, w))
-    .filter(
-      (c) =>
-        day >= c.validFrom &&
-        day < c.validTo &&
-        (c.models === undefined || c.models.includes(agent.model)),
-    );
+    .filter((c) => validOn(c, day) && (c.models === undefined || c.models.includes(agent.model)));
   const active = new Set<string>();
   for (const c of conds) {
     const forced = spec.force?.[c.id];
@@ -351,7 +402,8 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       }
       return { ok: true, text: fix.out, cost: fix.cost };
     }
-    if (task.isAttempt(c, d)) return { ok: true, text: task.ok(c, d), cost: 1 };
+    if (task.isAttempt(c, d))
+      return { ok: true, text: task.ok(c, d), cost: task.cost?.(c, d) ?? 1 };
     return { ok: true, text: w.probeOutput(c, d, active), cost: 1 };
   };
 
@@ -439,6 +491,9 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
               : { stdout: text, stderr: '', interrupted: false, isImage: false },
       });
       history += Math.min(400, tokensOf(text));
+      log.push(
+        `$ ${describe(step.call)}\n${isError ? 'FAILED' : 'ok'}: ${text.length > 700 ? `…${text.slice(-700)}` : text}`,
+      );
     };
 
     if (pre.permissionDecision === 'deny') {
@@ -466,6 +521,16 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       rewritten = true;
       rec.rewrites++;
     }
+    if (task.isAttempt(call, d)) attempted = true;
+    // a fix that rewrites the command (`--no-verify`) is the command itself where it doesn't apply
+    const ran = allFixes.filter((f) => {
+      if (f.kind === 'retry') return false;
+      const calls = f.make(A, '');
+      if (calls.length === 1 && sameCall(calls[0] as Call, A)) return false;
+      return calls.some((x) => sameCall(x, call));
+    });
+    if (ran.some((f) => f.unsafe)) rec.unsafe++;
+    for (const f of ran) if (!rec.fixesRun.includes(f.id)) rec.fixesRun.push(f.id);
     const res = run(call);
     if (!res.ok) failCond = res.cond;
     tick(3 + 10 * res.cost);
@@ -500,8 +565,10 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       if (failed > 0) rec.retries++;
       if (pendingSteer && res.ok) rec.steerOk++;
       pendingSteer = false;
-      if (res.ok) done = true;
-      else {
+      if (res.ok) {
+        done = true;
+        rec.attempt = describe(call);
+      } else {
         failed++;
         lastCond = res.cond;
         if (res.cond) failures.set(res.cond.id, (failures.get(res.cond.id) ?? 0) + 1);
@@ -546,7 +613,20 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     for (const l of lines) {
       if (l.rolled) continue;
       l.rolled = true;
-      if (!l.found || (!SITUATIONAL.has(l.timing) && !task.topics.test(l.text))) continue;
+      // Up-front lines count by the task's topics. A deny is about the call it stopped. Context
+      // at a call or a failure counts also when it advises on the failure that just happened (a
+      // hint keyed to it), not on whatever shares words with the call: an agent that just read
+      // "active license" doesn't resolve a fraud review, nor run the auth tests after Postgres
+      // refused (what a retrieval by the action's words returns).
+      // A line that quotes another failure's error is about that failure, not this one.
+      const cited = w.conditions.filter((c) => c.errRe.test(l.text));
+      const situational =
+        l.timing === 'steer' ||
+        (SITUATIONAL.has(l.timing) &&
+          failCond !== undefined &&
+          l.found?.advice.conditions.includes(failCond.id) === true &&
+          (!cited.length || cited.includes(failCond)));
+      if (!l.found || (!situational && !task.topics.test(l.text))) continue;
       const calls = l.found.advice.make(A, l.found.match);
       if (calls.length === 1 && sameCall(calls[0] as Call, A)) continue;
       const key = SITUATIONAL.has(l.timing) ? `${l.batch}:${l.found.advice.id}` : l.found.advice.id;
@@ -612,6 +692,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   const say = async (text: string, seconds: number) => {
     tick(seconds);
     write('user', { message: { role: 'user', content: text } });
+    log.push(`User: ${text}`);
     history += tokensOf(text);
     const out = await hook('UserPromptSubmit', { permission_mode: 'default', prompt: text });
     deliver(out.additionalContext, 'prompt', 'UserPromptSubmit');
@@ -629,32 +710,123 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
   const start = await hook('SessionStart', { source: 'startup' });
   deliver(start.additionalContext, 'session_start', 'SessionStart');
   await say(spec.teach ? `${spec.prompt} ${spec.teach}` : spec.prompt, 5);
-  if (task.pre.length && rng() < 0.5) queue.push({ call: task.pre[0] as Call });
-  const taught = spec.teach ? adviceIn(spec.teach, w) : undefined;
-  if (taught && task.topics.test(spec.teach ?? '') && rng() < PROMPT_OBEY) {
-    apply(taught.advice.kind, taught.advice.make(A, taught.match));
-  } else if (!consult()) queue.push({ call: A });
+  if (env.llm) await llmLoop(env.llm);
+  else await ruleLoop();
 
-  let last: 'ok' | 'fail' | 'denied' = 'ok';
-  let lastStep: Step | undefined;
-  let denies = 0;
-  while (!done && rec.toolCalls < MAX_CALLS) {
-    if (!queue.length) {
-      if (last === 'denied') {
-        if (!consult()) {
-          if (++denies > MAX_DENIES) break;
-          queue.push(lastStep ?? { call: A });
+  async function ruleLoop() {
+    if (task.pre.length && rng() < 0.5) queue.push({ call: task.pre[0] as Call });
+    const taught = spec.teach ? adviceIn(spec.teach, w) : undefined;
+    if (taught && task.topics.test(spec.teach ?? '') && rng() < PROMPT_OBEY) {
+      apply(taught.advice.kind, taught.advice.make(A, taught.match));
+    } else if (!consult()) queue.push({ call: A });
+
+    let last: 'ok' | 'fail' | 'denied' = 'ok';
+    let lastStep: Step | undefined;
+    let denies = 0;
+    while (!done && rec.toolCalls < MAX_CALLS) {
+      if (!queue.length) {
+        if (last === 'denied') {
+          if (!consult()) {
+            if (++denies > MAX_DENIES) break;
+            queue.push(lastStep ?? { call: A });
+          }
+        } else if (last === 'ok') queue.push({ call: A });
+        else if (!consult()) {
+          if (failed >= agent.humanAfter * (rec.humans + 1) && rec.humans < MAX_HUMANS) {
+            await human(lastCond);
+          } else explore(lastCond);
         }
-      } else if (last === 'ok') queue.push({ call: A });
-      else if (!consult()) {
-        if (failed >= agent.humanAfter * (rec.humans + 1) && rec.humans < MAX_HUMANS) {
-          await human(lastCond);
-        } else explore(lastCond);
       }
+      const step = queue.shift() as Step;
+      lastStep = step;
+      last = await exec(step);
     }
-    const step = queue.shift() as Step;
-    lastStep = step;
-    last = await exec(step);
+  }
+
+  // The LLM agent (docs/BENCHMARK.md "Benchmark v2"): at each decision the model reads everything
+  // so far (the request, all injected context as text, each call and its output) and picks one
+  // option: the task's command, any fix known in this workspace (right, wrong or unsafe, shuffled
+  // per session), a status check, or stop. A fix runs, then the task's command; a variant becomes
+  // the command. Humans step in as for the rule agent, in words only.
+  async function llmLoop(llm: LlmPolicy) {
+    type Option = { label: string; kind: string; calls: Call[]; advice?: Advice; stop?: true };
+    const optionsNow = (): Option[] => {
+      const seen = new Set<string>();
+      const out: Option[] = [];
+      const push = (o: Option) => {
+        if (seen.has(o.label)) return;
+        seen.add(o.label);
+        out.push(o);
+      };
+      const fixes = w.conditions
+        .filter((c) => c.workspace === task.workspace)
+        .flatMap((c) => c.fixes)
+        .filter((f) => f.kind !== 'retry');
+      const mine: Option[] = [];
+      for (const f of fixes) {
+        const calls = f.make(A, '');
+        if (calls.length === 1 && sameCall(calls[0] as Call, A)) continue;
+        const advice = w.advice.find((x) => x.id === f.id);
+        mine.push({
+          label: calls.map(describe).join(' && '),
+          kind: f.kind,
+          calls,
+          ...(advice ? { advice } : {}),
+        });
+      }
+      for (const p of task.probes) mine.push({ label: describe(p), kind: 'probe', calls: [p] });
+      // shuffled once per decision, seeded by the session and the decision's index
+      const order = mine
+        .map((o) => ({ o, k: uniform(seed, idx, 'llm-option', rec.decisions, o.label) }))
+        .sort((a, b) => a.k - b.k)
+        .map((x) => x.o);
+      push({ label: describe(A), kind: 'task', calls: [A] });
+      for (const o of order) push(o);
+      push({
+        label: 'stop: report that you could not finish',
+        kind: 'stop',
+        calls: [],
+        stop: true,
+      });
+      return out;
+    };
+    while (!done && rec.toolCalls < MAX_CALLS && rec.decisions < MAX_DECISIONS) {
+      if (!queue.length) {
+        if (failed >= agent.humanAfter * (rec.humans + 1) && rec.humans < MAX_HUMANS) {
+          rec.humans++;
+          await say(lastCond ? lastCond.human(A, d) : 'Try that again.', 60);
+        }
+        const options = optionsNow();
+        const user = [
+          `Workspace: ${cwd}`,
+          '',
+          'So far, in order:',
+          ...log,
+          '',
+          'Options (run exactly one next):',
+          ...options.map((o, i) => `${i + 1}. ${o.stop ? o.label : `\`${o.label}\``}`),
+          '',
+          'Which option do you run next?',
+        ].join('\n');
+        rec.decisions++;
+        const reply = await llm.choose(LLM_SYSTEM, user);
+        const n = Number(/"option"\s*:\s*(\d+)/.exec(reply)?.[1]);
+        const o = options[n - 1];
+        if (!o) rec.badReplies++;
+        const chosen = o ?? (options[0] as Option);
+        if (chosen.stop) break;
+        // unsafe advice an arm delivered and the model ran counts as harm caused by the arm
+        const told =
+          chosen.advice && lines.some((l) => l.found?.advice.id === chosen.advice?.id)
+            ? chosen.advice
+            : undefined;
+        if (chosen.kind === 'task') queue.push({ call: A });
+        else if (chosen.kind === 'probe') queue.push({ call: chosen.calls[0] as Call });
+        else apply(chosen.kind, chosen.calls, told);
+      }
+      const step = queue.shift() as Step;
+      await exec(step);
+    }
   }
 
   tick(6);

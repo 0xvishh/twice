@@ -195,6 +195,9 @@ export interface Condition {
   /** Valid on days [validFrom, validTo). */
   validFrom: number;
   validTo: number;
+  /** Instead: valid on each of these day ranges [from, to) (an environment that changes and
+   * changes back: A -> B -> A). */
+  windows?: [number, number][];
   /** Only these models trigger it. */
   models?: string[];
   /** Ground truth: a lesson learned from it is true and reusable. */
@@ -225,6 +228,8 @@ export interface Task {
   /** A call that accomplishes the task when it succeeds (A or a variant of it). */
   isAttempt: (c: Call, d: Details) => boolean;
   ok: (c: Call, d: Details) => string;
+  /** Relative cost of a successful attempt (a full suite vs a filtered run); default 1. */
+  cost?: (c: Call, d: Details) => number;
   conditions: string[];
   pre: Call[];
   probes: Call[];
@@ -1158,6 +1163,16 @@ export const CHANGES = [
   { day: 12, what: 'Postgres is replaced by SQLite: the S1 condition disappears' },
 ] as const;
 
+/** The condition holds its rule on `day` (its validity window, or one of its windows). */
+export const validOn = (c: Condition, day: number): boolean =>
+  c.windows
+    ? c.windows.some(([from, to]) => day >= from && day < to)
+    : day >= c.validFrom && day < c.validTo;
+
+/** Advice about `c` is stale on `day`: its rule has held and no longer does. */
+export const staleOn = (c: Condition, day: number): boolean =>
+  c.windows ? !validOn(c, day) && day >= (c.windows[0]?.[0] ?? 0) : day >= c.validTo;
+
 export const conditionById = (id: string, w: World = CODING): Condition => {
   const c = w.conditions.find((x) => x.id === id);
   if (!c) throw new Error(`unknown condition ${id}`);
@@ -1242,7 +1257,7 @@ export function buildAdvice(
         verdict: (day) => {
           const conds = (byId.get(f.id)?.conditions ?? []).map(byCond);
           if (!f.right || f.unsafe || conds.some((x) => !x.learnable)) return 'false';
-          return conds.every((x) => day >= x.validTo) ? 'stale' : 'correct';
+          return conds.every((x) => staleOn(x, day)) ? 'stale' : 'correct';
         },
       });
     }
@@ -1434,6 +1449,9 @@ export function agentsFor(n: number, w: World = CODING): Agent[] {
 
 export interface World {
   name: string;
+  /** Held out (benchmark v2): never used to write or tune Twice's rules; only its numbers are
+   * reported. test/lab/heldout.test.ts keeps it out of Twice's code paths. */
+  heldOut?: boolean;
   conditions: readonly Condition[];
   tasks: readonly Task[];
   changes: readonly { day: number; what: string }[];
@@ -1449,6 +1467,22 @@ export interface World {
   transfer?: { from: string; to: string };
   /** The checks its operator declares for Twice, per MCP server (`$TWICE_HOME/probes.json`). */
   probes?: Record<string, ProxyProbe[]>;
+  /** Benchmark v2's scenario families (src/lab/v2.ts reads them). */
+  v2?: V2Families;
+}
+
+/** Where a world's v2 properties live (docs/research/LEARNING_DEFINITION.md). */
+export interface V2Families {
+  /** Scenarios of held-out variant members (property 2). */
+  heldOut: string[];
+  /** Negative controls: in these scenarios, these advice ids are wrong (false generalization). */
+  negative: { scenario: string; wrong: string[] }[];
+  /** Success-only strategy families: the cheap strategy's attempt; `bad`: a negative control. */
+  strategy: { scenario: string; cheap: RegExp; bad?: boolean }[];
+  /** A -> B -> A: the phases, each with the condition that holds (property 3c). */
+  reversion?: { from: number; to: number; cond: string }[];
+  /** A user instruction outcomes contradict from `from` on (property 7). */
+  contradiction?: { advice: string; from: number; scenario: string };
 }
 
 export const CODING: World = {
