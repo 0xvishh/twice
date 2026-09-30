@@ -45,14 +45,22 @@ export interface Http {
   sleep(ms: number): Promise<void>;
 }
 
-export const EXTERNAL_ARMS = ['mem0', 'supermemory'] as const;
+export const EXTERNAL_ARMS = ['mem0', 'mem0-local', 'supermemory'] as const;
 export type ExternalArm = (typeof EXTERNAL_ARMS)[number];
 
 export const API: Record<
   ExternalArm,
-  { base: string; env: string; auth: (key: string) => string }
+  { base: string; env: string; auth: (key: string) => string; timeoutMs?: number }
 > = {
   mem0: { base: 'https://api.mem0.ai', env: 'MEM0_API_KEY', auth: (k) => `Token ${k}` },
+  // open-source mem0 behind scripts/mem0-local.py, which serves the platform API's paths: no key
+  'mem0-local': {
+    base: process.env.MEM0_LOCAL_URL ?? 'http://127.0.0.1:8765',
+    env: '',
+    auth: () => 'none',
+    // its add runs mem0's LLM calls before it answers (the platform queues them): minutes, not 30 s
+    timeoutMs: 600_000,
+  },
   supermemory: {
     base: 'https://api.supermemory.ai',
     env: 'SUPERMEMORY_API_KEY',
@@ -71,7 +79,7 @@ const SM_MAX_POLLS = 60;
 const TOP_K = 5;
 
 /** The real API: 30 s timeout, 429 and 5xx retried with backoff (1, 2, 4, 8, 16 s). */
-export function liveHttp(base: string, authorization: string): Http {
+export function liveHttp(base: string, authorization: string, timeoutMs = TIMEOUT_MS): Http {
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   return {
     sleep,
@@ -81,7 +89,7 @@ export function liveHttp(base: string, authorization: string): Http {
           method: req.method,
           headers: { Authorization: authorization, 'Content-Type': 'application/json' },
           ...(req.body === undefined ? {} : { body: JSON.stringify(req.body) }),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         const text = await res.text();
         if (res.ok) return text ? JSON.parse(text) : null;
@@ -231,11 +239,12 @@ function memoryShell(
   };
 }
 
-/** mem0 (platform API): its LLM extracts and ADD/UPDATE/DELETEs memories from the session. */
+/** mem0 (platform API): its LLM extracts and ADD/UPDATE/DELETEs memories from the session.
+ * `mem0-local` is the same client against the open-source package (scripts/mem0-local.py). */
 export const mem0Arm =
-  (o: ExternalOptions): ArmFactory =>
+  (o: ExternalOptions, name: 'mem0' | 'mem0-local' = 'mem0'): ArmFactory =>
   (ctx) =>
-    memoryShell('mem0', ctx, o, (http, ns) => ({
+    memoryShell(name, ctx, o, (http, ns) => ({
       async start(cwd) {
         // the workspace's newest memories (as memoryArm and Supermemory's profile give)
         const mine: Json[] = [];
@@ -365,6 +374,7 @@ export const supermemoryArm =
 
 export const EXTERNAL_FACTORIES: Record<ExternalArm, (o: ExternalOptions) => ArmFactory> = {
   mem0: mem0Arm,
+  'mem0-local': (o) => mem0Arm(o, 'mem0-local'),
   supermemory: supermemoryArm,
 };
 
@@ -373,6 +383,7 @@ export const EXTERNAL_FACTORIES: Record<ExternalArm, (o: ExternalOptions) => Arm
  * pasted with an invisible U+200B makes fetch throw on the Authorization header before sending.
  */
 export function apiKey(arm: ExternalArm, env: NodeJS.ProcessEnv = process.env): string {
+  if (!API[arm].env) return 'none';
   return (env[API[arm].env] ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, '');
 }
 
@@ -385,9 +396,9 @@ export function tapedClients(
   return (arm, seed) => {
     const file = join(dir, arm, `seed-${seed}.jsonl`);
     if (mode === 'replay') return taped(file, 'replay');
-    const { base, env, auth } = API[arm];
+    const { base, env, auth, timeoutMs } = API[arm];
     const key = apiKey(arm);
     if (!key) throw new Error(`recording ${arm} needs ${env} in the environment`);
-    return taped(file, mode, liveHttp(base, auth(key)));
+    return taped(file, mode, liveHttp(base, auth(key), timeoutMs));
   };
 }

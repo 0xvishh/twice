@@ -69,7 +69,8 @@ Options:
   --settings <file>    install/uninstall: the Claude Code settings file to change
   --dry-run            install/uninstall: print what would change, write nothing
   --yes                teach without a terminal (recorded as a candidate, not as you)
-  --arms <a,b,..>      bench: none, memory, mem0, supermemory, oracle, twice
+  --arms <a,b,..>      bench: none, memory, mem0, mem0-local, supermemory, oracle, twice
+                       (mem0-local: open-source mem0 behind scripts/mem0-local.py)
                        (default: none,memory,twice)
   --tapes <dir>        bench: recorded mem0/Supermemory answers (needed for those arms)
   --live               bench: record new tapes from the real APIs (MEM0_API_KEY,

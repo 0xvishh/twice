@@ -11,6 +11,7 @@ import type { Arm, ArmContext } from '../../src/lab/arms.ts';
 import { renderBench, runBench } from '../../src/lab/bench.ts';
 import {
   apiKey,
+  EXTERNAL_FACTORIES,
   type ExternalArm,
   type Http,
   mem0Arm,
@@ -78,25 +79,20 @@ async function sessions(arm: Arm, specs: SessionSpec[]) {
   return recs;
 }
 
-const FACTORIES: Record<ExternalArm, typeof mem0Arm> = {
-  mem0: mem0Arm,
-  supermemory: supermemoryArm,
-};
-
-for (const name of ['mem0', 'supermemory'] as const) {
+for (const name of ['mem0', 'mem0-local', 'supermemory'] as const) {
   test(`${name}: the session goes in under the seed's namespace; the fix comes back next time`, async () => {
     const f = fake();
-    const arm = FACTORIES[name]({ tag: 't', http: () => f.http })(ctx());
+    const arm = EXTERNAL_FACTORIES[name]({ tag: 't', http: () => f.http })(ctx());
     const [first, second] = await sessions(arm, [s1(0, true), s1(1, true)]);
     const ns = 'twice-lab-t-s1';
     // a namespace left from an earlier recording is cleared before the first session
     assert.match(JSON.stringify(f.log[0]), new RegExp(`${ns}`));
     assert.equal(f.log[0]?.method, 'DELETE');
     const add = f.log.find(
-      (r) => r.path === (name === 'mem0' ? '/v3/memories/add/' : '/v3/documents'),
+      (r) => r.path === (name === 'supermemory' ? '/v3/documents' : '/v3/memories/add/'),
     );
     const body = add?.body as Json;
-    assert.equal(body[name === 'mem0' ? 'user_id' : 'containerTag'], ns);
+    assert.equal(body[name === 'supermemory' ? 'containerTag' : 'user_id'], ns);
     assert.deepEqual(body.metadata, { cwd: s1(0, true).task.cwd });
     const sent = JSON.stringify(body);
     assert.match(sent, /ran `pnpm test` → failed: .*5432/);

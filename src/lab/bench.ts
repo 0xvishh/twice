@@ -419,7 +419,7 @@ const perSeed = (r: BenchResult, name: string, id: MetricId): number[] =>
   (r.records[name] ?? []).map((recs) => seedMetrics(recs, r.days)[id]);
 
 /** Memory arms Twice is judged against: the built-in imitation and the real systems. */
-const BASELINES = ['memory', 'mem0', 'supermemory'];
+const BASELINES = ['memory', 'mem0', 'mem0-local', 'supermemory'];
 
 /** Per block of SEED_BLOCK seeds, whether `candidate`'s mean is below the baseline's. */
 function blocks(r: BenchResult, candidate: string, id: MetricId, baseline: string): boolean[] {
