@@ -905,3 +905,16 @@ The agents' own habit picks the cheap form 20% of the time; a line followed half
 ### P3-9b: base-rate censoring, measured where it matters (kept)
 
 P3-9 was dropped on proxy runs, where nothing is said up front (there is no prompt), so the base rate, which decides up-front marking, could not matter. Via the SDK, where prompts exist (dev seeds 101-110 × 30 days, no declared checks, paired against P3-11 without it): **ops 0.628 → 0.599, −0.029 [−0.046, −0.012], lower in 10/10 seeds**; support 0.683 → 0.643, −0.040 [−0.109, 0.029] (6/10, a tie); context tokens +10-12 per task, tokens per successful task in ops +68 [21, 116] (+1.1%), false denies 2.7% → 3.6% (ops). The coding world is unchanged (dev seeds, to the digit), and the LLM-tier tape still replays. Kept: an unbiased base rate is the principle (a release that failed on its flag first says nothing about the dependency), and it buys fewer repeat mistakes in every ops seed for about 1% more tokens. The earlier `ok` field of base-rate observations (P3-7's exposure-only censoring) is gone: every observation is now a hit or a pass.
+
+### P3-12: no holdout for up-front context where agents already leave controls (dropped)
+
+**Hypothesis** (HYPOTHESES H5, uncertainty-driven holdout). The fixed 10% holdout withholds help to keep untreated sessions for verification and the absence rule; it caused 20 of Twice's 119 remaining coding repeat mistakes on the dev seeds and 35-74 per support/ops run. For an up-front *line* (unlike a deny, which is followed 95% of the time and censors the attempt), agents that ignore it already leave untreated sessions. Version 1 dropped the context holdout outright; version 2 kept it only while this install's recent up-front lines were ignored less than 10% of the time (compliance as recorded per delivery, so real agents that always follow still get holdouts). Dev seeds 101-110 (coding 15 days; support and ops via the SDK, 30 days, no declared checks), paired:
+
+| | coding | support (SDK) | ops (SDK) |
+|---|---|---|---|
+| v1: no context holdout | 0.242 → 0.220, −0.021 [−0.043, 0.000] | 0.643 → 0.635 (tie) | 0.599 → 0.577 (tie) |
+| v2: holdout unless agents leave ≥ 10% controls | 0.242 → 0.234 | 0.643 → 0.639 (tie) | 0.599 → 0.580 (tie) |
+| context tokens / task (v2) | +1 | +7.6 [5.6, 9.7] | +6.5 [2.4, 10.6] |
+| tokens / successful task (v2) | ≈ | **+60 [6, 114]** | +29 (tie) |
+
+Small, consistent repeat-mistake gains (7-8 of 10 seeds lower) that never clear their interval, paid for in context and, in support, tokens per success. Reverted; the fixed holdout stays until a measurement shows withholding costs more than it buys.
