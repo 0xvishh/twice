@@ -24,6 +24,8 @@ export interface BenchOptions {
   world?: World;
   /** How the arm named `twice` reaches the world (default: the world's own `via`). */
   via?: World['via'];
+  /** false: run the world without the checks its operator declares (an ablation). */
+  declared?: boolean;
 }
 
 export interface Stat {
@@ -285,7 +287,9 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
       ? Array.from({ length: o.seeds ?? 20 }, (_, i) => i + 1)
       : o.seeds;
   const days = o.days ?? 30;
-  const w = o.world ?? worldNamed('coding');
+  const given = o.world ?? worldNamed('coding');
+  const { probes: _, ...bare } = given;
+  const w: World = o.declared === false ? bare : given;
   const agents = typeof o.agents === 'object' ? o.agents : agentsFor(o.agents ?? 3, w);
   const follow =
     typeof o.compliance === 'object' ? o.compliance : COMPLIANCE[o.compliance ?? 'equal'];

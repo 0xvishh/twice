@@ -2,7 +2,7 @@
 
 Your AI agents keep making the same mistakes. Twice is an experience layer for them: it learns from what your agents actually did (which failures recur, which fixes really cleared them, what you told them) and changes their behavior at the moment it matters, so the same mistake doesn't happen a third time.
 
-> **Status: installable pre-alpha.** The learning pipeline, the decision engine and the Learning Lab work end to end, `twice scan` works on real Claude Code transcripts, and the hooks install into a real Claude Code (checked against 2.1.285). Expect breaking changes.
+> **Status: installable pre-alpha.** The learning pipeline, the decision engine and the Learning Lab work end to end, `twice scan` works on real Claude Code transcripts, and the hooks install into real Claude Code (2.1.285), Codex CLI (0.159.2) and Gemini CLI (0.62.0), each checked live. Any other agent that acts (a support bot, an ops bot) plugs in through `twice proxy` (MCP) or the TypeScript SDK. Expect breaking changes.
 
 ## How it differs from a memory layer
 
@@ -26,6 +26,28 @@ node src/cli.ts demo
 ```
 
 `twice demo` runs one seeded world through the real pipeline in about a second: an agent hits `pnpm test → ECONNREFUSED :5432`, Twice forms a tentative lesson, probes :5432 before the next runs and denies with the fix when nothing listens there, does the same for a Codex agent on its first occurrence, refuses a poisoned fix, takes an explicit instruction, goes quiet when Postgres is replaced by SQLite, and compares none vs memory vs Twice on the same seed.
+
+## Plug it into any agent
+
+| your agent | how | what Twice can do |
+|---|---|---|
+| Claude Code | `twice install` | everything: learn from its transcripts, hint after a failure, deny before a call, brief at session start, context on the prompt, your instructions |
+| Codex CLI | `twice install --agent codex`, then trust the hooks in Codex's `/hooks` | the same (a failing MCP call gets no hint: Codex fires no hook for it) |
+| Gemini CLI | `twice install --agent gemini` | the same (no rewrite) |
+| any MCP client (Cursor, an IDE, a Python agent) | `twice proxy [--workspace ns] -- <your MCP server command>` in the client's MCP config | learn from the server's real results, deny before a call, hint after a failure, brief in `instructions`; no prompt-time context and no user instructions (MCP carries no user) |
+| your own TypeScript agent | `openTwice({ workspace }).session(id)`: `guard(name, fn)`, `context()`, `user(text, { attested })`, `end()` | everything, with your app vouching for its user's text |
+| anything, read-only | `twice mcp` | recall on request; what the agent teaches stays a candidate |
+
+On the proxy and SDK paths you can also declare a read-only check for a condition no error text proves before the call (a license, a suspension, a dependency's health, a flag), e.g. `$TWICE_HOME/probes.json`: `{"crm": [{"when": "refund", "cause": "conflict", "call": {"tool": "get_account_status", "args": {"account_id": "{account_id}"}}, "present": "\"license\":\"active\""}]}`. Twice runs it only before a call a lesson would deny, and never from error text. Cursor's own hooks exist but couldn't be verified here (it needs its backend): its MCP tools can go through the proxy; its shell and edits are not covered. Details: [ARCHITECTURE](docs/ARCHITECTURE.md#integration-tiers-any-agent-that-acts).
+
+```ts
+import { openTwice } from 'twice/sdk';
+const s = openTwice({ workspace: 'support-prod' }).session(conversationId);
+system += s.context().join('\n');                        // what Twice knows here
+const refund = s.guard('crm/refund', crm.refund);         // may throw TwiceDenied (with the fix)
+// … run your loop; errors carry Twice's hint in their message …
+s.end();                                                  // learning happens here
+```
 
 ## Try it on your own Claude Code
 
@@ -69,6 +91,19 @@ The Learning Lab (`src/lab/`, [docs/BENCHMARK.md](docs/BENCHMARK.md)) runs simul
 
 Repeat mistakes, human interventions and tokens are lower in every block of 5 seeds, at every deny compliance tried (0.95, 0.75, 0.5), and under the realistic preset (0.43 vs 0.73). Where memory still wins: learning latency (it says the first fix it stored in every session of the workspace, relevant or not; the first help comes after a median of 2 occurrences for both), and conditions that hold in about half the sessions with nothing a probe or the record can see (a license state, a lint hook: S5, S9, S15), where memory advises up front from the first resolution and pays for it in false lessons and `--no-verify`/`curl | sh` advice. The deny compliance is assumed, not measured: `twice report` measures it on a real install. What changed in this phase, with every experiment kept or dropped and why: [docs/BENCHMARK.md](docs/BENCHMARK.md#phase-5-experiments-behavior-where-no-probe-can-see-the-condition).
 
+**Beyond coding: a support bot and an ops bot**, measured through the proxy and SDK code itself (no transcripts), 20 seeds × 30 days, equal compliance, against the same imitation memory arm ([details](docs/BENCHMARK.md#worlds-beyond-coding-support-and-ops-the-any-agent-phase)):
+
+| | support: memory | support: Twice via proxy / SDK | ops: memory | ops: Twice via SDK / proxy |
+|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 0.87 | **0.48 / 0.41** | 0.84 | **0.43 / 0.45** |
+| Retries / task ↓ | 0.74 | **0.47 / 0.43** | 0.51 | **0.31 / 0.32** |
+| Tokens / successful task ↓ | 9462 | **7434 / 7410** | 7051 | **5982 / 6051** |
+| Human interventions / task ↓ | 0.07 | **0.02 / 0.02** | 0.02 | 0.02 / 0.02 (tie) |
+| False lesson rate ↓ | 7.3% | **0.2% / 0.1%** | 15.8% | **0% / 0%** |
+| Harmful actions / task ↓ | 3.6% | **0 / 0** | 10.5% | **0 / 0** |
+
+What these rest on: the repeat-mistake win comes from the **declared checks** (support: the CRM's account status; ops: the deploy server's release checks). Without them Twice ties memory on repeat mistakes (support via proxy is slightly worse, 0.93) while still winning tokens, false lessons and harm; with them the win holds when agents follow a deny no more often than context (0.75 vs 0.87, 0.70 vs 0.84). Memory still learns faster, handles a retired API version better (it repeats the first fix in every session), and, through the proxy, keeps a user's standing instruction Twice never sees. Staleness fails its criterion in both worlds (a many-task workspace meets a change late); counted in sessions that meet the change, Twice stops within about 2.
+
 **Against the real systems:** being recorded (Supermemory, 3 seeds × 15 days); mem0's hosted API refused all retrieval for the rest of its billing period on the available key ([details](docs/BENCHMARK.md#phase-5-against-the-real-supermemory-and-why-not-mem0)).
 
 Reproduce (about 3 minutes):
@@ -83,7 +118,7 @@ node src/cli.ts bench --arms memory,twice --seeds 20 --days 30 --steer 0.5
 | command | |
 |---|---|
 | `twice scan` | report repeated failures, rediscovered fixes and repeated corrections in `~/.claude/projects` (read-only) |
-| `twice ingest` | backfill Claude Code transcripts and Codex rollouts (`$CODEX_HOME/sessions`) into the ledger (`$TWICE_HOME/twice.db`) and derive |
+| `twice ingest` | backfill Claude Code transcripts, Codex rollouts (`$CODEX_HOME/sessions`) and Gemini CLI sessions (`~/.gemini/tmp`) into the ledger (`$TWICE_HOME/twice.db`) and derive |
 | `twice rebuild` | drop everything derived and derive it again from the ledger |
 | `twice stats` | counts of events, sessions, episodes and incidents |
 | `twice status` | the db, counts by state, whether hooks are installed, last ingest, and how often agents really followed Twice |
@@ -95,9 +130,10 @@ node src/cli.ts bench --arms memory,twice --seeds 20 --days 30 --steer 0.5
 | `twice forget <id>` | ignore its evidence so far; it re-forms only from later evidence |
 | `twice correct <id> "<text>"` | replace it with your own instruction |
 | `twice mcp` | MCP server on stdio for agents: `recall`, `why`, `teach` and `report_outcome` (agent-relayed: candidates only, never promotes) |
-| `twice install`, `twice uninstall` | add or remove Twice's hooks in Claude Code's `~/.claude/settings.json` (`--settings`, `--dry-run`; needs `pnpm build`; uninstall from a terminal only) |
+| `twice install`, `twice uninstall` | add or remove Twice's hooks in Claude Code's `~/.claude/settings.json`, or with `--agent codex` / `--agent gemini` in `~/.codex/hooks.json` / `~/.gemini/settings.json` (`--settings`, `--dry-run`; needs `pnpm build`; uninstall from a terminal only) |
+| `twice proxy -- <cmd…>` | run an MCP server behind Twice: its calls gated and observed (`--workspace`, `--name`, `--probes`) |
 | `twice report` | real compliance from your own ledger: followed / ignored per level, deny compliance vs the lab's assumed 0.95, false denies (`--json`) |
-| `twice bench` | the three-arm Learning Lab benchmark (`--seeds`, `--days`, `--compliance`) |
+| `twice bench` | the three-arm Learning Lab benchmark (`--world coding\|support\|ops`, `--via hook\|proxy\|sdk`, `--seeds`, `--days`, `--compliance`) |
 | `twice demo` | the narrated, seeded run above |
 
 From source: `node src/cli.ts <command>` (Node 22.18+). Everything runs locally; nothing leaves your machine (the one opt-in exception is `bench --live`, which sends simulated lab sessions to mem0 and Supermemory to record a comparison). Teaching and governance speak for you only from a terminal: with stdin not a TTY, governance is refused and `teach --yes` records a candidate.
