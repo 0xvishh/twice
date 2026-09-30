@@ -400,3 +400,16 @@ Where no probe can check the condition but the record is all failures (record va
 | False lesson rate | 0.1% | 0.1% | 0.1% | 0.1% | 26.9% |
 
 (E7 at steer 0.5 is the E4 run, 0.82; E6/E7 did not change it measurably at 0.95.)
+
+## Phase 5: against the real Supermemory (and why not mem0)
+
+**Configuration.** Seeds 1-3, 15 days, 3 agents, equal compliance, tag `lab`, tapes in `lab-tapes/` (simulated sessions only; checked for keys before commit). The study first recorded 5 seeds x 30 days; at Supermemory's pace (its memory extraction takes 25-75 s after each session, sometimes 5 minutes, so a 30-day seed is 6-8 hours) and with the container recycled twice mid-recording, the owner cut it to 3 x 15 so the numbers exist today. The lab schedule is drawn day by day, so a 15-day run's requests are exactly the first 15 days of the 30-day ones: the partial 30-day Supermemory tapes (days 0-4, recorded from the same world, commit 55ee66c) were resumed with `--resume` (a mismatch would have thrown) and recorded live from there. **Three seeds give wide intervals**: the block rule (lower in every block of 5 seeds) can't apply, so a verdict below is a win only when the 95% intervals over the 3 seeds don't overlap, otherwise a tie, and the per-scenario numbers are indicative only.
+
+**mem0 is not in this comparison.** Its hosted API refused every retrieval call for the rest of the billing period, on the account whose key this environment has:
+
+```
+POST https://api.mem0.ai/v3/memories/search/  (2026-09-30T06:56:56Z)
+HTTP 429 {"error":"Usage quota exceeded for this billing period. Please upgrade your plan at https://app.mem0.ai/dashboard/billing.","event_type":"SEARCH","quota_limit":1000,"quota_used":1000,"quota_reset":"2026-10-01T00:00:00+00:00"}
+```
+
+The 1,000 searches of the period were almost all spent before this study (its own smoke test and pilot made under 100 retrieval calls). A seed of 15 days needs about 280 retrieval calls, so after the reset the free quota fits all three; a scheduled job records mem0 then (`--resume` into the same `lab-tapes/`), and this section will get its column. A self-hosted mem0 was tried instead and set aside (above: a local 3B model stored nothing and would flatter Twice).
