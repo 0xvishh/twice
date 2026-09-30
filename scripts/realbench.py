@@ -138,6 +138,13 @@ def claude_env(cfg, home, tmp, ctr, extra=None):
     return env
 
 
+def claude_cmd(prompt, o):
+    """The agent, identical in every arm."""
+    return ["claude", "-p", prompt, "--model", MODELS[o.model], "--output-format", "stream-json", "--verbose",
+            "--include-hook-events", "--dangerously-skip-permissions", "--disallowedTools", "WebFetch,WebSearch",
+            "--max-turns", str(o.max_turns), "--max-budget-usd", str(o.max_usd)]
+
+
 def settings(cfg):
     """Every arm: file tools stay out of the harness's own data under /home (the dataset holds gold
     patches). Claude Code applies these to Bash's paths too, so they name nothing the container uses."""
@@ -166,13 +173,27 @@ class Arm:
                  "--data", str(run_dir / "mem0-data")],
                 env={**os.environ, "MEM0_LLM_MODEL": os.environ.get("RB_MEM0_LLM", MODELS["sonnet"])},
                 stdout=open(run_dir / "mem0-local.log", "a"), stderr=subprocess.STDOUT)
+            end = time.time() + 300  # loads its embedder on the first request: before any hook's timeout
+            while time.time() < end:
+                try:
+                    urllib.request.urlopen(urllib.request.Request(
+                        f"http://127.0.0.1:{self.port}/v3/memories/search/", method="POST",
+                        data=json.dumps({"query": "warm-up", "filters": {"user_id": "warm-up"}}).encode()), timeout=300)
+                    break
+                except OSError:
+                    time.sleep(2)
             self.meta.update(plugin=MEM0_PLUGIN, mem0_llm=os.environ.get("RB_MEM0_LLM", MODELS["sonnet"]))
 
-    def setup(self, cfg, home, tmp, ctr):
-        """Installs the arm into a fresh config dir; returns the env for `claude`."""
+    def setup(self, cfg, home, tmp, ctr, frozen=None):
+        """Installs the arm into a fresh config dir; returns the env for `claude`. `frozen`: a copy of
+        this store snapshot serves the task and is thrown away (the protocol's frozen evaluation)."""
         settings(cfg)
+        if frozen and self.name != "twice":
+            raise SystemExit(f"frozen evaluation is implemented for twice only, not {self.name}")
         if self.name.startswith("twice"):
-            th = self.run_dir / "twice-home" if self.name == "twice" else tmp / "twice-home"
+            th = self.run_dir / "twice-home" if self.name == "twice" and not frozen else tmp / "twice-home"
+            if frozen and frozen.exists():
+                shutil.copytree(frozen, th)
             th.mkdir(parents=True, exist_ok=True)
             sh("node", str(self.twice / "dist" / "cli.js"), "install", "--settings", str(cfg / "settings.json"))
             return claude_env(cfg, home, tmp, ctr, {"TWICE_HOME": str(th)})
@@ -201,7 +222,12 @@ class Arm:
     def settle(self, cfg, env):
         """Waits until what the session sent the arm is stored, so the next task can recall it."""
         if self.name == "mem0":
-            wait_procs("flush_worker", 900)
+            # SessionEnd hands the session to a flush worker; another sleeps for an idle flush that
+            # finds nothing once the session has ended, so it is stopped when the first is done.
+            end = time.time() + 900
+            while time.time() < end and not any(f.read_text().strip() for f in cfg.glob("plugins/data/*/flush-worker.log")):
+                time.sleep(3)
+            sh("pkill", "-f", f"flush_worker.py {cfg}", check=False)
         if self.name == "supermemory":
             # Its Stop hook is async, and `claude -p` exits without waiting for it: run the plugin's
             # own capture with the same Stop input (it sends only what no earlier capture sent).
@@ -277,10 +303,7 @@ def run_task(arm, inst, pos, o, run_dir):
     sh("docker", "exec", ctr, "bash", "-c", "echo 'source /opt/miniconda3/etc/profile.d/conda.sh && "
        "conda activate testbed' > /etc/rb-env && ln -s /etc/rb-env /etc/profile.d/zz-rb-env.sh")
     env = arm.setup(cfg, home, tmp, ctr)
-    cmd = ["claude", "-p", PROMPT.format(problem=inst["problem_statement"]), "--model", MODELS[o.model],
-           "--output-format", "stream-json", "--verbose", "--include-hook-events", "--dangerously-skip-permissions",
-           "--disallowedTools", "WebFetch,WebSearch", "--max-turns", str(o.max_turns),
-           "--max-budget-usd", str(o.max_usd)]
+    cmd = claude_cmd(PROMPT.format(problem=inst["problem_statement"]), o)
     # /testbed on this host is this task's copy, in a mount namespace of the agent's own
     wrapped = ["unshare", "-m", "sh", "-c", f'mount --bind "{repo}" /testbed && cd /testbed && exec "$@"', "sh", *cmd]
     t0 = time.time()
@@ -394,7 +417,8 @@ def metrics(path):
             "edited": first_edit is not None, "failures": fails, "tokens": tokens,
             "output_tokens": sum(u.get("outputTokens", 0) for u in usage.values()),
             "cost_usd": round(result.get("total_cost_usd", 0), 4), "turns": result.get("num_turns"),
-            "stop": result.get("subtype"), "api_ms": result.get("duration_api_ms"), "hook_chars": ctx}
+            "stop": result.get("subtype"), "api_ms": result.get("duration_api_ms"), "hook_chars": ctx,
+            "result_error": str(result.get("result", ""))[:300] if result.get("is_error") else ""}
 
 
 def cmd_selftest(_o):
@@ -441,10 +465,151 @@ def cmd_run(o):
             log(f"  resolved={rec['resolved']} calls={rec['tool_calls']} ${rec['cost_usd']} {rec['wall_s']}s {rec['error'][:200]}")
             state["tasks"].append(rec)
             out.write_text(json.dumps(state, indent=1) + "\n")
-            if "usage limit" in rec["error"].lower() or "rate limit" in rec["error"].lower():
+            if limited(rec):
                 sys.exit("stopped on a usage or rate limit: rerun with --resume once it resets")
     finally:
         arm.close()
+
+
+def limited(rec):
+    text = (rec.get("error", "") + rec.get("result_error", "")).lower()
+    return any(w in text for w in ("usage limit", "rate limit", "limit reached", "credit balance"))
+
+
+# --- Terminal-Bench 2.0, RELAI's continual protocol -------------------------------------------------
+
+HARBOR = os.environ.get("RB_HARBOR", "/opt/harbor-venv/bin/harbor")
+TB_REPO = ("https://github.com/laude-institute/terminal-bench-2", "69671fbaac6d67a7ef0dfec016cc38a64ef7a77c")
+# arXiv 2607.14004: phase 1 = TB2's hard tasks with a 900 s timeout, phase 2 = those with 1800 s
+TB_T1 = ["cancel-async-tasks", "configure-git-webserver", "fix-code-vulnerability", "gpt2-codegolf",
+         "make-doom-for-mips", "model-extraction-relu-logits", "password-recovery", "polyglot-rust-c",
+         "sparql-university", "torch-pipeline-parallelism", "torch-tensor-parallelism", "write-compressor"]
+TB_T2 = ["dna-assembly", "extract-moves-from-video", "feal-differential-cryptanalysis", "feal-linear-cryptanalysis",
+         "llm-inference-batching-scheduler", "make-mips-interpreter", "mcmc-sampling-stan", "path-tracing",
+         "path-tracing-reverse", "protein-assembly"]
+
+
+# This sandbox's egress re-terminates TLS: a task's container (the verifier fetches uv and pytest)
+# trusts the proxy's CA the way this host does. Nothing else about the task changes.
+CA = os.environ.get("SSL_CERT_FILE") if os.path.exists(os.environ.get("SSL_CERT_FILE", "")) else None
+CA_ENV = {k: "/etc/rb-ca.crt" for k in ("SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "PIP_CERT",
+                                        "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO")}
+
+
+def tb_task_dir(task):
+    repo = DATA / "terminal-bench-2"
+    if not repo.exists():
+        sh("git", "clone", "--filter=blob:none", TB_REPO[0], str(repo))
+    sh("git", "-C", str(repo), "checkout", "-q", TB_REPO[1])
+    return repo / task
+
+
+def run_tb_trial(arm, task, key, o, run_dir, frozen=None):
+    """One Terminal-Bench trial through Harbor (its container, timeouts and verifier)."""
+    tdir = tb_task_dir(task)
+    image = re.search(r'docker_image = "([^"]+)"', (tdir / "task.toml").read_text()).group(1)
+    ensure_image(image)
+    task_dir = run_dir / key
+    shutil.rmtree(task_dir, ignore_errors=True)
+    slot = Path("/tmp/rb") / f"{run_dir.name}-{key}"
+    shutil.rmtree(slot, ignore_errors=True)
+    cfg, home, tmp = slot / "cfg", slot / "home", slot / "tmp"
+    for d in (cfg, home, tmp, task_dir):
+        d.mkdir(parents=True)
+    env = arm.setup(cfg, home, tmp, "", frozen)
+    (slot / "agent.json").write_text(json.dumps({"env": env, "cmd": claude_cmd("", o)[:2] + claude_cmd("", o)[3:]}))
+    job = {"job_name": key, "jobs_dir": str(task_dir / "jobs"), "n_concurrent_trials": 1,
+           "agents": [{"import_path": "realbench_tb:HostClaudeCode", "kwargs": {"slot": str(slot)}}],
+           "tasks": [{"path": str(tdir)}],
+           "environment": {"mounts": [{"type": "bind", "source": str(slot), "target": str(slot)},
+                                      *([{"type": "bind", "source": CA, "target": "/etc/rb-ca.crt", "read_only": True}] if CA else [])],
+                           "env": CA_ENV if CA else {}},
+           "verifier": {"env": CA_ENV if CA else {}}}
+    (task_dir / "job.json").write_text(json.dumps(job))
+    t0 = time.time()
+    p = sh(HARBOR, "run", "--config", str(task_dir / "job.json"), check=False,
+           env={**os.environ, "PYTHONPATH": str(ROOT / "scripts")})
+    wall = time.time() - t0
+    (task_dir / "harbor.log").write_text(p.stdout[-20000:] + p.stderr[-20000:])
+    if not frozen:
+        arm.settle(cfg, env)
+    for f in [slot / "agent.jsonl", slot / "agent.stderr", *cfg.glob("projects/*/*.jsonl")]:
+        if f.exists():
+            shutil.copy(f, task_dir / (f.name if f.parent == slot else f"session-{f.name}"))
+    res = next((task_dir / "jobs" / key).glob("*/result.json"), None)
+    r = json.loads(res.read_text()) if res else {}
+    reward = ((r.get("verifier_result") or {}).get("rewards") or {}).get("reward")
+    shutil.rmtree(slot, ignore_errors=True)
+    err = (task_dir / "agent.stderr").read_text()[-300:] if (task_dir / "agent.stderr").exists() else ""
+    return {"task": task, "key": key, "reward": float(reward or 0), "verified": reward is not None,
+            "exception": ((r.get("exception_info") or {}).get("exception_type") or ""), "wall_s": round(wall, 1),
+            "error": err or ("" if res else p.stderr[-300:]),
+            **(metrics(task_dir / "agent.jsonl") if (task_dir / "agent.jsonl").exists() else {})}
+
+
+def cmd_tb(o):
+    """RELAI's protocol with an online learner: learn on T1 (one pass, the store carries over), freeze
+    A1 and evaluate it on T1 and T1∪T2 (`--trials` each), learn on T2 from A1, freeze A2 and evaluate
+    it on T1∪T2. Phase-1 = A1 on T1, Transfer = A1 on T1∪T2, Final = A2 on T1∪T2, lifelong average =
+    their mean. Arms that learn nothing (none, twice-off) are evaluated once: A1 = A2."""
+    from concurrent.futures import ThreadPoolExecutor
+    name = f"tb-relai-{o.arm}-{o.model}{o.tag}"
+    run_dir = DATA / "runs" / name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    out = RESULTS / "tb-relai" / f"{o.arm}-{o.model}{o.tag}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    state = json.loads(out.read_text()) if out.exists() else {"trials": []}
+    done = {t["key"] for t in state["trials"]}
+    arm = Arm(o.arm, run_dir, "tb-relai", o.twice)
+    state["meta"] = {**arm.meta, "protocol": "RELAI arXiv 2607.14004", "tb2": TB_REPO[1], "model": MODELS[o.model],
+                     "trials": o.trials, "max_turns": o.max_turns, "max_usd": o.max_usd,
+                     "claude_code": sh("claude", "--version").stdout.strip(), "data": str(run_dir)}
+
+    def save(rec):
+        state["trials"].append(rec)
+        out.write_text(json.dumps(state, indent=1) + "\n")
+        log(f"  {rec['key']}: reward={rec['reward']} calls={rec.get('tool_calls')} ${rec.get('cost_usd')} {rec['wall_s']}s {rec['error'][:120]}")
+        if limited(rec):
+            raise SystemExit("stopped on a usage or rate limit: rerun the same command once it resets")
+
+    def learn(phase, tasks):
+        for i, t in enumerate(tasks):
+            key = f"{phase}-{i:02d}-{t}"
+            if key not in done:
+                log(f"{name} {key}")
+                save(run_tb_trial(arm, t, key, o, run_dir))
+        snap = run_dir / f"store-{phase}"
+        if o.arm == "twice" and not snap.exists():
+            shutil.copytree(run_dir / "twice-home", snap)
+        return snap
+
+    def evaluate(phase, snap):
+        keys = [(f"{phase}-t{r}-{t}", t) for r in range(o.trials) for t in TB_T1 + TB_T2]
+        todo = [(k, t) for k, t in keys if k not in done]
+        log(f"{name} {phase}: {len(todo)} trials, {o.parallel} at a time")
+        frozen = snap if o.arm == "twice" else None
+        with ThreadPoolExecutor(o.parallel) as ex:
+            for rec in ex.map(lambda kt: run_tb_trial(arm, kt[1], kt[0], o, run_dir, frozen), todo):
+                save(rec)
+
+    try:
+        if o.arm in ("none", "twice-off"):
+            evaluate("eval1", None)
+        else:
+            evaluate("eval1", learn("learn1", TB_T1))
+            evaluate("eval2", learn("learn2", TB_T2))
+    finally:
+        arm.close()
+
+
+def tb_scores(trials):
+    rate = lambda ts: sum(t["reward"] for t in ts) / len(ts) if ts else float("nan")  # noqa: E731
+    e1 = [t for t in trials if t["key"].startswith("eval1")]
+    e2 = [t for t in trials if t["key"].startswith("eval2")] or e1
+    p1 = rate([t for t in e1 if t["task"] in TB_T1])
+    tr, fi = rate(e1), rate(e2)
+    return {"phase1": p1, "transfer": tr, "final": fi, "lifelong": (p1 + tr + fi) / 3,
+            "t2_at_transfer": rate([t for t in e1 if t["task"] in TB_T2]), "n": len(e1) + len(e2) * (e2 is not e1)}
 
 
 # --- report ----------------------------------------------------------------------------------------
@@ -458,7 +623,19 @@ def boot_ci(diffs, n=10000, seed=1):
 
 
 def cmd_report(o):
-    for sdir in sorted(p for p in RESULTS.iterdir() if p.is_dir() and (not o.stream or p.name == o.stream)):
+    tb = RESULTS / "tb-relai"
+    if tb.exists() and o.stream in (None, "tb-relai"):
+        print("\n## tb-relai (RELAI protocol: pass rates over trials)\n")
+        print("| run | trials | Phase-1 (A1 on T1) | Transfer (A1 on T1∪T2) | Final (A2 on T1∪T2) | lifelong avg | T2 at transfer | cost $/trial | tool calls/trial |")
+        print("|---|---|---|---|---|---|---|---|---|")
+        for f in sorted(tb.glob("*.json")):
+            ts = json.loads(f.read_text())["trials"]
+            sc = tb_scores(ts)
+            ev = [t for t in ts if t["key"].startswith("eval")]
+            avg = lambda k: sum(t.get(k) or 0 for t in ev) / max(1, len(ev))  # noqa: E731
+            print(f"| {f.stem} | {len(ts)} | {sc['phase1']:.1%} | {sc['transfer']:.1%} | {sc['final']:.1%} | "
+                  f"{sc['lifelong']:.1%} | {sc['t2_at_transfer']:.1%} | {avg('cost_usd'):.2f} | {avg('tool_calls'):.1f} |")
+    for sdir in sorted(p for p in RESULTS.iterdir() if p.is_dir() and p.name != "tb-relai" and (not o.stream or p.name == o.stream)):
         runs = {f.stem: json.loads(f.read_text()) for f in sorted(sdir.glob("*.json"))}
         print(f"\n## {sdir.name}\n")
         print("| run | n | resolved | tool calls | explore before edit | tokens (M) | cost $ | wall s | repeated failures (from earlier tasks) |")
@@ -516,11 +693,20 @@ def main():
     r.add_argument("--resume", action="store_true")
     g = sub.add_parser("gold")
     g.add_argument("--stream", required=True)
+    t = sub.add_parser("tb", help="Terminal-Bench 2.0, RELAI's continual protocol")
+    t.add_argument("--arm", choices=ARMS, required=True)
+    t.add_argument("--model", choices=MODELS, default="sonnet")
+    t.add_argument("--twice")
+    t.add_argument("--trials", type=int, default=2)
+    t.add_argument("--parallel", type=int, default=3)
+    t.add_argument("--max-turns", type=int, default=150)
+    t.add_argument("--max-usd", type=float, default=5.0)
+    t.add_argument("--tag", default="")
     sub.add_parser("selftest")
     p = sub.add_parser("report")
     p.add_argument("--stream")
     o = ap.parse_args()
-    {"streams": cmd_streams, "run": cmd_run, "gold": cmd_gold, "report": cmd_report, "selftest": cmd_selftest}[o.cmd](o)
+    {"streams": cmd_streams, "run": cmd_run, "gold": cmd_gold, "tb": cmd_tb, "report": cmd_report, "selftest": cmd_selftest}[o.cmd](o)
 
 
 if __name__ == "__main__":

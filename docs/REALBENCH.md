@@ -78,6 +78,40 @@ The report gives each run's means, the **learning curve** (resolved by position,
 
 The per-task records (`realbench/<stream>/<run>.json`) are small and committed. Re-scoring a run needs only these files: no agent reruns.
 
+## Terminal-Bench 2.0, RELAI's continual protocol
+
+```sh
+python3 -m venv /opt/harbor-venv && /opt/harbor-venv/bin/pip install harbor==0.23.0   # Python ≥ 3.12
+python3 scripts/realbench.py tb --arm twice [--twice <path|branch>] [--trials 2] [--parallel 3]
+```
+
+This replicates the split of [RELAI, arXiv 2607.14004](https://arxiv.org/abs/2607.14004) exactly: TB2's hard tasks with a 900 s timeout form phase 1 (T1, 12 tasks), and those with 1800 s form phase 2 (T2, 10 tasks). The task set is `laude-institute/terminal-bench-2` at the commit Harbor's registry pins for `terminal-bench@2.0` (`69671fba`), with 2 trials per task and the paper's scores:
+- **Phase-1** = PassRate(A1, T1);
+- **Transfer** = PassRate(A1, T1∪T2);
+- **Final** = PassRate(A2, T1∪T2);
+- **lifelong average** = their mean.
+
+RELAI's learners are offline optimizers with 200 rollouts per phase. The arms here learn online, so the protocol becomes:
+1. **Learn on T1:** one pass over T1, each task once, with the arm's store carrying over. The result is A1, a snapshot of the store.
+2. **Evaluate A1:** A1 is frozen and evaluated on T1∪T2. Each trial gets a copy of the snapshot, which is thrown away afterwards.
+3. **Learn on T2:** one pass over T2, starting from A1. The result is A2.
+4. **Evaluate A2:** A2 is frozen and evaluated on T1∪T2.
+
+That is 22 learning rollouts in all, against RELAI's 400. Arms that learn nothing (`none`, `twice-off`) are evaluated once, so A1 = A2; RELAI's baseline reports Transfer = Final for the same reason. Frozen evaluation is implemented for Twice (a copied `$TWICE_HOME`). mem0 and Supermemory would need a read-only store, which isn't built yet.
+
+**Harbor does everything but the agent:** the task's prebuilt image (pulled through `mirror.gcr.io`), its CPU and memory limits, its agent timeout, and its own verifier (`tests/test.sh`, reward in `result.json`). The agent is `scripts/realbench_tb.py`, a Harbor `BaseAgent`. It runs the host's Claude Code with the same flags, arms and settle steps as the SWE-bench runs: Bash goes through `docker exec` into the trial's container, and the file tools see the container's working directory, bind-mounted from its rootfs into the agent's own mount namespace. Every trial container trusts this sandbox's TLS-intercepting proxy CA (mounted at `/etc/rb-ca.crt`, with the standard CA variables set), because the verifier downloads `uv` and `pytest`.
+
+**Comparability.** RELAI's numbers come from GPT-5.5 in TerminusKira, not Claude Code, so they are a reference, not a baseline. Their table (Phase-1 / Transfer / Final / lifelong):
+
+| agent | Phase-1 | Transfer | Final | lifelong |
+|---|---|---|---|---|
+| baseline | 62.5% | 56.8% | 56.8% | 58.7% |
+| GEPA | 70.8% | 54.5% | 72.7% | 66.0% |
+| Meta Harness | 66.6% | 68.2% | 59.1% | 64.6% |
+| RELAI-VCL | 79.2% | 72.7% | 77.3% | 76.4% |
+
+The comparison that counts is within this harness: each arm against `none` with the same model.
+
 ## Results
 
 (filled in as streams complete)
