@@ -99,12 +99,14 @@ test('lesson identity: no scope in it, and positional service names do not split
   assert.deepEqual(v?.variant?.plus, ['--runInBand']);
 });
 
-test('tentative on the first clean incident; post-failure hint at context level', () => {
+test('tentative on the first clean incident; context level, marked for up-front prediction', () => {
   const ledger = derived(pgFix('s0', day(0)).s.events);
   const c = cell(ledger.db);
   assert.equal(c?.state, 'tentative');
   assert.equal(c?.level, 'context');
-  assert.equal(c?.at, 'post_failure');
+  // one clean unit of a safe fix whose first attempt failed: decide() may say it on a prompt that
+  // predicts A (§7), and after the failure in any case
+  assert.equal(c?.at, 'session_start');
   assert.equal(c?.units, 1);
   assert.equal(c?.formed_lts, day(0, 10, 0).replace('00.000Z', '01.000Z'));
   const hits = cellsForFailure(ledger.db, 'ws-a', 'lab', A, PG[0], PG[1], NOW);

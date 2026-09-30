@@ -18,8 +18,14 @@ export const BASE_RATE_UNITS = 20;
 export const PROACTIVE_BASE_RATE = 0.3;
 export const PRE_ACTION_BASE_RATE = 0.9;
 /** Record validate (§7): A failed with S on the first attempt in every one of at least this many
- * of the last BASE_RATE_UNITS sessions here that ran it (Laplace: P(fail) >= 0.75). */
-export const RECORD_MIN = 2;
+ * of the last BASE_RATE_UNITS sessions here that ran it. A prerequisite's condition is a state that
+ * comes and goes (a service, a token, a license), so its record must rule out a common one:
+ * Laplace P(fail) >= 0.85, and a 50% condition fails 5 first attempts in a row 3% of the time. */
+export const RECORD_MIN = 5;
+/** A variant's condition is the form of the call itself (a retired endpoint, a bare repo, a missing
+ * flag): one observed first attempt suffices, and a deny whose A would have worked costs a turn,
+ * never extra work, since A' does what A does. */
+export const RECORD_MIN_VARIANT = 1;
 /** An untreated retry counts only after this fraction of the median treated elapsed time. */
 export const UNTREATED_ELAPSED = 0.5;
 /** The ledger's own blind-retry rate replaces the default p̄ from this many trials. */

@@ -72,9 +72,14 @@ test('arm: a session teaches, the next session gets a post-failure hint through 
 
   const second = await runSession(spec(1, 2, pg), arm, env);
   assert.equal(second.hookErrors, 0);
+  // one clean unit: said on the prompt that predicts `pnpm test` (ignored in this roll), then the
+  // hint after the failure
   assert.deepEqual(
     second.items.map((i) => [i.timing, i.advice, i.verdict]),
-    [['post_failure', 'compose-up', 'correct']],
+    [
+      ['prompt', 'compose-up', 'correct'],
+      ['post_failure', 'compose-up', 'correct'],
+    ],
   );
   const file = join(
     ctx.projectsRoot,
@@ -85,9 +90,13 @@ test('arm: a session teaches, the next session gets a post-failure hint through 
     .split('\n')
     .filter((l) => l.includes('hook_additional_context'))
     .map((l) => JSON.parse(l).attachment.content[0]);
-  assert.equal(hint.length, 1);
+  assert.equal(hint.length, 2);
   assert.match(
     hint[0],
+    /^\[twice:l-[0-9a-f]{16}\] In this repo, `pnpm test` failed with service-unavailable \(:5432 postgresql\) in 1 of the last 1 sessions that ran it; `docker compose up -d` fixed it in 1 session \(not yet verified\)\. If this task runs `pnpm test`, run `docker compose up -d` first\.$/,
+  );
+  assert.match(
+    hint[1],
     /^\[twice:l-[0-9a-f]{16}\] Seen here, not yet verified: `pnpm test` fails with service-unavailable \(:5432 postgresql\)\. Resolved in 1 session by: `docker compose up -d`\. Then retry `pnpm test`\.$/,
   );
 

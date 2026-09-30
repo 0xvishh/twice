@@ -35,6 +35,7 @@ import {
   type Delivery,
   type Gov,
   type IncidentRow,
+  identified,
   isClean,
   type Lesson,
   type Level,
@@ -42,6 +43,9 @@ import {
   type Trial,
 } from './lessons.ts';
 
+/** Unverified states that may speak up front (§7), from one clean unit of their own. */
+const UPFRONT_STATES: ReadonlySet<State> = new Set(['tentative', 'candidate', 'shadow']);
+const UPFRONT_UNITS = 1;
 const RANK: Record<State, number> = {
   observed: 0,
   tentative: 1,
@@ -502,16 +506,15 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
   // this episode runs A. A retraction holds until FORMATION_UNITS fresh units support it again.
   const clean =
     (l.resolutionKind === 'prerequisite' || l.resolutionKind === 'variant') &&
-    l.causeClass !== null &&
-    l.causeClass !== 'unknown' &&
+    identified(l) &&
     l.safety === 'safe';
   const upfront = (c: Acc, s: CellStats) => {
-    if (!clean || (c.state !== 'candidate' && c.state !== 'shadow')) return false;
+    if (!clean || !UPFRONT_STATES.has(c.state)) return false;
     // its own units: a cell formed on a transferred prior has not seen the fix work here yet
-    if (s.units < FORMATION_UNITS) return false;
+    if (s.units < UPFRONT_UNITS) return false;
     const since = c.hold;
     if (since !== null) {
-      if (independent(c.support.filter((x) => x.lts > since)).length < FORMATION_UNITS) {
+      if (independent(c.support.filter((x) => x.lts > since)).length < UPFRONT_UNITS) {
         return false;
       }
       c.hold = null;
@@ -584,10 +587,7 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
                   ? sig.gone
                   : '';
       const reval = sig.followedFailure ? 'followed failure' : sig.reval;
-      if (
-        !firm(c) &&
-        (sig.followedFailure || sig.rFailed || sig.ignoredPass || sig.gone !== undefined)
-      ) {
+      if (!firm(c) && (sig.followedFailure || sig.rFailed || sig.gone !== undefined)) {
         c.hold = it.lts;
       }
       if (sig.followedFailure && c.state === 'tentative' && c.ffRun >= DEGRADE_FOLLOWED_FAILURES) {

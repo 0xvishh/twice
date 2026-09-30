@@ -110,7 +110,7 @@ function connect(server: string, o: Parameters<typeof proxy>[4], world?: WorldPo
   };
 }
 
-export function twiceProxyArm(ctx: ArmContext): Arm {
+export function twiceProxyArm(ctx: ArmContext, opt: { learnChecks?: boolean } = {}): Arm {
   const ledgerPath = freshLedger(ctx.dir);
   // the servers the world's agents call: one proxy (one client connection) each per session
   const w = ctx.def;
@@ -139,6 +139,7 @@ export function twiceProxyArm(ctx: ArmContext): Arm {
         now: () => ctx.clock.now,
         probe: (p) => ctx.world?.probe?.(p),
         probes: w?.probes?.[server] ?? [],
+        ...(opt.learnChecks ? { learnChecks: true } : {}),
       },
       ctx.world,
     );

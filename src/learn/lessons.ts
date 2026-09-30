@@ -326,6 +326,12 @@ function streamsOf(l: Lesson, ix: ActionIndex): string[] {
   return [...keys].sort();
 }
 
+/** The lesson names a condition: a known cause class, or an unknown one with a specific detail (a
+ * structured error code such as `approval_required`). An unknown cause with no detail lumps every
+ * failure no rule recognizes together, so it never speaks before the failure. */
+export const identified = (l: { causeClass: string | null; causeDetail: string | null }) =>
+  !!l.causeClass && (l.causeClass !== 'unknown' || !!l.causeDetail);
+
 /** Same failure (action key, cause class and detail), another R: an alternative fix. Its safety
  * doesn't matter here: an unsafe R (`curl … | sh`) still treated the failure. */
 export const isSibling = (l: Lesson, x: Lesson): boolean =>
@@ -400,12 +406,8 @@ export function trialsOf(
         } else {
           firstSeen = true;
           // a first attempt that already is the fix (the variant A') has R done: not A untreated
-          if (
-            !rDone &&
-            !x.censored &&
-            !m.rShape(x) &&
-            (x.outcome === 'ok' || x.outcome === 'fail')
-          ) {
+          // one that failed another way could not show whether S holds: censored, not a miss
+          if (!rDone && !x.censored && !m.rShape(x) && (x.outcome === 'ok' || m.failS(x))) {
             first(x, m.failS(x));
           }
         }

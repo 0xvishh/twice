@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Arm, type ArmFactory, BUILTIN_ARMS, noneArm, type WorldPort } from './arms.ts';
 import { twiceProxyArm, twiceSdkArm } from './live-arms.ts';
-import { runSession, type SessionRecord, sessionIdOf } from './sim.ts';
+import { type LlmPolicy, runSession, type SessionRecord, sessionIdOf } from './sim.ts';
 import { type Agent, agentsFor, COMPLIANCE, type Follow, schedule, type World } from './world.ts';
 import { worldNamed } from './worlds/index.ts';
 
@@ -26,6 +26,12 @@ export interface BenchOptions {
   via?: World['via'];
   /** false: run the world without the checks its operator declares (an ablation). */
   declared?: boolean;
+  /** The Twice arm via the proxy also runs the checks it learned (the proxy's --learn-checks). */
+  learnChecks?: boolean;
+  /** Injected-context cap for every arm (sim.ts RunEnv.cap). */
+  cap?: { event: number; start: number };
+  /** The LLM tier: the model that drives the agents, per arm and seed (llm-agent.ts). */
+  llm?: (arm: string, seed: number) => LlmPolicy;
 }
 
 export interface Stat {
@@ -281,7 +287,8 @@ function median(xs: number[]): number {
 
 // ---------------------------------------------------------------------------------------------
 
-export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
+/** A run's resolved settings: seeds, days, world, agents, compliance and arm factories. */
+export function setup(o: BenchOptions) {
   const seeds =
     typeof o.seeds === 'number' || o.seeds === undefined
       ? Array.from({ length: o.seeds ?? 20 }, (_, i) => i + 1)
@@ -296,12 +303,19 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
   const via = o.via ?? w.via;
   const factories = (o.arms ?? ['none', 'memory']).map((a): ArmFactory => {
     if (typeof a !== 'string') return a;
-    if (a === 'twice' && via === 'proxy') return twiceProxyArm;
+    if (a === 'twice' && via === 'proxy') {
+      return o.learnChecks ? (ctx) => twiceProxyArm(ctx, { learnChecks: true }) : twiceProxyArm;
+    }
     if (a === 'twice' && via === 'sdk') return twiceSdkArm;
     const f = BUILTIN_ARMS[a];
     if (!f) throw new Error(`unknown arm ${a} (have: ${Object.keys(BUILTIN_ARMS).join(', ')})`);
     return f;
   });
+  return { seeds, days, w, agents, follow, via, factories };
+}
+
+export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
+  const { seeds, days, w, agents, follow, via, factories } = setup(o);
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), 'twice-lab-'));
   const names: string[] = [];
   const records: Record<string, SessionRecord[][]> = {};
@@ -331,10 +345,19 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
           def: w,
         });
         names[k] ??= arm.name;
+        const llm = o.llm?.(arm.name, seed);
         const recs: SessionRecord[] = [];
         for (const spec of specs)
           recs.push(
-            await runSession(spec, arm, { root: projectsRoot, follow, clock, world, def: w }),
+            await runSession(spec, arm, {
+              root: projectsRoot,
+              follow,
+              clock,
+              world,
+              def: w,
+              ...(o.cap ? { cap: o.cap } : {}),
+              ...(llm ? { llm } : {}),
+            }),
           );
         await arm.close?.();
         records[arm.name] = [...(records[arm.name] ?? []), recs];
@@ -349,7 +372,13 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
               await runSession(
                 { ...spec, force: Object.fromEntries(spec.task.conditions.map((c) => [c, false])) },
                 noneArm(),
-                { root: join(dir, 'clean', `seed-${seed}`), follow, clock: { now: '' }, def: w },
+                {
+                  root: join(dir, 'clean', `seed-${seed}`),
+                  follow,
+                  clock: { now: '' },
+                  def: w,
+                  ...(o.llm ? { llm: o.llm('none', seed) } : {}),
+                },
               )
             ).tokens
           : Number.NaN,
@@ -463,7 +492,15 @@ const perSeed = (r: BenchResult, name: string, id: MetricId): number[] =>
   (r.records[name] ?? []).map((recs) => seedMetrics(recs, r.days, worldNamed(r.world))[id]);
 
 /** Memory arms Twice is judged against: the built-in imitation and the real systems. */
-const BASELINES = ['memory', 'mem0', 'mem0-local', 'supermemory'];
+const BASELINES = [
+  'memory',
+  'memory-situ',
+  'mem0',
+  'mem0-local',
+  'mem0-local-situ',
+  'supermemory',
+  'supermemory-situ',
+];
 
 /** Per block of SEED_BLOCK seeds, whether `candidate`'s mean is below the baseline's. */
 function blocks(r: BenchResult, candidate: string, id: MetricId, baseline: string): boolean[] {

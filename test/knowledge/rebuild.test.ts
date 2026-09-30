@@ -543,10 +543,12 @@ test('schema: the GRAPH_SCHEMA tables, columns and indexes', () => {
   assert.deepEqual(tables, [
     'actions',
     'changes',
+    'checks',
     'derived_sessions',
     'episodes',
     'events',
     'evidence',
+    'exposures',
     'facts',
     'fts',
     'fts_config',
@@ -561,6 +563,7 @@ test('schema: the GRAPH_SCHEMA tables, columns and indexes', () => {
     'policies',
     'relations',
     'sqlite_sequence',
+    'strategies',
   ]);
   assert.equal(cols('lesson_cells').length, 28);
   assert.deepEqual(cols('evidence'), [

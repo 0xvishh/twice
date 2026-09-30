@@ -77,8 +77,12 @@ test('sdk: a guarded tool learns from its real outcomes, hints, then denies befo
     two[0] ?? '',
     /^\[twice:l-[\w-]+\] Seen here, not yet verified: `mcp__deploy__release` fails with conflict \(flag_off\)\. Resolved in 1 session by: `mcp__deploy__enable_flag/,
   );
+  // a prerequisite's record needs 5 failed first attempts before it denies (RECORD_MIN)
+  for (const id of ['d3', 'd4', 'd5']) {
+    assert.match((await session(id))[0] ?? '', /fails with conflict \(flag_off\)/, id);
+  }
   const before = ran;
-  const three = await session('d3');
+  const three = await session('d6');
   assert.match(three[0] ?? '', /^DENIED \[twice:l-[\w-]+\] Not running `mcp__deploy__release`/);
   assert.equal(ran - before, 1, 'the denied call never ran; only the retry after the fix did');
   twice.close();

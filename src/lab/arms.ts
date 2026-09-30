@@ -251,13 +251,16 @@ export function extractMemories(transcript: string): string[] {
 }
 
 /** Up to TOP_K memories as session context, none repeated within a session (every memory arm
- * delivers this way, so they differ only in what they store and retrieve). */
+ * delivers this way, so they differ only in what they store and retrieve). Situational retrieval
+ * (at a call, at a failure) is its own channel: its best match comes back even when the prompt's
+ * recall showed it, as a retrieval keyed on the error would return it. */
 export function injector() {
   const shown = new Map<string, Set<string>>();
   return {
     inject(event: HookEvent, sid: string, ranked: string[]): HookOutput | undefined {
-      const seen = shown.get(sid) ?? new Set<string>();
-      shown.set(sid, seen);
+      const key = event === 'PreToolUse' || event === 'PostToolUseFailure' ? `${sid}\0situ` : sid;
+      const seen = shown.get(key) ?? new Set<string>();
+      shown.set(key, seen);
       const texts = ranked.slice(0, TOP_K).filter((t) => !seen.has(t));
       for (const t of texts) seen.add(t);
       return texts.length
@@ -266,11 +269,22 @@ export function injector() {
     },
     end(sid: string) {
       shown.delete(sid);
+      shown.delete(`${sid}\0situ`);
     },
   };
 }
 
-export function memoryArm(): MemoryArm {
+/** What a situational memory retrieves by, at the moments Twice speaks: the pending call before it
+ * runs, the failing call and its error line after it fails (HYPOTHESES H0). Context only. */
+export function situationalQuery(event: HookEvent, input: HookInput): string | undefined {
+  if (event !== 'PreToolUse' && event !== 'PostToolUseFailure') return undefined;
+  const call = describe(callOf(input.tool_name, input.tool_input));
+  return event === 'PreToolUse' ? call : `${call} ${errorLine(String(input.error ?? ''))}`;
+}
+
+/** The imitation memory; `situational` also retrieves by the pending action and by the error text
+ * after a failure (this workspace's memories), as context: the channel without Twice's learning. */
+export function memoryArm(o: { situational?: 'both' | 'post' } = {}): MemoryArm {
   const mems: Memory[] = [];
   const { inject, end } = injector();
   const add = (text: string, cwd: string) => {
@@ -284,8 +298,14 @@ export function memoryArm(): MemoryArm {
     if (sim >= UPDATE_SIM) mems.splice(best, 1); // UPDATE: the newer memory replaces the older
     mems.push({ text, cwd, terms });
   };
+  const ranked = (docs: Memory[], query: string) =>
+    bm25(docs, query)
+      .map((x, i) => ({ ...x, i }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s || b.i - a.i)
+      .map((x) => x.m.text);
   return {
-    name: 'memory',
+    name: o.situational === 'both' ? 'memory-situ' : o.situational ? 'memory-post' : 'memory',
     memories: () => mems.map((m) => m.text),
     hook(event, input) {
       const sid = String(input.session_id ?? '');
@@ -300,14 +320,20 @@ export function memoryArm(): MemoryArm {
         );
       }
       if (event === 'UserPromptSubmit') {
-        const ranked = bm25(mems, String(input.prompt ?? ''))
-          .map((x, i) => ({ ...x, i }))
-          .filter((x) => x.s > 0)
-          .sort((a, b) => b.s - a.s || b.i - a.i);
+        return inject(event, sid, ranked(mems, String(input.prompt ?? '')));
+      }
+      const query =
+        o.situational === 'both' || (o.situational && event === 'PostToolUseFailure')
+          ? situationalQuery(event, input)
+          : undefined;
+      if (query !== undefined) {
         return inject(
           event,
           sid,
-          ranked.map((x) => x.m.text),
+          ranked(
+            mems.filter((m) => m.cwd === cwd),
+            query,
+          ),
         );
       }
       if (event === 'Stop') {
@@ -392,7 +418,10 @@ export function twiceArm(ctx: ArmContext): Arm & { ledger: Ledger } {
 
 export const BUILTIN_ARMS: Record<string, ArmFactory> = {
   none: noneArm,
-  memory: memoryArm,
+  memory: () => memoryArm(),
+  'memory-situ': () => memoryArm({ situational: 'both' }),
+  // ablation: the post-failure retrieval alone
+  'memory-post': () => memoryArm({ situational: 'post' }),
   oracle: oracleArm,
   twice: twiceArm,
 };

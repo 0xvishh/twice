@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openLive, toolName } from '../../src/adapters/live.ts';
+import type { DeclaredProbe } from '../../src/intervene/index.ts';
+import { LEARN_SCHEMA } from '../../src/learn/index.ts';
 import { openLedger } from '../../src/ledger/index.ts';
 
 const REFUND = toolName('crm', 'refund');
@@ -70,11 +72,16 @@ test('live: observed outcomes teach; the next session gets the hint, then a reco
     two[0] ?? '',
     /^\[twice:l-[\w-]+\] Seen here, not yet verified: `mcp__crm__refund` fails with conflict\. Resolved in 1 session by: `mcp__crm__revoke_license/,
   );
-  const three = supportSession(live, 's3', c);
-  // A failed on the first try in each of the last 2 sessions here: record validate, before the call
+  // A prerequisite's condition is a state that comes and goes: the record needs 5 sessions whose
+  // first attempt failed before it denies (RECORD_MIN); until then, the hint after the failure
+  for (const sid of ['s3', 's4', 's5']) {
+    assert.match(supportSession(live, sid, c)[0] ?? '', /fails with conflict/, sid);
+  }
+  const six = supportSession(live, 's8', c); // s6 and s7 fall in this lesson's 10% holdout
+  // A failed on the first try in each of the last 5 sessions here: record validate, before the call
   assert.match(
-    three[0] ?? '',
-    /Not running `mcp__crm__refund`: it failed with conflict on the first try in each of the last 2 sessions/,
+    six[0] ?? '',
+    /Not running `mcp__crm__refund`: it failed with conflict on the first try in each of the last 5 sessions/,
   );
   live.close();
 
@@ -94,7 +101,7 @@ test('live: observed outcomes teach; the next session gets the hint, then a reco
   // the denied attempt was recorded as Twice's own (censored), never as evidence
   const denied = db.db
     .prepare(
-      `SELECT outcome FROM events WHERE session_id = 's3' AND kind = 'tool_result' ORDER BY lts, id`,
+      `SELECT outcome FROM events WHERE session_id = 's8' AND kind = 'tool_result' ORDER BY lts, id`,
     )
     .all();
   assert.equal(denied[0]?.outcome, 'censored');
@@ -187,4 +194,73 @@ test('live: an argument change that fixes a call is a variant; another target is
     /`mcp__billing__charge` fails with wrong-location\. Resolved in 1 session by: `mcp__billing__charge .*api_version=v2.*` instead\./,
   );
   live.close();
+});
+
+test('live: a check Twice learned is offered for its action only where the operator opted in', () => {
+  const home = mkdtempSync(join(tmpdir(), 'twice-live-'));
+  const path = join(home, 'twice.db');
+  const db = openLedger(path);
+  db.db.exec(LEARN_SCHEMA);
+  const ins = (t: string, row: Record<string, unknown>) => {
+    const cols = Object.keys(row);
+    db.db
+      .prepare(`INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+      .run(...cols.map((c) => row[c] as string | number | null));
+  };
+  ins('lessons', {
+    id: 'l-lic',
+    key_ver: 1,
+    tool_class: 'mcp',
+    action_key: 'mcp:crm/refund',
+    cause_class: 'conflict',
+    cause_detail: 'license_active',
+    resolution_kind: 'prerequisite',
+    resolution_key: 'mcp:crm/revoke_license',
+    resolution_steps: '[]',
+    safety: 'safe',
+    text: '',
+  });
+  ins('lesson_cells', {
+    lesson_id: 'l-lic',
+    workspace: 'support-prod',
+    runtime: 'mcp',
+    state: 'tentative',
+  });
+  ins('checks', {
+    lesson_id: 'l-lic',
+    workspace: 'support-prod',
+    tool: 'get_account_status',
+    args: '{"account_id":"{account_id}"}',
+    field: 'license',
+    value: 'active',
+    hits: 3,
+    misses: 1,
+  });
+  db.close();
+  const offered = (learnChecks: boolean) => {
+    const live = openLive({
+      workspace: 'support-prod',
+      runtime: 'mcp',
+      ledgerPath: path,
+      learnChecks,
+    });
+    const x = live.session('s1').probesFor(REFUND, { account_id: 'acct_1042', amount: 20 });
+    live.close();
+    return x;
+  };
+  assert.deepEqual(offered(false), []);
+  const [p] = offered(true) as (DeclaredProbe & { call: object; present: string })[];
+  assert.deepEqual(
+    [p?.when, p?.cause, p?.detail, p?.call],
+    [
+      'mcp:crm/refund',
+      'conflict',
+      'license_active',
+      { tool: 'get_account_status', args: { account_id: '{account_id}' } },
+    ],
+  );
+  const re = new RegExp(p?.present ?? '$^');
+  assert.ok(re.test('{"account":"acct_1042","status":"active","license":"active","hold":false}'));
+  assert.ok(!re.test('{"account":"acct_1042","status":"active","license":"none","hold":false}'));
+  assert.ok(!re.test('{"license":"active_pending"}'));
 });

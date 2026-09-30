@@ -46,7 +46,19 @@ export interface LiveOptions {
   agent?: string;
   /** Checks the user declared (the caller runs them: probesFor(), then gate() with the answers). */
   declared?: DeclaredProbe[];
+  /** Also the checks Twice learned here (LEARNING_MODEL §7): read-only calls the caller then
+   * makes itself, so only where the operator opts in (the proxy's `--learn-checks`). */
+  learnChecks?: boolean;
 }
+
+/** A learned check: what to call and what in its answer means the condition holds. */
+export interface LearnedProbe extends DeclaredProbe {
+  call: { tool: string; args: Record<string, unknown> };
+  /** A regex over the answer text. */
+  present: string;
+}
+
+const reEscape = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export interface Gate {
   /** The call's id: pass it to result(). */
@@ -98,6 +110,38 @@ export function openLive(o: LiveOptions): Live {
   const cwd = o.cwd ?? process.cwd();
   const workspace = o.workspace;
 
+  /** The declared checks, and the learned ones where the operator opted in (read per call: a
+   * derivation may have learned one since). */
+  const checks = (): DeclaredProbe[] => {
+    if (!o.learnChecks) return o.declared ?? [];
+    let rows: Record<string, unknown>[] = [];
+    try {
+      rows = ledger.db
+        .prepare(
+          `SELECT c.lesson_id, c.tool, c.args, c.field, c.value, l.action_key, l.cause_class,
+           l.cause_detail FROM checks c JOIN lessons l ON l.id = c.lesson_id
+           WHERE c.workspace = ? ORDER BY c.lesson_id, c.tool`,
+        )
+        .all(workspace);
+    } catch {
+      return o.declared ?? []; // nothing derived yet
+    }
+    const learned = rows.map((r): LearnedProbe => {
+      const [field, value, tool] = [String(r.field), String(r.value), String(r.tool)];
+      const server = /^mcp:([^/]+)\//.exec(String(r.action_key))?.[1] ?? '';
+      return {
+        id: `learned:${String(r.lesson_id)}:${tool}`,
+        when: String(r.action_key),
+        ...(r.cause_class ? { cause: String(r.cause_class) } : {}),
+        ...(r.cause_detail ? { detail: String(r.cause_detail) } : {}),
+        how: `${server}/${tool}, ${field} = ${value} (a check Twice learned here)`,
+        call: { tool, args: JSON.parse(String(r.args)) as Record<string, unknown> },
+        present: `"${reEscape(field)}"\\s*:\\s*"?${reEscape(value)}"?(?=[\\s,}])`,
+      };
+    });
+    return [...(o.declared ?? []), ...learned];
+  };
+
   const append = (events: Event[], at: string) => {
     try {
       if (events.length) ledger.append(events, { now: at });
@@ -146,7 +190,7 @@ export function openLive(o: LiveOptions): Live {
             workspace,
             probe,
             ...(scope ? { scope } : {}),
-            ...(o.declared?.length ? { declared: o.declared } : {}),
+            ...(o.declared?.length || o.learnChecks ? { declared: checks() } : {}),
           },
         );
         // decide() speaks as the hook; here Twice speaks on the proxy's or SDK's channel.
@@ -199,7 +243,7 @@ export function openLive(o: LiveOptions): Live {
         },
         probesFor(tool, input) {
           const key = callFeatures(tool, input).actionKey;
-          const mine = (o.declared ?? []).filter((d) => d.when === key);
+          const mine = checks().filter((d) => d.when === key);
           if (!mine.length) return [];
           try {
             const has = ledger.db.prepare(
