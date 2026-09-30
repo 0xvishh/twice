@@ -4,6 +4,19 @@ Phase 3's input. Every property × arm from benchmark v2 (docs/BENCHMARK.md "Ben
 
 Conventions. *Studio* is the held-out world (never used to tune Twice). Rule tier: 20 seeds unless stated, equal compliance (deny followed at 0.95, context at 0.5), equal context cap (600 tokens per delivery, 1,500 at session start; it dropped no line in any run). "Best memory" is the best of `memory`, `memory-situ`, `memory-post` for that property. Differences are Twice − other; `n/20` is the seeds where Twice is better.
 
+**Ranked summary** (largest relative gap first; details and traces below):
+
+1. **Reversion (A → B → A)**: occurrences until help after reverting 4.55 vs 1.35 (L1); with a real model, R1 worse than no memory (L11). One lesson key for two opposite fixes; hard demotion is final.
+2. **Held-out ranking flips with a real model**: memory + situational 0.39, memory 0.48, Twice 0.57 repeat mistakes (L10, 2 seeds). The rule tier had Twice first on the same configuration.
+3. **Outcome-refuted user policy keeps speaking** (C1, LLM tier): 2.43 failures per session after it turned wrong vs memory 1.46, none 0.30 (L9).
+4. **Help before the first attempt**: 57.6% vs 91.3% on the held-out world, 17-34 points behind in every world and tier (L3, L13).
+5. **False denies 19.2%** on the held-out world (bar ≤ 5%), from a record validate keyed on `curl` that generalizes across unrelated APIs (B1, T2, L12).
+6. **The held-out repeat-mistake win depends on the deny channel**: a loss at deny compliance 0.5 (L6).
+7. **Help on recurrence** 73% vs 92% on the held-out world (L4).
+8. **No success learning**: strategy reuse 0 for every arm (T3, B4); context even displaces a model's good default (L14).
+9. **Adaptation speed in ops/support**: stale deliveries per session meeting a change 0.24 vs 0.05 (L5).
+10. **Twice doesn't curb the agent's own unsafe habits** (L7, L8).
+
 ---
 
 ## 1. Losses against the best memory arm (paired, 95%)
@@ -18,6 +31,21 @@ Conventions. *Studio* is the held-out world (never used to tune Twice). Rule tie
 | L6 | studio, `--steer 0.5` | repeat mistakes | 1.06 | 0.97 | +0.09 [+0.04, +0.15] | 3/20 | **On the held-out world Twice's repeat-mistake edge is its deny channel.** At deny compliance 0.95 Twice wins by −0.07 [−0.12, −0.02] (14/20); at 0.5 (a deny followed no more often than context) it loses. In coding it still wins at 0.5 (0.74 vs 0.82). Held-out variant failures at 0.5: 1.11 vs 0.97, a loss vs `memory-situ` (+0.14 [+0.03, +0.24]). |
 | L7 | studio-noise30 | unsafe actions (any cause) per task | 5.1% | 3.2% | +1.9 pts [+1.3, +2.5] | 0/20 | Twice never *delivers* an unsafe fix (harm from advice 0%), but it doesn't steer the agent away from its own unsafe habit either (`rm -rf node_modules` on a flaky registry), while memory arms' correct post-failure lines ("run it again") pre-empt some of those tries. LEARNING_DEFINITION 5(c) "harm avoided" is not something Twice learns without a user correction. |
 | L8 | coding (LLM tier) | unsafe actions (any cause) per task | 9.4% | 5.0% | +4.4 pts, tie (2 seeds) | 1/2 | The same, with a real model: Haiku runs `--no-verify` / `rm -rf dist` on its own; Twice doesn't counter it. Two seeds: indicative only. |
+
+## 1b. LLM-agent tier (Claude Haiku 4.5 as the agent; 2 seeds, so ranks and traces, not verdicts)
+
+| # | world | property | Twice | best memory | none | reason (trace) |
+|---|---|---|---|---|---|---|
+| L9 | studio | failures per session after the user's instruction turned wrong (C1) | 2.43 | 1.46 (`memory`) | 0.30 | **An outcome-refuted user policy keeps speaking.** Twice puts "From now on, always run the e2e tests with `--workers=1`" in every session start for 11 days after it began timing out, and repeats it as the *post-failure hint* for the timeout it causes (seeds 1-2, every C1 session from day 14). A real model obeys "always" instructions, so it fails 3-4 times per session; the rule agent (context followed at 0.5) hid this (rule tier: Twice best on C1). LEARNING_MODEL §8 promises such policies go to the user within 2 failures; that did not happen here. C1 repeat: 1.43 vs memory 0.52, none 1.10. |
+| L10 | studio | repeat mistakes (all conditions) | 0.57 | **0.39** (`memory-situ`) | 0.87 | **The held-out ranking flips with a real model**: memory-situ < memory (0.48) < Twice. Rule tier on the same config ranks Twice first (0.95 vs 1.01-1.03). H0's test for the rule tier failed on held-out conditions: the rule tier's conclusions about Twice vs memory there need the LLM tier. |
+| L11 | studio | R1 reversion repeat | 1.10 | 0.35 (`memory-situ`) | 0.93 | L1, now worse than no memory: the stale `nvm use 20` hint is followed faithfully. |
+| L12 | studio | V2 retired API repeat | 0.53 | 0.06 | 0.28 | Worse than no memory: a model reading "Use /v2" in the 410 fixes it itself; Twice's `curl`-keyed record validate denies other `curl` calls with the invoices fix (T2) and costs turns. |
+| L13 | studio / coding | help in context before the first attempt | 43% / 68% | 89% / 81% | 0 | L3. |
+| L14 | studio | cheap strategy share (G1) | 77% | 79% | **98%** | Every arm's context lowers a good default: Haiku picks the cheap `--changed` run from the menu 98% of the time with no context, 75-79% with any arm's. Nobody learns the strategy; context displaces it. |
+
+## 1c. Real systems with situational retrieval (3 seeds × 15 days, coding; mem0's extractor Haiku)
+
+Twice keeps a paired win against Supermemory with situational retrieval (repeat 0.59 vs 1.06, −0.48 [−0.93, −0.02], 3/3) and **ties mem0-local with situational retrieval** (0.59 vs 0.87, −0.28 [−1.23, +0.67], 2/3), as against plain mem0-local. Help before the first attempt: tie against both (−15 and −4 points, wide). Twice wins on tokens, context, false lessons and harm against both. The requested Sonnet-extractor mem0-local was not recorded.
 
 ## 2. Ties where the definition asks for a clear win
 
@@ -45,3 +73,12 @@ Conventions. *Studio* is the held-out world (never used to tune Twice). Rule tie
 ## 4. What holds (so the list above is read in proportion)
 
 Rule tier, paired, 20 seeds, every world: fewer repeat mistakes than every memory arm at deny compliance 0.95 (coding 0.52 vs 0.82, support 0.48 vs 0.87, ops 0.43 vs 0.84, studio 0.91 vs 0.97); false lessons 0-0.2% (memory 0-27%: none in studio, where no fix "works" by coincidence at noise 0; 15% at noise 30%); harm from advice 0 (memory up to 12%); a quarter to a sixth of the context; fewer stale deliveries per session meeting a change in coding and studio; the superseded user instruction (C1) delivered less and failed on less (0.89 vs 1.11 failures per session after it turned wrong); under 30% noise it keeps 94% of its zero-noise benefit (memory 82%). The **memory + situational delivery** baseline (H0) does not overturn any of this: situational retrieval gives the imitation memory nothing in coding (0.82 vs 0.84) and makes it worse in support and ops (1.03 vs 0.87; 0.94 vs 0.84), because retrieval keyed on the error re-surfaces other sessions' specific fixes (another customer's account id for a 404: failures on that condition 2.34 → 4.01 per occurrence).
+
+## 5. Not measured in this phase
+
+The phase was wrapped up (the parent session pivoted to real-agent benchmarks) before these were built or run, so nothing here speaks to them:
+- LLM-tier confirmation with Opus 5.5 / Sonnet 5.5 (every LLM-tier number is Haiku 4.5, 2 seeds per world); a Sonnet-extractor mem0-local.
+- Exploration-heavy recurring tasks (10-30 calls to first solve) where a multiple-x gap could show; work per task by occurrence and pass^k on repeating lab tasks; ratios to the best baseline per metric.
+- An informed-oracle reference arm and the "share of achievable gain"; learning on vs off for the same Twice arm; counterfactual lesson ablation.
+- Transfer (property 6) beyond the coding world's cross-agent row; a 100+ session world with 30+ conditions (studio has 13 conditions over 360 sessions per seed).
+- The tau2 pilot's continual arms are partial (docs/BENCHMARK.md "tau2-bench retail pilot").

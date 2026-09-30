@@ -878,3 +878,24 @@ Memory is ahead from the second occurrence to the tenth (it speaks from its firs
 After 100 experiences every learning arm is about a quarter cheaper on experience 101 (Twice 0.72, memory 0.75); none reaches the bar (C₁₀₁ / C₁ ≤ 0.6 with no regressions). Twice has the fewest failures on the batch at every checkpoint past 10 and a third of memory's regressions, but its cost stops falling after N = 100: the world keeps changing (node 18 on day 12, the e2e fix on day 14, node 20 again on day 24), and each change costs Twice where it can't adapt (R1).
 
 **Noise** (`studio-noise10`, `studio-noise30`): at 30% transient and poisoned-output noise, Twice keeps 94% of its zero-noise benefit over no memory (repeat 0.91 → 0.94), memory 82% (0.98 → 1.12); Twice's false lessons stay at 0% (memory 14.5%), harm from advice 0 in every arm. Twice does not reduce the agent's *own* unsafe habit under noise (`rm -rf node_modules` on a flaky registry: 5.1% of tasks vs memory 3.2-4.2%).
+
+### Results: the LLM-agent tier (Claude Haiku 4.5 as the agent)
+
+Every arm drives the same model (Haiku 4.5 through the Claude CLI, no temperature control: one recording is one sample of the model), with the same menu, world draws and context cap. Replayed from `lab-tapes-llm`, pinned by `test/lab/tapes.test.ts`. **Two seeds per world**, so intervals are wide and most paired comparisons are ties; read the ranks, not the verdicts. The parent session later asked for Opus 5.5 / Sonnet 5.5 confirmation runs; the phase was wrapped up before any were recorded, so every LLM-tier number here is Haiku.
+
+| repeat mistakes / opportunity | none | memory | memory-situ | twice | rank |
+|---|---|---|---|---|---|
+| coding, 2 seeds × 10 days, **LLM tier** | 1.09 | 0.52 | 0.53 | **0.32** | twice < memory ≈ situ < none |
+| coding, same config, rule tier | 1.80 | 0.82 | 0.84 | **0.54** | twice < memory ≈ situ < none |
+| **studio (held out), 2 seeds × 26 days, LLM tier** | 0.87 | 0.48 | **0.39** | 0.57 | **situ < memory < twice** < none |
+| studio, same config, rule tier | 1.89 | 1.03 | 1.01 | **0.95** | twice < situ ≈ memory < none |
+
+- **On the world the rules were tuned on, the tiers agree.** A real model reads error text well (with no memory at all, Haiku fixes `/v1/orders` from the 410's "Use /v2/orders"), so every rate is lower, but Twice's lead over both memory arms holds in rank.
+- **On the held-out world they disagree, and Twice ranks last of the three learning arms** (HYPOTHESES H0's falsification test for the rule tier). Per scenario: Twice leads on the probe-able Redis family (V1 0.24 vs 0.66-0.80) and is *worse than no memory* on the reversion (R1 1.10 vs none 0.93, memory 0.35-0.39), the contradicted instruction (C1 1.43 vs none 1.10, memory 0.52) and the retired API (V2 0.53 vs none 0.28, memory 0.06). Traced for C1: Twice puts the user's "always run the e2e tests with `--workers=1`" in every session start for 11 days after it began to time out, and repeats it as the post-failure hint for the timeout it causes; the model obeys it, 3-4 failures per session ([LOSSES.md](research/LOSSES.md) L9).
+- **Situational delivery helps text memory with a real model** (studio 0.39 vs 0.48), where the rule tier said it does nothing; the rule agent's fixed compliance can't show a model using a keyed memory it would otherwise ignore.
+- **Help before the first attempt** (property 10): memory 89%, Twice 43% on studio; 81% vs 68% on coding.
+- **Strategy (G1):** with no memory Haiku picks the cheap `--changed` run 98% of the time once it's on the menu; with any arm's context it drops to 75-79%. Injected context displaced a good default, in every arm alike.
+
+### Results: tau2-bench retail pilot
+
+**Claude user simulator, not comparable to the public leaderboard.** tau2-bench `5bfa7e3`, retail, official orchestrator, environment and DB-state grader; agent and user simulator both Claude Haiku 4.5 through the Claude CLI (the official simulator is gpt-4.1), tool calls emulated as JSON in text, NL-assertion judging by the same Haiku. What was cut: 6 of the 40 `test` tasks (seeded order, seed 1: tasks 64, 12, 39, …), one order, k = 4 trials; mem0-local's run was restarted after a tape fault and not finished; the Twice and memory-situ continual runs are partial (below). No declared checks for Twice (the headline condition).
