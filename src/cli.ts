@@ -27,6 +27,7 @@ import {
   tapedClients,
 } from './lab/external.ts';
 import { COMPLIANCE } from './lab/world.ts';
+import { WORLDS } from './lab/worlds/index.ts';
 import { why } from './learn/index.ts';
 import { defaultLedgerPath, type Ledger, openLedger } from './ledger/index.ts';
 import { serve } from './mcp.ts';
@@ -72,6 +73,9 @@ Options:
   --json               machine-readable output (scan: including candidate lessons)
   --seeds <n|a,b,..>   bench: number of seeds, or a list ("7," is seed 7 alone; default: 20)
   --days <n>           bench: simulated days (default: 30)
+  --world <w>          bench: coding | support | ops (default: coding)
+  --via <v>            bench: how Twice reaches the world's agents: hook | proxy | sdk
+                       (default: the world's own: coding hook, support proxy, ops sdk)
   --compliance <c>     bench: equal | realistic (default: equal)
   --steer <p>          bench: override how often agents follow a deny (preset: 0.95)
   --agent <a>          install/uninstall: claude-code (default), codex or gemini
@@ -109,6 +113,8 @@ const { values, positionals } = parseArgs({
     all: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
     workspace: { type: 'string' },
+    world: { type: 'string', default: 'coding' },
+    via: { type: 'string' },
     agent: { type: 'string', default: 'claude-code' },
     name: { type: 'string' },
     arms: { type: 'string', default: 'none,memory,twice' },
@@ -223,6 +229,13 @@ if (values.version) {
   const steer = values.steer === undefined ? undefined : Number(values.steer);
   if (steer !== undefined && !(steer >= 0 && steer <= 1)) fail('--steer must be in [0, 1]');
   const days = int(values.days, 'days');
+  const world =
+    WORLDS[values.world] ?? fail(`--world must be one of ${Object.keys(WORLDS).join(', ')}`);
+  const via = values.via;
+  if (via !== undefined && via !== 'hook' && via !== 'proxy' && via !== 'sdk') {
+    fail('--via must be hook, proxy or sdk');
+  }
+  if (via === 'hook' && world.name !== 'coding') fail('--via hook needs the coding world');
   const names = values.arms.split(',').map((x) => x.trim());
   const external = names.filter((a): a is ExternalArm =>
     (EXTERNAL_ARMS as readonly string[]).includes(a),
@@ -232,6 +245,7 @@ if (values.version) {
   }
   // A replay must use its recording's days and compliance preset, and seeds it recorded.
   const run = {
+    ...(world.name === 'coding' ? {} : { world: world.name }),
     seeds,
     days,
     compliance,
@@ -284,6 +298,8 @@ if (values.version) {
     seeds,
     days,
     compliance: steer === undefined ? preset : { ...COMPLIANCE[preset], steer },
+    world,
+    ...(via ? { via: via as 'hook' | 'proxy' | 'sdk' } : {}),
   });
   if (values.tapes && external.length) {
     // lines no fix or instruction in the world matches: review them by hand for paraphrases

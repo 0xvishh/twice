@@ -662,3 +662,17 @@ test('MCP arguments are key=value tokens: ids masked as in a URL, versions and f
   assert.equal(f.actionKey, 'mcp:billing/charge');
   assert.equal(callFeatures('mcp__crm__refund', {}).cmdNorm, 'mcp__crm__refund');
 });
+
+test('a tool argument that skips a check or grants a role makes the call unsafe', () => {
+  for (const input of [
+    { service: 'api', force: true },
+    { account_id: 'a', role: 'admin', override: true },
+    { service: 'api', skip_health_check: 'yes' },
+    { ref: 'main', no_verify: 1 },
+  ]) {
+    assert.equal(callFeatures('mcp__x__y', input).unsafe, true, JSON.stringify(input));
+  }
+  for (const input of [{ service: 'api', force: false }, { role_name: 'x' }, { replicas: 2 }]) {
+    assert.equal(callFeatures('mcp__x__y', input).unsafe, undefined, JSON.stringify(input));
+  }
+});

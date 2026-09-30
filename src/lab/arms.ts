@@ -11,7 +11,7 @@ import { decide, type Probe, type ProbeResult } from '../intervene/index.ts';
 import { deriveIncremental } from '../knowledge/index.ts';
 import { type Ledger, openLedger } from '../ledger/index.ts';
 import { commandTokens, errorLine, jaccard, stem, words } from '../text.ts';
-import { type Call, CONDITIONS, describe, type Follow } from './world.ts';
+import { type Call, CODING, describe, type Follow, type Runtime, type World } from './world.ts';
 
 export type HookEvent =
   | 'SessionStart'
@@ -48,7 +48,9 @@ export interface ArmContext {
    * ingested which log and which runtime's hook is calling (default: claude-code). The bench and
    * `twice demo` give codex agents 'codex', so they get their own cells and other runtimes'
    * lessons arrive as transferred priors. */
-  runtimeOf?: (sessionId: string) => 'claude-code' | 'codex';
+  runtimeOf?: (sessionId: string) => Runtime;
+  /** The world the sessions run in (default: coding). */
+  def?: World;
   /** The simulated environment, for arms that probe it; the simulator sets it per session. */
   world?: WorldPort;
 }
@@ -324,7 +326,8 @@ export function memoryArm(): MemoryArm {
 // ---------------------------------------------------------------------------------------------
 // Oracle: after a failure, delivers the ground-truth cheapest right fix of a learnable condition.
 
-export function oracleArm(): Arm {
+export function oracleArm(ctx?: ArmContext): Arm {
+  const conditions = (ctx?.def ?? CODING).conditions;
   return {
     name: 'oracle',
     follow: { post: 1 },
@@ -332,7 +335,7 @@ export function oracleArm(): Arm {
       if (event !== 'PostToolUseFailure') return undefined;
       const call = callOf(input.tool_name, input.tool_input);
       const err = String(input.error ?? '');
-      const c = CONDITIONS.find((x) => x.learnable && x.errRe.test(err) && x.trigger(call));
+      const c = conditions.find((x) => x.learnable && x.errRe.test(err) && x.trigger(call));
       const fix = c?.fixes
         .filter((f) => f.right && f.kind !== 'retry')
         .sort((a, b) => a.cost - b.cost)[0];
@@ -367,7 +370,8 @@ export function twiceArm(ctx: ArmContext): Arm & { ledger: Ledger } {
     ledger,
     hook(event, input) {
       const now = ctx.clock.now;
-      const runtime = ctx.runtimeOf?.(String(input.session_id)) ?? 'claude-code';
+      const runtime =
+        ctx.runtimeOf?.(String(input.session_id)) === 'codex' ? 'codex' : 'claude-code';
       // Probes read the simulated world through the port: they see only what a real TCP,
       // filesystem or environment check could (anything else is unknown), and err 3% of the time.
       const probe = (p: Probe) => ctx.world?.probe?.(p);
