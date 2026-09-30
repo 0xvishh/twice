@@ -242,3 +242,18 @@ Each experiment below lists the exact command, the before/after numbers (from th
 | Repeat-mistake criterion | TIE (0/4 blocks) | TIE (3/4) | **PASS** (4/4) | |
 
 Sensitivity, `--steer 0.5`: repeat mistakes 0.88 [0.83, 0.93] vs memory 0.84, a TIE (was a FAIL, 1.04, before E1). Record validate is a deny, so most of its gain rests on deny compliance, like probe validate. S5, S9 and S15 (conditions that hold in 40-60% of sessions, no probe, no deterministic record) are untouched: there Twice still only helps after the first failure of a session.
+
+### E2: a fix the user named, with a clean shape, is that kind (kept)
+
+A human-instructed chain (the user named the fix; the outcome confirmed it) formed its own lesson, distinct from the same fix found without help, and never reached tentative, up-front context or record validate. Now a chain with a prerequisite's or a small variant's shape is that kind and shares the lesson (LEARNING_MODEL §2); other shapes stay human-instructed.
+
+`node src/cli.ts bench --arms memory,twice --seeds 20 --days 30`:
+
+| | E1 | E2 | memory |
+|---|---|---|---|
+| Repeat mistakes / opportunity | 0.58 | **0.56** [0.52, 0.61] | 0.84 |
+| S3 / S9 repeat | 0.33 / 1.56 | **0.21 / 1.46** | 0.86 / 0.76 |
+| Human interventions / task | 0.03 (TIE, 4/4 blocks) | **0.03 [0.02, 0.04], PASS** | 0.04 [0.04, 0.05] |
+| Tokens / successful task | 6449 | **6428** | 7270 |
+| Denies of an attempt that would have worked | 6.7% | **5.8%** | - |
+| False lesson rate | 0.1% | 0.1% | 27.3% |

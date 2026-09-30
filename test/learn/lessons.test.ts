@@ -124,9 +124,9 @@ test('not clean -> observed, never delivered: unknown cause, human-instructed, r
   const hi = session('hi', { start: day(1), workspace: 'ws-h' });
   hi.user('build it');
   hi.sh('make build', 'fail', { errNorm: 'missing libfoo', causeClass: 'missing-dependency' });
-  hi.user('install libfoo with apt first');
+  hi.user('install libfoo with apt, then use the static target');
   hi.sh('apt-get install libfoo');
-  hi.sh('make build');
+  hi.sh('make build -j4');
   const rs = session('rs', { start: day(2), workspace: 'ws-r' });
   rs.user('go');
   rs.sh('pnpm test', 'fail', { ...REFUSED, suggested: ['docker compose up -d'] });

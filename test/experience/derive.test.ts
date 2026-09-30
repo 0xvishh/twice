@@ -309,7 +309,7 @@ test('determinism: shuffled input and duplicates give identical output', () => {
   assert.equal(out.episodes.length, 3);
   assert.deepEqual(
     out.incidents.map((x) => x.resolutionKind),
-    ['prerequisite', 'human-instructed', 'unresolved'],
+    ['prerequisite', 'variant', 'unresolved'],
   );
 });
 

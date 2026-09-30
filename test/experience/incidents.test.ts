@@ -226,7 +226,9 @@ test('human-instructed: the success uses a word from the user message that A lac
   s.user('use the runInBand flag', { tokens: ['use', 'runinband', 'flag'] });
   const ok = s.sh('pnpm test --runInBand');
   const inc = only(s.events);
-  assert.equal(inc.resolutionKind, 'human-instructed');
+  // the user's fix has a variant's shape: a variant, the same lesson as one found without help
+  assert.equal(inc.resolutionKind, 'variant');
+  assert.equal(inc.resolutionKey, '+--runInBand');
   assert.deepEqual(
     inc.resolutionSteps.map((x) => x.eventId),
     [ok],
@@ -244,12 +246,28 @@ test('human-instructed: a step after the message carries the instructed word', (
   const up = s.sh('docker compose up -d postgres');
   s.sh('pnpm test');
   const inc = only(s.events);
-  assert.equal(inc.resolutionKind, 'human-instructed');
+  // a prerequisite's shape (steps, then the same A): a prerequisite
+  assert.equal(inc.resolutionKind, 'prerequisite');
   assert.deepEqual(
     inc.resolutionSteps.map((x) => x.eventId),
     [up],
   );
   assert.equal(inc.resolutionKey, 'docker compose up -d postgres');
+});
+
+test('human-instructed: steps and a changed command keep the kind (no clean shape)', () => {
+  const s = session();
+  s.user('run the tests');
+  s.sh('pnpm test', 'fail', refused);
+  s.user('start postgres with docker, then run the ci script');
+  const up = s.sh('docker compose up -d postgres');
+  const ci = s.sh('pnpm test --ci');
+  const inc = only(s.events);
+  assert.equal(inc.resolutionKind, 'human-instructed');
+  assert.deepEqual(
+    inc.resolutionSteps.map((x) => x.eventId),
+    [up, ci],
+  );
 });
 
 test('a user message without an instructed word does not make it human-instructed', () => {
@@ -547,7 +565,7 @@ test('human-instructed: message and command tokenize alike (CI_MODE)', () => {
   s.sh('pnpm test', 'fail', { causeClass: 'unknown' });
   s.user('set CI_MODE and retry');
   s.sh('CI_MODE=1 pnpm test');
-  assert.equal(only(s.events).resolutionKind, 'human-instructed');
+  assert.equal(only(s.events).resolutionKind, 'variant');
 });
 
 test('safety: executing a file created in the same episode is remote execution', () => {

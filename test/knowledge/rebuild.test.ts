@@ -135,9 +135,9 @@ function corpus(k: number): Corpus {
     errNorm: 'missing dependency libfoo',
     causeClass: 'missing-dependency',
   });
-  d.user('install libfoo with apt first');
+  d.user('install libfoo with apt first, then build with -j4');
   d.sh('apt-get install libfoo');
-  d.sh('make build');
+  d.sh('make build -j4'); // steps and a changed A: no clean shape, stays human-instructed
   for (let i = 0; i < k; i++) d.sh(`echo step ${i}`); // vary shape across corpora
 
   // L2-L5. The next day: Twice delivers the lesson after the same failure and the agent follows it.
@@ -300,9 +300,9 @@ test('purging any purgeable event changes no derived structure (GRAPH_SCHEMA rul
     ...parse('pg-4', [
       { user: 'build it' },
       { bash: 'make build', fails: 'make: *** missing libfoo' },
-      { user: 'install libfoo with apt first' },
+      { user: 'install libfoo with apt first, then build with -j4' },
       { bash: 'apt-get install libfoo' },
-      { bash: 'make build' },
+      { bash: 'make build -j4' },
       { user: 'no, that is wrong' },
     ]),
     // self-executed download, and a Write/Edit diff size

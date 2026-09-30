@@ -608,9 +608,24 @@ function deriveIncidents(
       kind = 'code-change';
     } else if (steps.length > MAX_PREREQ_STEPS) kind = 'exploration';
     else if (humanInstructed(a, b, steps, openers[a.episode + 1])) {
-      kind = 'human-instructed';
-      rSteps = [...steps.filter((x) => x.episode > a.episode), ...(same(a, b) ? [] : [b])];
-      key = rSteps.map((x) => x.action.cmdNorm ?? '').join(' && ');
+      // The user named the fix and the outcome confirmed it. When it has a prerequisite's shape
+      // (steps, then the same A) or a small variant's (A changed by a few tokens, nothing before
+      // it), it is that kind, with the same identity as the fix found without help; anything
+      // else stays human-instructed.
+      const d = same(a, b) || steps.length ? null : diffOf(a, b);
+      if (same(a, b) && steps.length > 0) {
+        kind = 'prerequisite';
+        rSteps = steps;
+      } else if (d && !dropsOperand(d) && d.split(' ').length <= MAX_VARIANT_TOKENS) {
+        kind = 'variant';
+        rSteps = [b];
+        diff = d;
+        key = d;
+      } else {
+        kind = 'human-instructed';
+        rSteps = [...steps.filter((x) => x.episode > a.episode), ...(same(a, b) ? [] : [b])];
+      }
+      if (kind !== 'variant') key = rSteps.map((x) => x.action.cmdNorm ?? '').join(' && ');
     } else if (b.episode !== a.episode) {
       kind = 'unresolved'; // only a human instruction may bridge a user message
     } else if (!same(a, b)) {

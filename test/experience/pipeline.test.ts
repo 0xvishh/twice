@@ -62,7 +62,7 @@ test('pipeline: the adapter fills userTokens, so a human instruction is recognis
   ]);
   const { incidents } = deriveSession(viaLedger(events));
   assert.equal(incidents.length, 1);
-  assert.equal(incidents[0]?.resolutionKind, 'human-instructed');
+  assert.equal(incidents[0]?.resolutionKind, 'prerequisite');
   assert.equal(incidents[0]?.resolutionKey, 'docker compose up -d postgres');
 });
 
