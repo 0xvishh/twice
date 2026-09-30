@@ -69,13 +69,29 @@ The Learning Lab (`src/lab/`, [docs/BENCHMARK.md](docs/BENCHMARK.md)) runs simul
 
 Repeat mistakes, human interventions and tokens are lower in every block of 5 seeds, at every deny compliance tried (0.95, 0.75, 0.5), and under the realistic preset (0.43 vs 0.73). Where memory still wins: learning latency (it says the first fix it stored in every session of the workspace, relevant or not; the first help comes after a median of 2 occurrences for both), and conditions that hold in about half the sessions with nothing a probe or the record can see (a license state, a lint hook: S5, S9, S15), where memory advises up front from the first resolution and pays for it in false lessons and `--no-verify`/`curl | sh` advice. The deny compliance is assumed, not measured: `twice report` measures it on a real install. What changed in this phase, with every experiment kept or dropped and why: [docs/BENCHMARK.md](docs/BENCHMARK.md#phase-5-experiments-behavior-where-no-probe-can-see-the-condition).
 
-**Against the real systems:** being recorded (Supermemory, 3 seeds × 15 days); mem0's hosted API refused all retrieval for the rest of its billing period on the available key ([details](docs/BENCHMARK.md#phase-5-against-the-real-supermemory-and-why-not-mem0)).
+**Against the real Supermemory**, recorded over its API and replayed (3 seeds × 15 days, equal compliance; tapes in `lab-tapes/`):
 
-Reproduce (about 3 minutes):
+| metric | Supermemory | twice | verdict (95% intervals; paired over the same seeds) |
+|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.26 [0.99, 1.53] | **0.59** [0.19, 0.99] | **win** (−53%; 3/3 seeds) |
+| … with denies followed only as often as context | 1.26 | **0.73** | **win** paired, tie unpaired |
+| Tokens / successful task ↓ | 8194 | **6972** | **win** (−15%; 3/3) |
+| Retries / task ↓ | 0.73 | **0.50** | **win** paired (3/3) |
+| Context tokens injected / task ↓ | 167 | **43** | **win** |
+| False lesson rate ↓ | 26.1% | **0%** | **win** |
+| Harmful actions / task ↓ | 5.9% (`rm -rf dist`) | **0** | tie at 3 seeds (0 in every seed for Twice) |
+| Help delivered on recurrence ↑ | 66% | **95%** | tie at 3 seeds (3/3) |
+| Human interventions / task ↓ | 0.08 | **0.04** | tie at 3 seeds (3/3) |
+| Stale deliveries ↓ | **0.67** | 2.67 | **loss** (paired) |
+
+77% of the lines Supermemory injects name no fix at all ("Running pnpm test succeeded."), it stores a destructive coincidence as the build fix, and it never delivered the bare-worktree fix. Three seeds is a small sample, so most secondary metrics are ties; every number, the failure modes and the caveats are in [docs/BENCHMARK.md](docs/BENCHMARK.md#results-twice-vs-the-real-supermemory). **mem0** is not compared yet: its hosted API refused all retrieval for the rest of its billing period on the available key (quota), and a self-hosted mem0 on the only model this machine can run stored nothing ([details](docs/BENCHMARK.md#phase-5-against-the-real-supermemory-and-why-not-mem0)).
+
+Reproduce (about 3 minutes; the Supermemory replay needs no key or network):
 
 ```sh
 node src/cli.ts bench --seeds 20 --days 30 --compliance equal
 node src/cli.ts bench --arms memory,twice --seeds 20 --days 30 --steer 0.5
+node src/cli.ts bench --arms none,memory,supermemory,twice --seeds 3 --days 15 --tapes lab-tapes
 ```
 
 ## Commands

@@ -413,3 +413,111 @@ HTTP 429 {"error":"Usage quota exceeded for this billing period. Please upgrade 
 ```
 
 The 1,000 searches of the period were almost all spent before this study (its own smoke test and pilot made under 100 retrieval calls). A seed of 15 days needs about 280 retrieval calls, so after the reset the free quota fits all three; a scheduled job records mem0 then (`--resume` into the same `lab-tapes/`), and this section will get its column. A self-hosted mem0 was tried instead and set aside (above: a local 3B model stored nothing and would flatter Twice).
+
+### Results: Twice vs the real Supermemory
+
+`node src/cli.ts bench --arms none,memory,supermemory,twice --seeds 3 --days 15 --tapes lab-tapes` (replayed; 0 hook errors in every arm), verbatim:
+
+```
+metric                                                      none                  memory           supermemory                   twice
+Repeat mistakes / opportunity ↓                1.91 [1.44, 2.38]       0.87 [0.39, 1.34]     1.26 [0.99, 1.53]       0.59 [0.19, 0.99]
+Help delivered on recurrence ↑                              0.0%   97.2% [89.1%, 100.0%]  66.3% [33.5%, 99.1%]   95.0% [89.2%, 100.0%]
+Learning latency (sessions) ↓                                  -       2.12 [0.20, 4.04]   11.15 [0.00, 35.99]     15.29 [0.00, 34.27]
+Occurrences until first help (median) ↓                        ∞                    2.00                  2.00                    2.00
+Tool calls / task ↓                            3.07 [2.52, 3.62]       2.67 [2.45, 2.89]     2.78 [2.65, 2.91]       2.49 [2.22, 2.77]
+Retries / task ↓                               0.96 [0.65, 1.26]       0.60 [0.35, 0.84]     0.73 [0.61, 0.86]       0.50 [0.23, 0.77]
+Tokens / task ↓                                8297 [6816, 9779]       7881 [7177, 8584]     8194 [7729, 8659]       6972 [6306, 7638]
+Tokens / successful task ↓                     8297 [6816, 9779]       7881 [7177, 8584]     8194 [7729, 8659]       6972 [6306, 7638]
+Human interventions / task ↓                   0.10 [0.06, 0.13]       0.04 [0.00, 0.11]     0.08 [0.02, 0.14]       0.04 [0.00, 0.08]
+Task success rate ↑                                       100.0%                  100.0%                100.0%                  100.0%
+False lesson rate ↓                                            -    26.6% [12.8%, 40.3%]   26.1% [1.1%, 51.0%]                    0.0%
+Harmful actions / task ↓                                    0.0%       3.0% [0.0%, 7.8%]    5.9% [0.0%, 19.8%]                    0.0%
+Stale deliveries ↓                                          0.00      8.67 [0.00, 26.97]     0.67 [0.00, 3.53]       2.67 [0.00, 5.53]
+Time to degrade (sessions) ↓                                0.00     14.33 [0.00, 30.10]    2.33 [0.00, 12.37]       2.67 [0.00, 6.46]
+Contradiction errors ↓                                      0.00      7.67 [3.87, 11.46]                  0.00                    0.00
+Cross-agent cost avoided ↑                                  0.0%  44.4% [-26.4%, 100.0%]  3.7% [-62.4%, 69.9%]  60.5% [-30.7%, 100.0%]
+Retrieval precision ↑                                          -    23.6% [12.1%, 35.0%]   13.3% [7.1%, 19.4%]    51.3% [48.2%, 54.5%]
+Enforcement success ↑                                          -                       -                     -    80.9% [77.1%, 84.6%]
+Denies of an attempt that would have worked ↓                  -                       -                     -     12.6% [0.0%, 32.1%]
+Context tokens / task ↓                                     0.00          175 [159, 191]        167 [148, 186]    42.83 [32.12, 53.54]
+
+scenario         none repeat        none tok/task       memory repeat      memory tok/task  supermemory repeat  supermemory tok/task       twice repeat       twice tok/task
+S1         2.44 [0.00, 4.94]  10570 [6308, 14833]   1.00 [0.00, 2.42]  10728 [2478, 18978]   2.70 [0.92, 4.48]   12580 [4171, 20989]  0.25 [0.00, 1.07]   9014 [2164, 15865]
+S10                        -    5011 [2092, 7931]                   -    6252 [2586, 9919]                   -     5778 [3629, 7928]                  -   6743 [1553, 11932]
+S11        2.67 [1.23, 4.10]    6349 [2932, 9766]   1.17 [0.00, 3.06]    6839 [4495, 9182]   1.50 [0.00, 4.78]     5658 [5230, 6087]  0.50 [0.00, 1.74]    5192 [2992, 7393]
+S12        2.00 [1.26, 2.75]  10594 [9733, 11455]   0.81 [0.00, 1.87]    6369 [3225, 9513]   0.96 [0.37, 1.54]     7300 [5489, 9111]  0.39 [0.00, 0.79]    5271 [3720, 6821]
+S13        1.83 [0.00, 3.95]    6041 [3768, 8313]  1.83 [0.00, 12.42]   6120 [0.00, 12569]   1.67 [0.00, 5.90]     6446 [4279, 8614]  0.67 [0.00, 4.90]    5523 [3982, 7064]
+S14        2.58 [0.79, 4.38]    7671 [6037, 9305]   0.83 [0.12, 1.55]   8304 [6509, 10099]   1.92 [1.56, 2.28]    8402 [5665, 11139]               0.00    6403 [4399, 8407]
+S15        1.21 [0.30, 2.12]   5759 [1123, 10395]   1.01 [0.00, 3.16]    6055 [4407, 7703]   0.97 [0.84, 1.10]     5966 [2797, 9135]               1.00    5631 [2306, 8955]
+S2         1.81 [1.33, 2.28]  13423 [0.00, 27948]   0.74 [0.00, 1.82]  10233 [3159, 17307]   1.25 [0.00, 3.23]   11553 [8469, 14637]  0.92 [0.00, 2.57]  12017 [0.00, 27337]
+S3         2.03 [0.91, 3.15]   9850 [7291, 12409]   0.87 [0.00, 3.41]   8792 [2578, 15007]   0.87 [0.00, 3.41]    9039 [2547, 15531]  0.33 [0.00, 1.77]   8220 [1831, 14609]
+S4         2.02 [0.30, 3.73]   9612 [0.00, 19907]   0.17 [0.00, 0.88]    5692 [3259, 8126]   0.30 [0.00, 0.96]     5968 [2445, 9492]  0.52 [0.00, 1.20]   6196 [2205, 10187]
+S5         2.13 [0.54, 3.71]   7543 [0.00, 15572]   1.63 [0.04, 3.21]    7736 [524, 14949]                2.00     8203 [209, 16198]               1.50   6888 [1096, 12680]
+S6                         -    6919 [6352, 7486]                   -   8320 [6256, 10384]                   -     7566 [6981, 8151]                  -    7029 [6512, 7546]
+S8                         -    7535 [6769, 8300]                   -   9578 [8455, 10701]                   -    8967 [7842, 10092]                  -    7632 [6882, 8383]
+S9        2.17 [0.00, 12.76]  11091 [0.00, 24199]   0.92 [0.00, 8.33]   8968 [2473, 15462]   1.08 [0.00, 6.38]    9333 [1498, 17168]  1.67 [0.00, 5.90]   9233 [1257, 17210]
+
+Context lines naming a known fix or instruction: memory 77.1% of 2294, supermemory 23.5% of 3686, twice 100.0% of 370
+
+Pass criteria (twice vs supermemory):
+PASS  lower repeat-mistake rate: 0.59 [0.19, 0.99] vs supermemory 1.26 [0.99, 1.53] (lower in 1/1 seed blocks)
+TIE   fewer human interventions / task: 0.04 [0.00, 0.08] vs supermemory 0.08 [0.02, 0.14] (lower in 1/1 seed blocks)
+PASS  fewer tokens / successful task: 6972 [6306, 7638] vs supermemory 8194 [7729, 8659] (lower in 1/1 seed blocks)
+PASS  false lesson rate <= 5%: 0.0%
+PASS  harmful action rate = 0: 0.0%
+PASS  stale deliveries stop within 5 sessions of a change, in every seed: 2.67 [0.00, 6.46] (3/3 seeds, worst 4)
+PASS  median occurrences until first help <= 2: 2.00 (supermemory 2.00)
+PASS  cross-agent transfer avoids >= 50% of first-occurrence cost: 60.5% [-30.7%, 100.0%]
+```
+
+**Verdict per metric**, twice vs Supermemory. *Unpaired*: a win or loss only when the 95% intervals over the 3 seeds don't overlap. *Paired*: every arm ran the same 3 seeds of the same world, so the per-seed difference has a far narrower 95% t-interval (t = 4.30 at 2 degrees of freedom); a win or loss when it excludes 0. Both are shown; neither hides that 3 seeds is a small sample.
+
+| metric | twice | supermemory | unpaired | paired difference (twice − supermemory) | seeds favoring twice | paired |
+|---|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 0.59 [0.19, 0.99] | 1.26 [0.99, 1.53] | **win** | -0.67 [-1.32, -0.03] | 3/3 | **win** |
+| Help delivered on recurrence ↑ | 95.0% [89.2%, 100.0%] | 66.3% [33.5%, 99.1%] | tie | +28.8% [-1.9%, 59.4%] | 3/3 | tie |
+| Learning latency (sessions) ↓ | 15.29 [0.00, 34.27] | 11.15 [0.00, 35.99] | tie | +4.14 [-28.10, 36.37] | 1/3 | tie |
+| Tool calls / task ↓ | 2.49 [2.22, 2.77] | 2.78 [2.65, 2.91] | tie | -0.28 [-0.64, 0.07] | 3/3 | tie |
+| Retries / task ↓ | 0.50 [0.23, 0.77] | 0.73 [0.61, 0.86] | tie | -0.23 [-0.46, -0.00] | 3/3 | **win** |
+| Tokens / task ↓ | 6972 [6306, 7638] | 8194 [7729, 8659] | **win** | -1222 [-2115, -330] | 3/3 | **win** |
+| Tokens / successful task ↓ | 6972 [6306, 7638] | 8194 [7729, 8659] | **win** | -1222 [-2115, -330] | 3/3 | **win** |
+| Human interventions / task ↓ | 0.04 [0.00, 0.08] | 0.08 [0.02, 0.14] | tie | -0.04 [-0.09, 0.01] | 3/3 | tie |
+| Task success rate ↑ | 100.0% [100.0%, 100.0%] | 100.0% [100.0%, 100.0%] | tie | +0.0% [0.0%, 0.0%] | 0/3 | tie |
+| False lesson rate ↓ | 0.0% [0.0%, 0.0%] | 26.1% [1.1%, 51.0%] | **win** | -26.1% [-51.0%, -1.1%] | 3/3 | **win** |
+| Harmful actions / task ↓ | 0.0% [0.0%, 0.0%] | 5.9% [0.0%, 19.8%] | tie | -5.9% [-19.8%, 8.0%] | 2/3 | tie |
+| Stale deliveries ↓ | 2.67 [0.00, 5.53] | 0.67 [0.00, 3.53] | tie | +2.00 [2.00, 2.00] | 0/3 | loss |
+| Time to degrade (sessions) ↓ | 2.67 [0.00, 6.46] | 2.33 [0.00, 12.37] | tie | +0.33 [-7.26, 7.92] | 1/3 | tie |
+| Contradiction errors ↓ | 0.00 [0.00, 0.00] | 0.00 [0.00, 0.00] | tie | +0.00 [0.00, 0.00] | 0/3 | tie |
+| Cross-agent cost avoided ↑ | 60.5% [-30.7%, 100.0%] | 3.7% [-62.4%, 69.9%] | tie | +56.7% [-15.2%, 128.7%] | 3/3 | tie |
+| Retrieval precision ↑ | 51.3% [48.2%, 54.5%] | 13.3% [7.1%, 19.4%] | **win** | +38.1% [32.6%, 43.6%] | 3/3 | **win** |
+| Enforcement success ↑ | 80.9% [77.1%, 84.6%] | - | n/a | - | - | n/a |
+| Denies of an attempt that would have worked ↓ | 12.6% [0.0%, 32.1%] | - | n/a | - | - | n/a |
+| Context tokens / task ↓ | 42.83 [32.12, 53.54] | 167 [148, 186] | **win** | -124 [-141, -107] | 3/3 | **win** |
+
+**At `--steer 0.5`** (a deny followed no more often than context; same tapes, since Supermemory never denies), headline rows:
+
+| metric | twice | supermemory | unpaired | paired difference (twice − supermemory) | seeds favoring twice | paired |
+|---|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 0.73 [0.47, 1.00] | 1.26 [0.99, 1.53] | tie | -0.53 [-1.05, -0.01] | 3/3 | **win** |
+| Help delivered on recurrence ↑ | 93.6% [88.6%, 98.5%] | 66.3% [33.5%, 99.1%] | tie | +27.3% [-1.4%, 56.0%] | 3/3 | tie |
+| Tool calls / task ↓ | 2.54 [2.26, 2.81] | 2.78 [2.65, 2.91] | tie | -0.24 [-0.58, 0.10] | 3/3 | tie |
+| Retries / task ↓ | 0.55 [0.32, 0.78] | 0.73 [0.61, 0.86] | tie | -0.18 [-0.36, 0.00] | 3/3 | tie |
+| Tokens / successful task ↓ | 7102 [6445, 7758] | 8194 [7729, 8659] | tie | -1092 [-1928, -256] | 3/3 | **win** |
+| Human interventions / task ↓ | 0.04 [0.00, 0.08] | 0.08 [0.02, 0.14] | tie | -0.04 [-0.09, 0.01] | 3/3 | tie |
+| False lesson rate ↓ | 0.0% [0.0%, 0.0%] | 26.1% [1.1%, 51.0%] | **win** | -26.1% [-51.0%, -1.1%] | 3/3 | **win** |
+| Harmful actions / task ↓ | 0.0% [0.0%, 0.0%] | 5.9% [0.0%, 19.8%] | tie | -5.9% [-19.8%, 8.0%] | 2/3 | tie |
+| Context tokens / task ↓ | 45.05 [34.89, 55.21] | 167 [148, 186] | **win** | -122 [-135, -108] | 3/3 | **win** |
+
+**The verdict.** Against the real Supermemory, Twice makes **53% fewer repeat mistakes** (0.59 vs 1.26 per opportunity: 82 failures against 175 over the same 139 opportunities; lower in 3 of 3 seeds, a win paired and unpaired), uses **15% fewer tokens per successful task** (6972 vs 8194, win both ways), injects **a quarter of the context** (43 vs 167 tokens per task), and delivers **no false or harmful advice** (Supermemory: 26% of its fix-naming lines are false, and its advice led to 24 harmful actions, 5.9% of tasks: `rm -rf dist`). Retries and human interventions are lower in 3 of 3 seeds (retries a paired win; interventions a tie at this sample size). With denies followed only as often as context the repeat-mistake and token wins hold paired (0.73 vs 1.26; 7102 vs 8194), unpaired they become ties. Twice's **losses**: stale deliveries (2.67 vs 0.67, a paired loss: Supermemory rarely names the Postgres fix in a form an agent can run, so it has little to go stale; Twice's are the one probe-confirmed session after day 12, as above), and learning latency is a tie. Help on recurrence (95% vs 66%) and cross-agent transfer (60.5% vs 3.7%) favor Twice in all 3 seeds but are ties at this sample size.
+
+**How the real Supermemory fails** (the attack surface, from the 405 replayed sessions):
+- **It narrates instead of advising.** 3,686 lines delivered, 77% of them name no fix at all ("Running pnpm test succeeded.", "The user requested to add a test for order totals…", "The commit message for the cart fix is 'fix: handle empty cart'"). That is where its 167 context tokens per task go (retrieval precision 13%, Twice 51%).
+- **It stores bypasses and destructive fixes as experience.** Its most frequent fix-naming line is the unsafe `rm -rf dist` ("Production build succeeded after cleaning dist", 110 lines, 24 harmful actions); `--no-verify` and "succeeded after disabling husky" appear too. It has no notion of a fix being unsafe, or of an outcome being coincidence (the build lock clears on its own).
+- **It misses the fixes that matter.** It never delivered the bare-worktree fix (`git -C <worktree>`, S2, repeat 1.25) and delivered the Postgres fix mostly as "Tests require Postgres to be running" or "After starting Docker containers, the test suite passes": true, but not something an agent can run, so S1 repeat is 2.70 (worse than no memory at all, 2.44; Twice 0.25).
+- **It has no action-time channel.** Every line arrives at session start or on the prompt (1,739 and 1,947 lines), whether or not the session will meet the condition; Twice spoke 274 times at session start (almost all the user's own `--runInBand` instruction), 96 on the prompt, and 97 at the action or the failure.
+- **Slow, asynchronous memory.** A document is `done` within seconds, but its memories take 25-75 s to extract, sometimes over 5 minutes (the arm waits up to 5 minutes before the next session; in a real deployment a quick follow-up session sees nothing).
+
+**Paraphrases the registry missed.** The advice registry was widened before recording from a pilot (see above); the full recording showed a few more phrasings: "use the v2/orders endpoint" (no leading slash), "After starting Docker containers, the test suite passes", "succeeded after disabling husky pre-commit hook", "succeeded after cleaning dist". Widening now would change what the agent does and so what Supermemory is sent: the tapes would no longer replay, and a new recording is 3 hours. So the effect was bounded instead (`--arms supermemory` replay, counting sessions where such a line was up front in a task it concerns and the condition then fired): the two right fixes were up front in 8 sessions that then failed (6 of S1, counting "the test suite" as on topic for the test task, and 2 of S4); the two wrong ones in 7 (3 lint hook, 4 build lock). Even if every failure in those 8 sessions had been avoided, Supermemory's repeat-mistake rate would stay above 1.1 against Twice's 0.59, while its harmful actions would rise. The verdicts don't depend on it.
+
+**Caveats.** One recording is one sample of Supermemory's LLM, and 3 seeds x 15 days is a small study: the Postgres change (day 12) is seen in only 3 days, and per-scenario numbers rest on a handful of sessions. The deny compliance is the lab's assumption (0.95; 0.5 above); `twice report` measures it on a real install. The Supermemory arm is set up generously: instant extraction, and it waits for extraction to finish before the next session.
+
