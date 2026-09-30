@@ -11,3 +11,5 @@ The study the architecture redesign rests on. Read in this order:
 7. [BENCHMARKS.md](BENCHMARKS.md): industry memory and agent-learning benchmarks, what vendors report, and which to run first.
 
 No `src/` or `test/` changes were made. No benchmark was re-run; every number is quoted from a committed BENCHMARK.md table (both `claude/twice-study` and `claude/twice-any-agent`).
+
+Later: [PHASE3_RESEARCH.md](PHASE3_RESEARCH.md) (published learners, the lab's ceiling) and [V2_CORE.md](V2_CORE.md) (the verified-playbook learning core: design, new ideas, where 3-10× can and can't come from).
