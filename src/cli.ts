@@ -62,7 +62,7 @@ Options:
   --top <n>            rows per section (default: 10)
   --share              mask quotes and names so the output can be posted
   --json               machine-readable output (scan: including candidate lessons)
-  --seeds <n|a,b,..>   bench: number of seeds, or a list (default: 20)
+  --seeds <n|a,b,..>   bench: number of seeds, or a list ("7," is seed 7 alone; default: 20)
   --days <n>           bench: simulated days (default: 30)
   --compliance <c>     bench: equal | realistic (default: equal)
   --steer <p>          bench: override how often agents follow a deny (preset: 0.95)
@@ -185,7 +185,10 @@ if (values.version) {
   console.log(await runDemo());
 } else if (cmd === 'bench') {
   const seeds = values.seeds.includes(',')
-    ? values.seeds.split(',').map((x) => int(x.trim(), 'seeds'))
+    ? values.seeds
+        .split(',')
+        .filter((x) => x.trim())
+        .map((x) => int(x.trim(), 'seeds'))
     : int(values.seeds, 'seeds');
   const compliance = values.compliance;
   if (compliance !== 'equal' && compliance !== 'realistic') {

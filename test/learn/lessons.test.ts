@@ -397,6 +397,27 @@ test('base rate: the fraction of units whose first A (R not done) failed with S'
   ledger.close();
 });
 
+test('base rate of a variant lesson: a first attempt that already is the variant is R done', () => {
+  const GONE = { errNorm: 'HTTP 410', causeClass: 'wrong-location' } as const;
+  const V1 = 'curl -sS https://api.shop.test/v1/orders';
+  const V2 = 'curl -sS https://api.shop.test/v2/orders';
+  const run = (id: string, d: number, cmds: string[]) => {
+    const s = session(id, { start: day(d) });
+    s.user('get the orders');
+    for (const c of cmds) s.sh(c, c === V1 ? 'fail' : 'ok', c === V1 ? GONE : {});
+    return s.events;
+  };
+  const ledger = derived([
+    ...run('v', 0, [V1, V2]), // the incident: v1 is gone, v2 works
+    ...run('w1', 1, [V2]), // v2 from the start: R done, says nothing about v1
+    ...run('w2', 2, [V2]),
+    ...run('f', 3, [V1, V2]),
+  ]);
+  const c = cell(ledger.db);
+  assert.deepEqual([c?.base_rate_hits, c?.base_rate_n], [2, 2]);
+  ledger.close();
+});
+
 test('pooled p̄: the ledger blind-retry rate replaces the default at 20 trials', () => {
   const blind = (n: number) =>
     Array.from(

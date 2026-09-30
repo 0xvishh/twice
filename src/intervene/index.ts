@@ -31,7 +31,7 @@ import {
   unwrapShell,
 } from '../features.ts';
 import { sameInstruction, takes } from '../learn/conversation.ts';
-import { PRE_ACTION_BASE_RATE, PROACTIVE_BASE_RATE } from '../learn/gate.ts';
+import { PRE_ACTION_BASE_RATE, PROACTIVE_BASE_RATE, RECORD_MIN } from '../learn/gate.ts';
 import {
   activePoliciesAndFacts,
   type CellView,
@@ -969,6 +969,59 @@ function preToolUse(c: Ctx): HookOutput | undefined {
       message: `[twice:${l.id}] probe: ${p.how} (condition absent)`,
       probe: 'absent',
     });
+  }
+
+  // 2b. Record validate (§7): for a condition no probe can check, the ledger's own record stands
+  //     in for the probe. A clean, safe lesson (from tentative on, local or from another runtime
+  //     of this workspace) denies A when A failed with S on the first attempt in every one of at
+  //     least RECORD_MIN recent sessions here. A censored first attempt observes nothing, so a
+  //     deny never feeds the record it rests on: holdout sessions (10%) and ignored denies do, and
+  //     an ignored deny whose A worked is a false alarm that pauses it, as for a probe.
+  for (const cell of cellsForProbe(c.db, c.ws, c.runtime, call.row.actionKey, c.now).sort(
+    strongest,
+  )) {
+    const l = cell.lesson;
+    if (l.safety !== 'safe' || steered.has(l.id) || absent.has(l.id)) continue;
+    if (l.resolutionKind !== 'prerequisite' && l.resolutionKind !== 'variant') continue;
+    if (!l.causeClass || l.causeClass === 'unknown') continue;
+    const m = matcherOf(l);
+    if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
+    if (treatments(c, l, m).some((f) => done.some(f.isR))) continue;
+    // a condition a live probe can check is the probe's to call (step 2)
+    if (probeFor(l, call, c) || falseAlarm(c, l)) continue;
+    const key = `record:${JSON.stringify([l.actionKey, l.causeClass, l.causeDetail])}`;
+    if (steered.has(key)) continue;
+    const r = c.db
+      .prepare(
+        `SELECT sum(base_rate_hits) AS hits, sum(base_rate_n) AS n FROM lesson_cells
+         WHERE lesson_id = ? AND workspace = ?`,
+      )
+      .get(l.id, c.ws);
+    const n = Number(r?.n ?? 0);
+    if (n < RECORD_MIN || Number(r?.hits ?? 0) < n) continue;
+    if (holdout(c.sid, l.id)) {
+      intervention(c, 'PreToolUse', ref, l.id, {
+        level: 'validate',
+        at: 'pre_action',
+        mode: 'holdout',
+        message: `[twice:${l.id}] holdout`,
+      });
+      continue;
+    }
+    const a = display(l.actionKey);
+    const message = clip(
+      `[twice:${l.id}] Not running \`${a}\`: it failed with ${causeText(l)} on the first try in each of the last ${sessions(n)} here that ran it (no live check can see this). ${howTo(c, l, a)}`,
+      2 * LINE_CHARS,
+    );
+    spool(c, 'steer', l.id);
+    spool(c, 'steer', key);
+    intervention(c, 'PreToolUse', ref, l.id, {
+      level: 'validate',
+      at: 'pre_action',
+      mode: 'live',
+      message,
+    });
+    return deny(message);
   }
 
   // 3. A common failure (base rate >= 0.9, recent, verified, approved: a proactive steer needs

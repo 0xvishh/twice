@@ -11,6 +11,7 @@ export function fake() {
   const log: HttpRequest[] = [];
   const mems: { ns: string; cwd: string; text: string; at: number }[] = [];
   let clock = 0;
+  let polls = 0;
   const extract = (ns: string, cwd: string, content: string) => {
     for (const line of content.split('\n')) {
       const text = line.replace(/^(user|assistant): /, '');
@@ -72,7 +73,10 @@ export function fake() {
         extract(String(b.containerTag), String((b.metadata as Json).cwd), String(b.content));
         return { id: 'd1', status: 'queued' };
       }
-      if (p === '/v3/documents/d1') return { status: 'done' };
+      // done first, memories extracted ("dreaming" over) one poll later
+      if (p === '/v3/documents/d1') {
+        return { status: 'done', dreamingStatus: polls++ % 2 ? 'done' : 'dreaming', title: 'x' };
+      }
       if (p === '/v4/profile') {
         const [cond] = (f.AND ?? []) as { value: string }[];
         const mine = mems.filter((m) => m.ns === b.containerTag && m.cwd === cond?.value);

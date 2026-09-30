@@ -733,6 +733,110 @@ test('validate: a transferred cell of this workspace, never another workspace; f
   );
 });
 
+test('record validate: no probe can see it, every recent first attempt here failed: deny with R', () => {
+  // `git commit` fails its lint hook; `pnpm lint --fix` first fixed it. No probe sees lint errors.
+  const lint = (d: DatabaseSync, cells: Row[], o: Row = {}) =>
+    lesson(d, cells, {
+      id: 'l-lint',
+      action_key: 'shell:git commit',
+      cause_class: 'check-failed',
+      cause_detail: null,
+      resolution_key: 'pnpm lint --fix',
+      resolution_steps: JSON.stringify([
+        { eventId: 'e-lint', actionKey: 'shell:pnpm lint', cmdNorm: 'pnpm lint --fix' },
+      ]),
+      ...o,
+    });
+  const commit = (sid: string) => pre(sid, 'git commit -am "fix cart"');
+  const sid = sessionWhere('l-lint', false);
+  const denyOf = (d: DatabaseSync, s = sid, r?: 'codex') =>
+    hookOf(decide(d, commit(s), { now: NOW, probe: () => 'present', ...(r ? { runtime: r } : {}) }))
+      .permissionDecision;
+
+  const d = db();
+  lint(d, [{ state: 'tentative', units: 1, base_rate_hits: 3, base_rate_n: 3 }]);
+  const x = run(d, commit(sid));
+  assert.equal(hookOf(x).permissionDecision, 'deny');
+  assert.equal(
+    textOf(x),
+    '[twice:l-lint] Not running `git commit`: it failed with check-failed on the first try in each of the last 3 sessions here that ran it (no live check can see this). Run `pnpm lint --fix` first, then retry `git commit`.',
+  );
+  assert.deepEqual(
+    [x.events[0]?.payload.level, x.events[0]?.payload.mode, x.events[0]?.payload.probe],
+    ['validate', 'live', undefined],
+  );
+  assert.equal(run(d, commit(sid)).output, undefined, 'one deny per failure per session');
+
+  // not every recent first attempt failed, or too few seen: nothing
+  for (const [hits, n] of [
+    [2, 3],
+    [1, 1],
+    [0, 0],
+  ] as const) {
+    const t = db();
+    lint(t, [{ state: 'candidate', base_rate_hits: hits, base_rate_n: n }]);
+    assert.equal(denyOf(t), undefined, `${hits}/${n}`);
+  }
+  // pooled over this workspace's runtimes: a codex session is denied from the claude-code record,
+  // and a codex first attempt that passed breaks it for both
+  const p = db();
+  lint(p, [{ state: 'tentative', units: 1, base_rate_hits: 2, base_rate_n: 2 }]);
+  assert.equal(denyOf(p, sid, 'codex'), 'deny');
+  const q = db();
+  lint(q, [
+    { state: 'tentative', units: 1, base_rate_hits: 2, base_rate_n: 2 },
+    { state: 'observed', runtime: 'codex', base_rate_hits: 0, base_rate_n: 1 },
+  ]);
+  assert.equal(denyOf(q), undefined);
+
+  // only a clean, safe lesson: not unsafe, read-suggested, unknown cause, human-instructed, or
+  // undeliverable; and never another workspace's record
+  for (const [tag, cell, o] of [
+    ['unsafe', {}, { safety: 'unsafe' }],
+    ['read-suggested', {}, { safety: 'read-suggested' }],
+    ['unknown cause', {}, { cause_class: 'unknown' }],
+    ['human-instructed', {}, { resolution_kind: 'human-instructed' }],
+    ['observed', { state: 'observed' }, {}],
+    ['degraded', { state: 'degraded' }, {}],
+    ['other workspace', { workspace: '/elsewhere' }, {}],
+  ] as [string, Row, Row][]) {
+    const t = db();
+    lint(t, [{ state: 'candidate', base_rate_hits: 4, base_rate_n: 4, ...cell }], o);
+    assert.equal(denyOf(t), undefined, tag);
+  }
+  // the holdout session runs A untreated, so the record keeps being observed
+  const h = db();
+  lint(h, [{ state: 'candidate', base_rate_hits: 4, base_rate_n: 4 }]);
+  const held = run(h, commit(sessionWhere('l-lint', true)));
+  assert.equal(held.output, undefined);
+  assert.deepEqual(
+    [held.events[0]?.payload.level, held.events[0]?.payload.mode],
+    ['validate', 'holdout'],
+  );
+  // R already ran in this session: nothing to prevent
+  const r = db();
+  lint(r, [{ state: 'candidate', base_rate_hits: 4, base_rate_n: 4 }]);
+  run(r, ok(sid, 'pnpm lint --fix'));
+  assert.equal(denyOf(r), undefined);
+  // the last word here was a false alarm (a deny ignored, and A worked): paused
+  const f = db();
+  lint(f, [{ state: 'candidate', base_rate_hits: 4, base_rate_n: 4 }]);
+  insert(f, 'evidence', {
+    object_id: 'l-lint',
+    cell_key: JSON.stringify([WS, 'claude-code']),
+    dimension: 'probe_false_alarm',
+    event_id: 'e-fa',
+    unit_id: 'u',
+    runtime: 'claude-code',
+    lts: RECENT,
+  });
+  assert.equal(denyOf(f), undefined);
+  // a condition a live probe can check is the probe's call: absent means no deny from the record
+  const g = db();
+  lesson(g, [{ state: 'candidate', base_rate_hits: 5, base_rate_n: 5 }]);
+  assert.equal(run(g, pre(sid), () => 'absent').output, undefined);
+});
+
 test('realProbe env: the environment, then a key with a value in .env or .env.local', () => {
   const ws = join(tmp, 'env');
   mkdirSync(ws, { recursive: true });

@@ -399,7 +399,13 @@ export function trialsOf(
           held = x;
         } else {
           firstSeen = true;
-          if (!rDone && !x.censored && (x.outcome === 'ok' || x.outcome === 'fail')) {
+          // a first attempt that already is the fix (the variant A') has R done: not A untreated
+          if (
+            !rDone &&
+            !x.censored &&
+            !m.rShape(x) &&
+            (x.outcome === 'ok' || x.outcome === 'fail')
+          ) {
             first(x, m.failS(x));
           }
         }

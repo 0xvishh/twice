@@ -13,6 +13,8 @@
 //
 // Both process an add asynchronously. The arm waits at Stop until it is processed, so the next
 // session can retrieve it, as it can in `memoryArm` (generous: a real session may start sooner).
+// Supermemory's document is `done` before its memories are extracted (`dreamingStatus`); the arm
+// asks for instant extraction and waits for it too.
 // mem0's event status endpoint (GET /v1/event/<id>/) isn't in its SDK; when the add response has
 // no event id, or the endpoint fails, the arm waits a fixed MEM0_SETTLE_MS (mem0 docs: 2-3 s).
 
@@ -33,6 +35,8 @@ export interface HttpRequest {
   method: 'GET' | 'POST' | 'DELETE';
   path: string;
   body?: unknown;
+  /** Keep only these top-level fields of the response (status polls: the tape stays small). */
+  keep?: string[];
 }
 
 /** An HTTP client and a clock to wait on: live, taped or fake. */
@@ -61,6 +65,9 @@ const TIMEOUT_MS = 30_000;
 const MEM0_SETTLE_MS = 3_000;
 const POLL_MS = 1_000;
 const MAX_POLLS = 60;
+/** Supermemory's instant extraction takes a minute or two after the document is `done`. */
+const SM_POLL_MS = 5_000;
+const SM_MAX_POLLS = 60;
 const TOP_K = 5;
 
 /** The real API: 30 s timeout, 429 and 5xx retried with backoff (1, 2, 4, 8, 16 s). */
@@ -109,7 +116,11 @@ export function taped(file: string, mode: 'record' | 'replay', inner?: Http): Ht
       sleep: (ms) => inner.sleep(ms),
       async send(req) {
         try {
-          const res = await inner.send(req);
+          const full = await inner.send(req);
+          const res =
+            req.keep && isObj(full)
+              ? Object.fromEntries(req.keep.filter((k) => k in full).map((k) => [k, full[k]]))
+              : full;
           appendFileSync(file, `${JSON.stringify({ req, res } satisfies TapeEntry)}\n`);
           return res;
         } catch (e) {
@@ -257,7 +268,11 @@ export const mem0Arm =
           await http.sleep(POLL_MS);
           let status = '';
           try {
-            const e = await http.send({ method: 'GET', path: `/v1/event/${eventId}/` });
+            const e = await http.send({
+              method: 'GET',
+              path: `/v1/event/${eventId}/`,
+              keep: ['status'],
+            });
             status = str(isObj(e) && e.status).toUpperCase();
           } catch {
             return http.sleep(MEM0_SETTLE_MS);
@@ -305,18 +320,27 @@ export const supermemoryArm =
           .map((m) => `${m.role}: ${m.content}`)
           .join('\n\n');
         if (!content) return;
+        // `instant`: extract memories from this document now; the default (`dynamic`) batches
+        // documents first, and in a test no memory was extracted within minutes of `done`
         const r = await http.send({
           method: 'POST',
           path: '/v3/documents',
-          body: { content, containerTag: ns, metadata: { cwd } },
+          body: { content, containerTag: ns, metadata: { cwd }, dreaming: 'instant' },
         });
         const id = str(isObj(r) && r.id);
         if (!id) return;
-        for (let i = 0; i < MAX_POLLS; i++) {
-          await http.sleep(POLL_MS);
-          const d = await http.send({ method: 'GET', path: `/v3/documents/${id}` });
+        for (let i = 0; i < SM_MAX_POLLS; i++) {
+          await http.sleep(SM_POLL_MS);
+          const d = await http.send({
+            method: 'GET',
+            path: `/v3/documents/${id}`,
+            keep: ['status', 'dreamingStatus'],
+          });
           const status = str(isObj(d) && d.status);
-          if (status === 'done' || status === 'failed') return;
+          // memories exist once extraction ("dreaming") is over, which follows `done`
+          const dreaming = str(isObj(d) && d.dreamingStatus);
+          if (status === 'failed') return;
+          if (status === 'done' && dreaming !== 'dreaming' && dreaming !== 'queued') return;
         }
       },
       async clear() {

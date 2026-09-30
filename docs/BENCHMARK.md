@@ -217,3 +217,28 @@ Seeds 1-20, 30 days, equal compliance. *Before*: no probes, every agent ingested
 | False lesson rate | 0.1% | 0.1% | 0.1% | 0.1% | 0.1% | 27.3% |
 
 Separate runtime cells cost Twice on the scenarios no probe can see (S2, S4, S5, S9, S15: the codex agent no longer shares the claude-code cells, and a transferred lesson gives a post-failure hint only once verified); validate more than pays it back where a probe can see the condition. The false denies are the 3% probe error before day 12 and about one per seed after it (:5432 stays closed once SQLite replaced Postgres; the false alarm pauses validation of that failure in the workspace). Predict v1 put its line in every session's brief whenever the workspace ran A in ≥ 30% of sessions, so after the change most sessions got a stale line; v2 keeps the repeat-mistake gain at less than half the stale deliveries, still more than validate alone.
+
+## Phase 5 experiments: behavior where no probe can see the condition
+
+Each experiment below lists the exact command, the before/after numbers (from the verbatim bench output, kept in the commit message where long), and the decision. Seeds 1-20, 30 days, 3 agents, `--compliance equal` unless stated; the imitation `memory` arm is unchanged throughout, so its column is the same in every run.
+
+### E1: record validate, and the base rate of variant lessons (kept)
+
+**Mechanism** (LEARNING_MODEL §7, "record validate"): where no live probe can check a condition, the ledger's record of first attempts stands in for the probe. A clean, safe lesson denies A at PreToolUse when A failed with S on the first try in every one of ≥ 2 recent sessions of this workspace. It cannot confirm itself (a censored first A is no observation); the 10% holdout keeps observing A untreated, and a false alarm pauses it.
+
+**Bug found on the way** (LEARNING_MODEL §4): a first attempt that already was the variant (`curl …/v2/orders` for the `/v1` lesson, `git -C <wt> checkout`, `--runInBand`) counted as "A worked untreated", so a deterministic failure read as a 45% base rate. It is R done, and is no longer an observation.
+
+`node src/cli.ts bench --arms none,memory,twice --seeds 20 --days 30` (twice column; memory: 0.84 repeat, 7270 tokens):
+
+| | before | record validate | + base-rate fix | memory |
+|---|---|---|---|---|
+| Repeat mistakes / opportunity | 0.93 | 0.72 | **0.58** [0.53, 0.63] | 0.84 [0.79, 0.89] |
+| S2 / S4 / S12 / S13 repeat | 0.99 / 1.39 / 0.75 / 1.26 | 0.27 / 0.97 / 0.72 / 1.26 | **0.27 / 0.52 / 0.26 / 0.68** | 0.73 / 0.73 / 0.76 / 1.59 |
+| S5 / S9 / S15 repeat | 1.40 / 1.61 / 1.22 | 1.26 / 1.56 / 1.08 | 1.26 / 1.56 / 1.08 | 0.84 / 0.76 / 0.54 |
+| Tokens / successful task | 6620 | 6553 | **6449** | 7270 |
+| Retries / task | 0.51 | 0.43 | **0.38** | 0.48 |
+| Denies of an attempt that would have worked | 9.8% | 8.2% | **6.7%** | - |
+| False lesson rate / harmful | 0.1% / 0 | 0.1% / 0 | 0.1% / 0 | 27.3% / 6.1% |
+| Repeat-mistake criterion | TIE (0/4 blocks) | TIE (3/4) | **PASS** (4/4) | |
+
+Sensitivity, `--steer 0.5`: repeat mistakes 0.88 [0.83, 0.93] vs memory 0.84, a TIE (was a FAIL, 1.04, before E1). Record validate is a deny, so most of its gain rests on deny compliance, like probe validate. S5, S9 and S15 (conditions that hold in 40-60% of sessions, no probe, no deterministic record) are untouched: there Twice still only helps after the first failure of a session.

@@ -112,6 +112,24 @@ for (const name of ['mem0', 'supermemory'] as const) {
   });
 }
 
+test('supermemory: waits for extraction after `done`; a status poll tapes only its status', async () => {
+  const file = join(tmp, 'tapes-sm', 'supermemory', 'seed-1.jsonl');
+  const f = fake();
+  const arm = supermemoryArm({ tag: 't', http: () => taped(file, 'record', f.http) })(ctx());
+  await sessions(arm, [s1(0, true)]);
+  const add = f.log.find((r) => r.path === '/v3/documents');
+  assert.equal((add?.body as Json | undefined)?.dreaming, 'instant');
+  assert.equal(f.log.filter((r) => r.path === '/v3/documents/d1').length, 2);
+  const polls = readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((l) => l.includes('/v3/documents/d1'))
+    .map((l) => JSON.parse(l).res);
+  assert.deepEqual(polls, [
+    { status: 'done', dreamingStatus: 'dreaming' },
+    { status: 'done', dreamingStatus: 'done' },
+  ]);
+});
+
 test('external arms fail open: an API error is a hook error, the session runs as without memory', async () => {
   const down: Http = {
     sleep: async () => {},
