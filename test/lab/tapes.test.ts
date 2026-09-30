@@ -16,14 +16,20 @@ import { worldNamed } from '../../src/lab/worlds/index.ts';
 const ROOT = new URL('../..', import.meta.url).pathname;
 
 /** Per tape directory: per arm, repeat mistakes / opportunity, false lesson rate, context tokens /
- * task (means over the recorded seeds, as docs/BENCHMARK.md reports them). */
-const PINNED: Record<string, Record<string, [number, number, number]>> = {
+ * task (means over the recorded seeds, as docs/BENCHMARK.md reports them), and the hook errors the
+ * recording holds (a request that failed live fails the same way on replay). */
+const PINNED: Record<string, Record<string, [number, number, number, number?]>> = {
   'lab-tapes': {
     'mem0-local': [0.8952, 0.3158, 290.91],
     supermemory: [1.2601, 0.2605, 166.67],
   },
   'lab-tapes-worlds/support': { supermemory: [1.0891, 0.0166, 202.83] },
   'lab-tapes-worlds/ops': { supermemory: [0.7945, 0.1129, 189.47] },
+  // benchmark v2: situational retrieval, equal context cap; two Supermemory status polls timed out
+  'lab-tapes-v2': {
+    'mem0-local-situ': [0.8672, 0.2559, 545.99],
+    'supermemory-situ': [1.064, 0.2466, 360.34, 2],
+  },
 };
 
 for (const [dir, arms] of Object.entries(PINNED)) {
@@ -40,9 +46,9 @@ for (const [dir, arms] of Object.entries(PINNED)) {
       world: worldNamed(run.world),
       ...(run.cap ? { cap: V2_CAP } : {}),
     });
-    for (const [arm, [repeat, falseLesson, overhead]] of Object.entries(arms)) {
+    for (const [arm, [repeat, falseLesson, overhead, errors]] of Object.entries(arms)) {
       const m = r.metrics[arm];
-      assert.equal(r.hookErrors[arm], 0, `${dir} ${arm}: hook errors`);
+      assert.equal(r.hookErrors[arm], errors ?? 0, `${dir} ${arm}: hook errors`);
       assert.equal(m?.repeatMistake.mean.toFixed(4), repeat.toFixed(4), `${dir} ${arm} repeat`);
       assert.equal(m?.falseLesson.mean.toFixed(4), falseLesson.toFixed(4), `${dir} ${arm} false`);
       assert.equal(m?.overhead.mean.toFixed(2), overhead.toFixed(2), `${dir} ${arm} context`);
@@ -58,6 +64,12 @@ const PINNED_LLM: Record<string, Record<string, [number, number]>> = {
     memory: [0.5161, 146.72],
     'memory-situ': [0.5323, 243.22],
     twice: [0.3224, 27.48],
+  },
+  'lab-tapes-llm/studio': {
+    none: [0.8688, 0],
+    memory: [0.477, 168.29],
+    'memory-situ': [0.3948, 328.76],
+    twice: [0.5672, 36.77],
   },
 };
 

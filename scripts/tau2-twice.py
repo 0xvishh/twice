@@ -141,6 +141,9 @@ def completion(model, messages, tools=None, tool_choice=None, **kw):
                  "function": {"name": t["name"], "arguments": json.dumps(t.get("arguments") or {})}}]}
         elif isinstance(j.get("message"), str):
             msg["content"] = j["message"]
+    if not msg.get("tool_calls") and not (msg.get("content") or "").strip():
+        # tau2 refuses an empty turn: the model said nothing usable
+        msg["content"] = "(no reply)"
     return litellm.ModelResponse(model=model, choices=[{"index": 0, "finish_reason": "stop", "message": msg}])
 
 
