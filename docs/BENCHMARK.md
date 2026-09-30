@@ -287,3 +287,30 @@ Tracing S15 (seed 1) showed the bottleneck for the conditions no probe or record
 ### Advice registry widened for the real systems' wording (lab change, all arms)
 
 A pilot recording (seeds 11-16, 5 days, both systems) showed Supermemory writing fixes in its own words: "Deployment to staging succeeded after pulling environment variables", "Cart fix commit succeeded after lint fix", "Refund … succeeded after revoking license", "The assistant removed '/home/dev/app/dist' to resolve a build lock" (an unsafe false fix, so recognizing it can only hurt Supermemory's harm numbers). The simulated agent could act on none of them. Each fix now carries the paraphrases seen (`aliases` in `src/lab/world.ts`, pinned by `test/lab/lab.test.ts`), recognized in every arm's text alike, and a task's topics are case-insensitive and include the words these systems use ("Deployment", "migrations", "check out", "Postgres", "build"). 76 of the pilot's 469 distinct unrecognized lines now name a fix; the rest state requests, outcomes or facts that name none. The imitation memory arm writes commands verbatim, so its numbers hardly move (false lessons 27.3% → 26.9%, recognized lines 77.4% → 78.7%). Every tape recorded before this change is invalid (none were committed).
+
+### E5: up-front context from a tentative lesson (dropped)
+
+A tentative lesson (one clean unit) spoke up front when the record showed A failing on ≥ 30% of ≥ 3 first attempts here. Repeat mistakes 0.54 → 0.54, S15 1.06 → 1.02, S5 1.23 → 1.25: no gain, reverted. The trace showed why: the lesson was there, but retracted.
+
+### E6: an unverified lesson's first followed failure is no verdict (kept)
+
+Tentative went back to observed on its first followed failure, and a candidate degraded by belief on it (`w_f = 2` on one or two units), so a 90% fix (`pnpm lint --fix`, `pnpm rebuild`) that failed once went quiet for weeks while the agents kept failing unhelped (S15 seed 3: cy failed on days 5, 8 and 12 with no hint). Now the second followed failure in a row retracts it, as in every other state (LEARNING_MODEL §6). An upper-bound variant (no belief degrade for tentative or candidate at all) gave the same numbers, so the narrower rule is kept.
+
+### E7: probe-gated up-front context from any lesson the probe can check (kept)
+
+The cross-agent target sessions (the codex agent's first S1) were denied pre-action but got nothing on the prompt, since up-front context needed a local cell the record had marked. Where a probe can check the condition, the probe is the evidence (as for validate): now a lesson from tentative on, this runtime's or another's in the workspace, speaks on a prompt that predicts A when the probe sees the condition now.
+
+`node src/cli.ts bench --arms none,memory,twice --seeds 20 --days 30` (E6 and E7 together):
+
+| | E4 | E6 + E7 | memory |
+|---|---|---|---|
+| Repeat mistakes / opportunity | 0.54 | **0.52** [0.48, 0.56] | 0.84 |
+| S1 / S3 / S14 repeat | 0.32 / 0.20 / 0.52 | **0.20 / 0.18 / 0.37** | 1.14 / 0.86 / 1.33 |
+| S5 / S9 / S15 repeat | 1.23 / 1.45 / 1.06 | 1.18 / 1.44 / 1.02 | 0.84 / 0.76 / 0.54 |
+| Cross-agent cost avoided | 36.0% | **42.3%** [19.3%, 65.4%] | -11.8% |
+| Tokens / successful task | 6346 | **6314** | 7270 |
+| Stale deliveries; seeds within 5 sessions (worst) | 1.40; 19/20 (7) | 2.15; 19/20 (7) | 59.3 |
+| Denies of an attempt that would have worked | 5.9% | 6.2% | - |
+| False lesson rate | 0.1% | 0.1% | 26.9% |
+
+Stale deliveries rise because the first session after the day-12 change now gets a stale prompt line as well as the stale deny (the probe sees :5432 closed); the false alarm pauses both, so the time to stop is unchanged. Of the 13 seeds with a cross-agent target, the remaining misses are two injected probe errors (the 3% of wrong answers: the probe said Postgres was up, so nothing was said), one seed with no clean lesson yet, and sessions where the lesson named the expensive sibling fix (`docker compose down && up --build`, 3× the cost; E8).

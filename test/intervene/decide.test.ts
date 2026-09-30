@@ -1200,6 +1200,29 @@ test('up-front, probe-gated: a condition a probe can check is said only while th
     lts: RECENT,
   });
   assert.equal(run(f, prompt(sid, TESTS), () => 'present').events.length, 1);
+
+  // Where the probe is the evidence, the record need not have marked the lesson: a tentative one,
+  // or another runtime's cell of this workspace, speaks when the probe sees the condition, and
+  // only then (unknown is silence, not the prediction)
+  const PROBED =
+    '[twice:l-pg] Nothing is listening on :5432 (postgresql) right now (probe: TCP connect to 127.0.0.1:5432), and this task will likely run `pnpm test`: run `docker compose up -d` first.';
+  for (const [tag, cell, runtime] of [
+    ['tentative', { state: 'tentative', units: 1 }, 'claude-code'],
+    ['another runtime', UPFRONT, 'codex'],
+  ] as [string, Row, 'claude-code' | 'codex'][]) {
+    // a fresh ledger per ask: the probe's answer is cached for the session
+    const ask = (probe: 'present' | undefined) => {
+      const g = history(PAST);
+      lesson(g, [cell]);
+      return decide(g, prompt(sid, TESTS), { now: NOW, probe: () => probe, runtime });
+    };
+    assert.equal(textOf(ask(undefined)), '', `${tag}: unknown`);
+    assert.equal(textOf(ask('present')), PROBED, `${tag}: present`);
+  }
+  // another workspace's lesson never speaks here
+  const o = history(PAST);
+  lesson(o, [{ ...UPFRONT, workspace: '/elsewhere' }]);
+  assert.equal(textOf(run(o, prompt(sid, TESTS), () => 'present')), '');
 });
 
 test('up-front gating: only lessons the learner marked, safe, local, first attempts >= 30%', () => {

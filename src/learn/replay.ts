@@ -566,8 +566,13 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
     }
     if (!lv.off && c.state !== 'retired' && c.state !== 'degraded') {
       const s = stats(c);
+      // An unverified lesson's first followed failure is not a verdict on its own: on one or two
+      // units, w_f 2 puts belief under 0.5 at once, and a 90% fix fails one time in ten. For a
+      // deterministic cause (p̄ 0.05) one clean incident is ~18:1 for R, and one failure of a 90%
+      // fix leaves ~2:1. The second followed failure retracts it, as for every state.
+      const early = (c.state === 'tentative' || c.state === 'candidate') && c.ff < 2;
       const degrade =
-        s.belief < DEGRADED_BELIEF
+        s.belief < DEGRADED_BELIEF && !early
           ? `belief ${s.belief.toFixed(3)} < ${DEGRADED_BELIEF}`
           : c.ffRun >= DEGRADE_FOLLOWED_FAILURES
             ? `${c.ffRun} followed failures in a row`
@@ -585,8 +590,8 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
       ) {
         c.hold = it.lts;
       }
-      if (sig.followedFailure && c.state === 'tentative') {
-        move(c, it, 'observed', 'followed failure while tentative');
+      if (sig.followedFailure && c.state === 'tentative' && c.ffRun >= DEGRADE_FOLLOWED_FAILURES) {
+        move(c, it, 'observed', `${c.ffRun} followed failures in a row while tentative`);
       } else if (RANK[c.state] >= RANK.tentative && degrade) {
         c.soft = s.belief < DEGRADED_BELIEF || degrade === sig.gone;
         move(c, it, 'degraded', degrade);

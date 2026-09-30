@@ -445,7 +445,7 @@ function pack(items: Item[], budget: number, max = Number.POSITIVE_INFINITY): It
 // at session_start) speaks on the prompt, before the task, only when the prompt predicts A.
 
 /** Unverified local lessons the learner marked for up-front context. */
-function upfrontLessons(c: Ctx): CellView[] {
+function upfrontLessons(c: Ctx): (CellView & { probeOnly?: true })[] {
   const keys = c.db
     .prepare(
       `SELECT DISTINCT l.action_key AS k FROM lesson_cells c JOIN lessons l ON l.id = c.lesson_id
@@ -454,7 +454,7 @@ function upfrontLessons(c: Ctx): CellView[] {
     )
     .all(c.ws, c.runtime)
     .map((r) => str(r.k));
-  return keys
+  const own = keys
     .flatMap((k) => cellsForAction(c.db, c.ws, c.runtime, k, c.now))
     .filter(
       (x) =>
@@ -464,6 +464,29 @@ function upfrontLessons(c: Ctx): CellView[] {
         x.lesson.safety === 'safe' &&
         rateOf(x) >= PROACTIVE_BASE_RATE,
     );
+  // Any other lesson here whose condition a probe can check, from tentative on, this runtime's or
+  // another's (as for validate): it speaks only when the probe sees the condition now (predicted()
+  // checks), which is the evidence; the record need not have marked it.
+  const mine = new Set(own.map((x) => x.lessonId));
+  const others = c.db
+    .prepare(
+      `SELECT DISTINCT l.action_key AS k FROM lesson_cells c JOIN lessons l ON l.id = c.lesson_id
+       WHERE c.workspace = ? ORDER BY k`,
+    )
+    .all(c.ws)
+    .map((r) => str(r.k))
+    .flatMap((k) => cellsForProbe(c.db, c.ws, c.runtime, k, c.now))
+    .filter(
+      (x) =>
+        !mine.has(x.lessonId) &&
+        x.lesson.safety === 'safe' &&
+        (x.lesson.resolutionKind === 'prerequisite' || x.lesson.resolutionKind === 'variant') &&
+        !!x.lesson.causeClass &&
+        x.lesson.causeClass !== 'unknown' &&
+        probeFor(x.lesson, c) !== undefined,
+    )
+    .map((x) => ({ ...x, probeOnly: true }));
+  return [...own, ...others];
 }
 
 /**
@@ -546,7 +569,7 @@ function predicted(c: Ctx, prompt: string): Item[] {
       const l = cell.lesson;
       const pr = probeFor(l, c);
       const seen = !pr ? undefined : falseAlarm(c, l) ? 'absent' : probeOnce(c, pr.probe);
-      if (seen === 'absent') return [];
+      if (seen === 'absent' || ('probeOnly' in cell && seen !== 'present')) return [];
       const line =
         pr && seen === 'present'
           ? clip(

@@ -245,16 +245,20 @@ test('degrading takes 2 followed failures in a row: a followed success resets th
   ledger.close();
 });
 
-test('a tentative lesson retracts to observed on its first followed failure', () => {
+test('a tentative lesson retracts to observed on its second followed failure in a row', () => {
   const first = pgFix('a', day(0)).s.events;
   const id = onlyLesson(derived(first).db);
-  const ledger = derived([
+  // one failure of a fix that works 9 times in 10 is no verdict on one unit
+  const once = derived([...first, ...delivered('b', day(1), id, ['docker compose up -d', 'FAIL'])]);
+  assert.deepEqual([cell(once.db)?.state, cell(once.db)?.level], ['tentative', 'context']);
+  once.close();
+  const twice = derived([
     ...first,
     ...delivered('b', day(1), id, ['docker compose up -d', 'FAIL']),
+    ...delivered('c', day(2), id, ['docker compose up -d', 'FAIL']),
   ]);
-  assert.equal(cell(ledger.db)?.state, 'observed');
-  assert.equal(cell(ledger.db)?.level, 'observe');
-  ledger.close();
+  assert.deepEqual([cell(twice.db)?.state, cell(twice.db)?.level], ['observed', 'observe']);
+  twice.close();
 });
 
 test('a probe that says the condition is absent makes a delivery uninformative', () => {
@@ -607,8 +611,14 @@ test('a lesson degraded by one unlucky followed failure returns to candidate on 
   const first = pgFix('a', day(0));
   const formed = [...first.s.events, ...pgFix('b', day(1)).s.events];
   const id = onlyLesson(derived(formed).db);
-  // candidate (2 units, a = 2); one followed failure: belief (1 + 2) / (1 + 2 + 1 + 1 + 2) < 0.5
-  const unlucky = delivered('u', day(2), id, ['docker compose up -d', 'FAIL']);
+  // candidate (2 units); a followed failure, a followed success, a followed failure: not two in a
+  // row, but the second failure puts belief under 0.5 (the first alone is no verdict, §6)
+  const fix = 'docker compose up -d';
+  const unlucky = [
+    ...delivered('u', day(2), id, [fix, 'FAIL']),
+    ...delivered('v', day(2, 20), id, [fix, 'pnpm test']),
+    ...delivered('w', day(3, 8), id, [fix, 'FAIL']),
+  ];
   const low = derived([...formed, ...unlucky]);
   assert.equal(cell(low.db)?.state, 'degraded');
   assert.match(
@@ -618,10 +628,10 @@ test('a lesson degraded by one unlucky followed failure returns to candidate on 
   low.close();
 
   // one fresh unit is not enough; two independent ones are, and belief is back above 0.5
-  const one = derived([...formed, ...unlucky, ...pgFix('c', day(3)).s.events]);
+  const one = derived([...formed, ...unlucky, ...pgFix('c', day(4)).s.events]);
   assert.equal(cell(one.db)?.state, 'degraded');
   one.close();
-  const later = [...pgFix('c', day(3)).s.events, ...pgFix('d', day(4)).s.events];
+  const later = [...pgFix('c', day(4)).s.events, ...pgFix('d', day(5)).s.events];
   const back = derived([...formed, ...unlucky, ...later]);
   assert.match(
     String(

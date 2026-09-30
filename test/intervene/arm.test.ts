@@ -134,7 +134,7 @@ test('arm: a session teaches, the next session gets a post-failure hint through 
   db.close();
 });
 
-test("arm: real cross-runtime transfer: a codex agent's first occurrence is denied up front when the probe confirms", async () => {
+test("arm: real cross-runtime transfer: a codex agent's first occurrence is told on the prompt and denied up front when the probe confirms", async () => {
   const dir = join(tmp, 'xfer');
   const bo: Agent = { ...careful, id: 'bo', runtime: 'codex', model: 'm3' };
   const runtimes = new Map<string, 'claude-code' | 'codex'>([
@@ -160,9 +160,13 @@ test("arm: real cross-runtime transfer: a codex agent's first occurrence is deni
   const second = await runSession({ ...spec(1, 2, pg), agent: bo }, arm, env);
   assert.equal(second.hookErrors, 0);
   assert.equal(second.occurrences[0]?.failures, 0, 'denied before it could fail');
+  // the prompt line (the probe saw Postgres down) was ignored; the deny was followed
   assert.deepEqual(
     second.items.map((i) => [i.timing, i.advice, i.verdict]),
-    [['steer', 'compose-up', 'correct']],
+    [
+      ['prompt', 'compose-up', 'correct'],
+      ['steer', 'compose-up', 'correct'],
+    ],
   );
   assert.deepEqual([second.attemptDenies, second.falseDenies], [1, 0]);
   const db = new DatabaseSync(join(dir, 'twice.db'));
@@ -171,7 +175,11 @@ test("arm: real cross-runtime transfer: a codex agent's first occurrence is deni
     .all();
   assert.deepEqual(
     v.map((r) => ({ ...r })),
-    [{ level: 'validate', probe: 'present', compliance: 'followed', outcome: 'success' }],
+    [
+      // A was next attempted under the deny (censored): no outcome to credit the line with
+      { level: 'context', probe: 'present', compliance: 'ignored', outcome: 'unknown' },
+      { level: 'validate', probe: 'present', compliance: 'followed', outcome: 'success' },
+    ],
   );
   const runtimesSeen = db.prepare('SELECT DISTINCT runtime FROM events ORDER BY runtime').all();
   assert.deepEqual(
