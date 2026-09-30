@@ -1,8 +1,8 @@
 // Predictive up-front context in the learner (LEARNING_MODEL §6, §7): which unverified lessons
 // the learner marks for up-front delivery (candidate or later, >= 2 independent units of one
 // clean, safe fix, first attempts failing >= 30%), how such a delivery is classified, and the
-// retraction a followed failure (or R failing, or the condition looking absent) puts on it until
-// 2 more independent units support it.
+// retraction a followed failure (or R failing, the line ignored while A passed, or the condition
+// looking absent) puts on it until 2 more independent units support it.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -124,11 +124,32 @@ test('a followed failure retracts up-front delivery until 2 more independent uni
   const one = [...failed, ...pgFix('c', day(3)).s.events];
   assert.equal(upfront(one)[2], 'post_failure');
   assert.equal(upfront([...one, ...pgFix('d', day(4)).s.events])[2], 'session_start');
+  // R followed up front and A passing never saw the condition (after a change it still "works"):
+  // no unit of support, so it can't lift the retraction
+  const followed = [
+    ...failed,
+    ...told('t3', day(3), id, ['docker compose up -d', 'pnpm test']),
+    ...told('t4', day(4), id, ['docker compose up -d', 'pnpm test']),
+  ];
+  const f = derived(followed);
+  assert.deepEqual([cell(f.db)?.followed_success, cell(f.db)?.units], [2, 2]);
+  assert.equal(cell(f.db)?.at, 'post_failure');
+  f.close();
 
   // R failing after the delivery (the fix no longer works here) retracts it too
   const r = derived([...base, ...told('t', day(2), id, ['UP-FAIL', 'pnpm test'])]);
   assert.equal(cell(r.db)?.at, 'post_failure');
   r.close();
+
+  // so does an up-front line ignored while A passed anyway: the prediction wasn't needed, and it
+  // waits for the failure itself to come back (2 units)
+  const passed = [...base, ...told('t', day(2), id, ['pnpm test'])];
+  assert.deepEqual(
+    [cell(derived(passed).db)?.ignored_success, upfront(passed)[2]],
+    [1, 'post_failure'],
+  );
+  const back = [...passed, ...pgFix('c', day(3)).s.events, ...pgFix('d', day(4)).s.events];
+  assert.equal(upfront(back)[2], 'session_start');
 
   // so does the condition looking absent: untreated first attempts kept passing (chance < 5%)
   const gone = [...base, ...[2, 3, 4].flatMap((d) => passing(`p${d}`, day(d)))];

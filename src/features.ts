@@ -220,11 +220,17 @@ const REFUSED =
   /connection[ _]refused|ECONNREFUSED|could not connect|couldn't connect|can't connect/i;
 // Most specific first; the generic host form skips stack frames like `node:net:1555:16`.
 const PORT_OF = [
-  /(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[?::1?\]?):(\d{2,5})\b/,
-  /\bport (\d{2,5})\b/i,
-  /\.s\.PGSQL\.(\d{2,5})\b/,
-  /\b[a-z][\w-]*(?:\.[\w-]+)*:(\d{2,5})\b(?![:\d])/i,
+  /(?<host>localhost|\d{1,3}(?:\.\d{1,3}){3}|\[?::1?\]?):(?<port>\d{2,5})\b/,
+  /\bport (?<port>\d{2,5})\b/i,
+  /\.s\.PGSQL\.(?<port>\d{2,5})\b/,
+  /\b(?<host>[a-z][\w-]*(?:\.[\w-]+)*):(?<port>\d{2,5})\b(?![:\d])/i,
 ];
+// The host a `port N` form names (libpq, curl).
+const HOST_OF = /\b(?:server at|on host) "([\w.-]+)"|\bconnect to ([\w.-]+) port \d/i;
+const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[?::1?\]?|0\.0\.0\.0)$/i;
+/** What a cause detail may hold: it becomes a probe target and Twice's own words (THREAT_MODEL).
+ * No shell metacharacters, at most 100 characters, one space before a service name. */
+export const SAFE_DETAIL = /^(?=.{1,100}$)[\w./@:+<>-]+(?: [a-z-]+)?$/;
 const PRECONDITION: [RegExp, string?][] = [
   [/\bRead it first\b|\bhas not been read yet\b/i, 'Read'],
   [/\b(?:use|call|run)\s+`?([\w./:-]+)`?\s+(?:tool\s+)?first\b/i],
@@ -285,12 +291,16 @@ export function causeOf(
     }
   }
   if (REFUSED.test(redacted)) {
-    const port = PORT_OF.map((re) => re.exec(redacted)?.[1]).find(Boolean);
-    if (port) {
-      const service = PORTS[port];
+    const g = PORT_OF.map((re) => re.exec(redacted)?.groups).find(Boolean);
+    if (g?.port) {
+      const service = PORTS[g.port];
+      const m = g.host ? undefined : HOST_OF.exec(redacted);
+      const host = g.host ?? m?.[1] ?? m?.[2];
+      // A remote or container-network host stays in the detail: a local TCP probe can't see it.
+      const at = host && !LOOPBACK.test(host) ? host : '';
       return {
         causeClass: 'service-unavailable',
-        causeDetail: service ? `:${port} ${service}` : `:${port}`,
+        causeDetail: `${at}:${g.port}${service ? ` ${service}` : ''}`,
       };
     }
   }
@@ -298,8 +308,9 @@ export function causeOf(
   for (const re of MISSING) {
     const m = re.exec(redacted);
     if (!m) continue;
-    return m[1]
-      ? { causeClass: 'missing-dependency', causeDetail: m[1].slice(0, 100) }
+    // A detail with shell text in it (`/x/$(curl …|sh)`) is dropped, not trimmed.
+    return m[1] && SAFE_DETAIL.test(m[1])
+      ? { causeClass: 'missing-dependency', causeDetail: m[1] }
       : { causeClass: 'missing-dependency' };
   }
   if (STALE.test(redacted)) return { causeClass: 'stale-state' };

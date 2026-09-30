@@ -108,11 +108,18 @@ function transcript(db: DatabaseSync, sid: string, file?: string): string[] {
     .all(sid);
   const out: string[] = [];
   let call = '';
+  // what the prompt hook said that is no delivery of its own (the "noted" echo)
+  const told = new Set(
+    rows
+      .filter((r) => r.kind === 'intervention')
+      .map((r) => s((JSON.parse(s(r.payload)) as Row).message)),
+  );
   for (const r of rows) {
     const p = JSON.parse(s(r.payload)) as Row;
     if (r.kind === 'user_message' && r.channel !== 'hook-user-prompt') {
       out.push(`  user   ${s(p.text)}`);
-      if (file) out.push(...promptContext(file).map((x) => `  twice on the prompt: ${x}`));
+      const echo = file ? promptContext(file).flatMap((x) => x.split('\n')) : [];
+      out.push(...echo.filter((x) => !told.has(x)).map((x) => `  twice on the prompt: ${x}`));
     } else if (r.kind === 'tool_call') {
       const input = (p.input ?? {}) as Row;
       call = s(input.command) || s(input.file_path) || JSON.stringify(input);
@@ -336,8 +343,10 @@ export async function runDemo(seed = DEMO_SEED): Promise<string> {
     );
     say(
       '    Denied before the call, the failure mostly never happens, so held-out trials are few:',
-      '    a probe-confirmed deny needs no verification (the probe saw the condition); speaking',
-      '    without a probe (session start, steers) still does.',
+      '    a probe-confirmed deny needs no verification (the probe saw the condition). Without a',
+      '    probe, an unverified lesson speaks before the call only on a prompt that predicts',
+      '    `pnpm test`, and says "not yet verified"; the session-start brief and steers wait for',
+      '    verification.',
       '    lifecycle',
       ...hist.map(
         (x) =>

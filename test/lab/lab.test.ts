@@ -582,4 +582,22 @@ test('bench: a win over memory must hold in every block of 5 seeds, or it is a t
     repeatMistake: stat(seeds.map(() => 0)),
   } as BenchResult['metrics'][string];
   assert.equal(criteria(r, 'x')[0]?.verdict, 'PASS');
+
+  // staleness is judged per change: a mean of 1.7 sessions with one seed at 8 fails
+  const after = (last: number): SessionRecord[] =>
+    Array.from(
+      { length: 8 },
+      (_, i) =>
+        ({
+          ...recs(0)[0],
+          day: 12 + i,
+          items: i + 1 === last ? [{ verdict: 'stale', conditions: ['postgres-down'] }] : [],
+        }) as unknown as SessionRecord,
+    );
+  r.records.x = seeds.map((s) => after(s === 3 ? 8 : 1));
+  const stale = criteria(r, 'x').find((x) => x.text.startsWith('stale deliveries'));
+  assert.equal(stale?.verdict, 'FAIL');
+  assert.match(stale?.text ?? '', /9\/10 seeds, worst 8/);
+  r.records.x = seeds.map(() => after(1));
+  assert.equal(criteria(r, 'x').find((x) => x.text.startsWith('stale'))?.verdict, 'PASS');
 });

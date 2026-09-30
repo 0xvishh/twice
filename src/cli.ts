@@ -6,6 +6,7 @@ import { defaultRoot, findTranscripts, parseTranscript } from './adapters/claude
 import { deriveIncremental, rebuild, type Stats, stats } from './knowledge/index.ts';
 import { renderBench, runBench } from './lab/bench.ts';
 import { runDemo } from './lab/demo.ts';
+import { COMPLIANCE } from './lab/world.ts';
 import { why } from './learn/index.ts';
 import { type Ledger, openLedger } from './ledger/index.ts';
 import { renderJson, renderText, renderWhy } from './render.ts';
@@ -35,6 +36,7 @@ Options:
   --seeds <n|a,b,..>   bench: number of seeds, or a list (default: 20)
   --days <n>           bench: simulated days (default: 30)
   --compliance <c>     bench: equal | realistic (default: equal)
+  --steer <p>          bench: override how often agents follow a deny (preset: 0.95)
   -v, --version
   -h, --help`;
 
@@ -49,6 +51,7 @@ const { values, positionals } = parseArgs({
     seeds: { type: 'string', default: '20' },
     days: { type: 'string', default: '30' },
     compliance: { type: 'string', default: 'equal' },
+    steer: { type: 'string' },
     version: { type: 'boolean', short: 'v' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -82,11 +85,14 @@ if (values.version) {
   if (compliance !== 'equal' && compliance !== 'realistic') {
     fail('--compliance must be equal or realistic');
   }
+  const preset = compliance as 'equal' | 'realistic';
+  const steer = values.steer === undefined ? undefined : Number(values.steer);
+  if (steer !== undefined && !(steer >= 0 && steer <= 1)) fail('--steer must be in [0, 1]');
   const result = await runBench({
     arms: ['none', 'memory', 'twice'],
     seeds,
     days: int(values.days, 'days'),
-    compliance: compliance as 'equal' | 'realistic',
+    compliance: steer === undefined ? preset : { ...COMPLIANCE[preset], steer },
   });
   const { records: _, ...summary } = result;
   console.log(values.json ? JSON.stringify(summary, null, 2) : renderBench(result));

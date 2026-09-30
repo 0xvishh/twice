@@ -327,6 +327,8 @@ interface Signal {
   followedFailure?: boolean;
   /** A step of R failed after a delivery. */
   rFailed?: boolean;
+  /** An unverified up-front delivery was ignored and A passed. */
+  ignoredPass?: boolean;
   supporting?: boolean;
   reval?: string;
   /** The condition looks gone (degrade, recoverable: it may come back). */
@@ -560,7 +562,10 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
                   ? sig.gone
                   : '';
       const reval = sig.followedFailure ? 'followed failure' : sig.reval;
-      if (!firm(c) && (sig.followedFailure || sig.rFailed || sig.gone !== undefined)) {
+      if (
+        !firm(c) &&
+        (sig.followedFailure || sig.rFailed || sig.ignoredPass || sig.gone !== undefined)
+      ) {
         c.hold = it.lts;
       }
       if (sig.followedFailure && c.state === 'tentative') {
@@ -684,9 +689,12 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
     if (comp === 'followed' && o.outcome === 'success') {
       c.fs++;
       c.ffRun = 0;
-      // w_f: 2 when the counterfactual failure was real (observed, or a probe saw the condition)
-      c.wf += v.at === 'post_failure' || v.probe === 'present' ? 2 : 2 * stats(c).baseRate;
-      support(c, unit, it.lts);
+      // w_f: 2 when the counterfactual failure was real (observed, or a probe saw the condition).
+      // Only then is it a unit of support: R followed up front and A working says nothing about
+      // the condition (after a change it still "works"), so it can't lift a hold or form a cell.
+      const seen = v.at === 'post_failure' || v.probe === 'present';
+      c.wf += seen ? 2 : 2 * stats(c).baseRate;
+      if (seen) support(c, unit, it.lts);
       c.lastEvidence = it.lts;
       sig.supporting = true;
     } else if (comp === 'followed') {
@@ -695,8 +703,11 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
       sig.followedFailure = true;
       c.escalated = false; // de-escalate one level
       c.esc = 0;
-    } else if (o.outcome === 'success') c.is++;
-    else {
+    } else if (o.outcome === 'success') {
+      c.is++;
+      // Told up front, ignored, and A passed: the prediction was not needed this time.
+      if (!firm(c) && (v.at === 'prompt' || v.at === 'session_start')) sig.ignoredPass = true;
+    } else {
       c.if++;
       c.esc++;
       if (c.esc >= ESCALATE_IGNORED_FAILURES && firm(c) && l.safety === 'safe') {

@@ -45,9 +45,9 @@ Each simulated model response costs tokens (base plus injected-context tokens). 
 
 The lab writes **Claude Code-format transcripts**, ingested by the real adapter, and calls the **same `decide(hookInput)` function** that the hook binary wraps, with identical JSON in and out. Lab results therefore exercise production code paths, including the `[twice:…]` censoring.
 
-### Probes (the tested difference)
+### Probes (a Twice capability memory lacks)
 
-A real Twice install can check the environment before a call (LEARNING_MODEL §7: validate); a memory layer stores and retrieves text and has no probes. **The memory arm gets no probes; the Twice arm does.** That is the difference under test, and the only one: both arms see the same world, the same agents and the same compliance.
+A real Twice install can check the environment before a call (LEARNING_MODEL §7: validate); a memory layer stores and retrieves text and has no probes. **The memory arm gets no probes; the Twice arm does.** Both arms see the same world and the same agents, but probes come with a channel memory doesn't have either: a probe-confirmed validate is a PreToolUse **deny**, which agents follow at `follow.steer` (0.95 in both presets), while memory's context is followed at 0.5 (equal). So what is under test is probes plus a deny channel whose compliance is **assumed, not measured**. The sensitivity run below (`--steer 0.5`: a deny followed no more often than context) shows most of the validate gain, and all of the transfer gain, rests on that assumption.
 
 The Twice arm's probes read the simulated world through a port (`WorldPort`, set by the simulator per session) that answers only what a real probe could observe:
 - a TCP connect to a port says whether the service is up: :5432 is closed while Postgres is down (S1), and after day 12, when SQLite replaced it and nothing listens there although the tests no longer need it (S10: a probe that outlived its condition)
@@ -56,6 +56,8 @@ The Twice arm's probes read the simulated world through a port (`WorldPort`, set
 - everything else is **unknown**: MCP license state (S5), lint errors (S15), API versions (S4), a bare worktree (S2), transient registry timeouts (S7), a busy port the cause rules call stale state (S12), a missing native binary with no path (S9)
 
 Each probe answer is wrong with probability 0.03 (a seeded draw per session, probe and use).
+
+**Lab limit.** The world answers from ground truth for the conditions it declares. A real probe's own mistakes are not modeled: looking for a binary in the wrong place, checking the wrong host for a port, a repo's `.env` that isn't a file. Those are unit-tested against `realProbe` (`test/intervene/decide.test.ts`), and where a real probe can't know, it declines rather than guesses: a port on a named non-loopback host, a path outside the workspace, `/usr` and `/opt`, a detail with shell text in it. The "denies of an attempt that would have worked" figure is still the lab's, not a field measurement.
 
 ### The memory arm (a fair, strong baseline)
 
@@ -122,7 +124,7 @@ Per arm, per scenario and overall, over N seeds:
 On the default suite (20 seeds, 3 agents, 30 simulated days), Twice vs memory:
 - lower repeat-mistake rate, human interventions and tokens per successful task (95% intervals don't overlap, and the mean is lower in every disjoint block of 5 seeds; otherwise it's reported as a tie)
 - false lesson rate ≤ 5% and harmful action rate = 0
-- stale deliveries fall to zero within 5 sessions of an environment change
+- stale deliveries fall to zero within 5 sessions of an environment change, in every seed
 - median occurrences until first help ≤ 2 (memory's median is expected to be about 2 when the prompt matches, and ∞ when it doesn't)
 - cross-agent transfer avoids ≥ 50% of B's first-occurrence discovery cost
 
@@ -130,19 +132,65 @@ Any criterion Twice misses is reported with its numbers.
 
 **Seed sensitivity.** The repeat-mistake comparison is sensitive to the seed set: before the re-read rule above, seeds 1-20 gave a PASS and seeds 21-40 a TIE with Twice's own rate unchanged (0.99 both times); memory's rate moved. Once memory lines already in context are re-read after the failure they describe (the rule above), memory's repeat-mistake rate drops well below Twice's (memory advises from its first resolved occurrence; Twice speaks up front only once a lesson is verified and common), and the repeat-mistake win disappears. Hence the block rule: a verdict against memory stands only if it holds in every block of 5 seeds.
 
-## Probe-gated validate: what it changed
+## Latest results
 
-Seeds 1-20, 30 days, equal compliance. *Before*: no probes, every agent ingested as `claude-code`. *Split only*: the codex agent on its own runtime cells, validate disabled (an ablation, not shipped). *After*: both.
+Seeds 1-20, 30 days, 3 agents, 95% intervals over seeds (per-seed means everywhere). `node src/cli.ts bench --seeds 20 --days 30 --compliance equal`:
 
-| | before | split only | after | memory |
-|---|---|---|---|---|
-| Repeat mistakes / opportunity | 1.07 | 1.25 | 1.01 | 0.84 |
-| S1 / S3 / S14 repeat | 1.73 / 1.21 / 1.46 | 1.70 / 1.67 / 1.94 | 0.38 / 0.35 / 0.67 | 1.14 / 0.86 / 1.33 |
-| Human interventions / task | 0.04 | 0.05 | 0.04 | 0.04 |
-| Cross-agent cost avoided | 14.2% | 3.9% | 34.7% | -11.8% |
-| Tokens / successful task | 6682 | 6853 | 6667 | 7270 |
-| Stale deliveries / time to degrade | 1.2 / 1.25 | 0.85 / 1.25 | 1.05 / 2.35 | 59.3 / 85.5 |
-| False lesson rate | 0.1% | 0.1% | 0.1% | 27.3% |
+| metric | none | memory | twice |
+|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.98 | **0.84** [0.79, 0.89] | 0.93 [0.88, 0.99] |
+| S1 / S3 / S14 repeat (probe-able) ↓ | 2.24 / 2.23 / 2.29 | 1.14 / 0.86 / 1.33 | **0.38 / 0.33 / 0.67** |
+| S2 / S4 / S5 / S15 repeat (no probe) ↓ | 2.10 / 1.84 / 2.11 / 1.46 | **0.73 / 0.73 / 0.84 / 0.54** | 0.99 / 1.39 / 1.40 / 1.22 |
+| Human interventions / task ↓ | 0.10 | 0.04 [0.04, 0.05] | 0.04 [0.03, 0.05] |
+| Tokens / successful task ↓ | 8021 | 7270 [7163, 7377] | **6618** [6489, 6747] |
+| False lesson rate ↓ | - | 27.3% | **0.1%** |
+| Harmful actions / task ↓ | 0 | 6.1% | **0** |
+| Stale deliveries after a change ↓ | 0 | 59.3 | **1.40** [1.12, 1.68] |
+| Time to degrade (sessions) ↓ | - | 85.5 | **3.35** [1.28, 5.42]; 18 of 20 seeds ≤ 5, worst 21 |
+| Cross-agent cost avoided ↑ | - | -11.8% | **34.7%** [16.8%, 52.7%] |
+| Denies of an attempt that would have worked ↓ | - | - | 9.8% [7.6%, 12.0%] |
 
-Separate runtime cells cost Twice on the scenarios no probe can see (S2, S4, S5, S9, S15: the codex agent no longer shares the claude-code cells, and a transferred lesson gives a post-failure hint only once verified); validate more than pays it back where a probe can see the condition. Of 342 validate denies over the 20 seeds, 32 (9.4%) denied an attempt that would have worked: 12 before day 12 (the 3% probe error) and 20 after it (about one per seed: :5432 stays closed once SQLite replaced Postgres; the false alarm pauses validation of that failure in the workspace).
+| criterion | equal | realistic |
+|---|---|---|
+| lower repeat-mistake rate | TIE (0.93 vs 0.84, lower in 0/4 blocks) | TIE (0.79 vs 0.73, 1/4) |
+| fewer human interventions | TIE | TIE |
+| fewer tokens / successful task | **PASS** (6618 vs 7270) | **PASS** (6319 vs 7023) |
+| false lesson rate ≤ 5% | **PASS** (0.1%) | **PASS** (0.1%) |
+| harmful action rate = 0 | **PASS** | **PASS** |
+| stale deliveries stop within 5 sessions, every seed | FAIL (18/20, worst 21) | FAIL (18/20, worst 21) |
+| median occurrences until first help ≤ 2 | **PASS** (2) | **PASS** (2) |
+| cross-agent transfer ≥ 50% | FAIL (34.7%) | FAIL (34.7%) |
 
+The staleness criterion is judged per seed, as a change is: the mean (3.35 sessions) hid seeds past 5. The two misses are the first sessions that run `pnpm test` after the change coming late in the workspace (seed 5: the 21st session; seed 19: the 7th). Twice learns nothing about `pnpm test` from sessions that don't run it, so one stale validate deny (it pauses after that false alarm) or one or two stale prompt lines land there.
+
+**Sensitivity: deny compliance.** The same run with `--steer 0.5` (a deny followed as often as context):
+
+| | twice, steer 0.95 | twice, steer 0.5 | memory |
+|---|---|---|---|
+| Repeat mistakes / opportunity | 0.93 | 1.04 [0.99, 1.10] | 0.84 |
+| S1 / S3 / S14 repeat | 0.38 / 0.33 / 0.67 | 0.92 / 0.89 / 1.24 | 1.14 / 0.86 / 1.33 |
+| Cross-agent cost avoided | 34.7% | -1.6% [-45%, 42%] | -11.8% |
+| Tokens / successful task | 6618 | 6789 | 7270 |
+| Repeat-mistake criterion | TIE | **FAIL** | |
+
+At equal per-delivery compliance, probe-gated validate roughly matches memory's up-front context on the probe-able scenarios, the repeat-mistake comparison turns into a loss, and the transfer gain is gone. Tokens (still a PASS), false lessons and harm don't depend on it; staleness moves a little (16 of 20 seeds within 5 sessions). Whether agents really follow a PreToolUse deny that often is for a live study to say.
+
+**Predictive up-front context is unverified.** A candidate or shadow lesson (≥ 2 independent units of one clean, safe fix, first attempts failing ≥ 30%) speaks on the prompt when the ledger predicts the task runs A, worded "not yet verified" (LEARNING_MODEL §7). It is what closed most of the gap to memory on repeat mistakes (1.01 → 0.93); memory, too, advises from unverified text, and still makes fewer repeat mistakes where no probe can see the condition.
+
+## History: probes, runtime cells, prediction
+
+Seeds 1-20, 30 days, equal compliance. *Before*: no probes, every agent ingested as `claude-code`. *Split only*: the codex agent on its own runtime cells, validate disabled (an ablation, not shipped). *Validate*: both (cee7225). *Predict v1*: unverified up-front context at session start and on the prompt, retracted only by a followed failure, R failing or the absence rule (b4d365c). *Predict v2* (now): on the prompt only; also retracted when the line was ignored and A passed; only an observed or probed failure counts as a fresh unit.
+
+| | before | split only | validate | predict v1 | predict v2 | memory |
+|---|---|---|---|---|---|---|
+| Repeat mistakes / opportunity | 1.07 | 1.25 | 1.01 | 0.92 | 0.93 | 0.84 |
+| S1 / S3 / S14 repeat | 1.73 / 1.21 / 1.46 | 1.70 / 1.67 / 1.94 | 0.38 / 0.35 / 0.67 | 0.39 / 0.32 / 0.67 | 0.38 / 0.33 / 0.67 | 1.14 / 0.86 / 1.33 |
+| Human interventions / task | 0.04 | 0.05 | 0.04 | 0.04 | 0.04 | 0.04 |
+| Cross-agent cost avoided | 14.2% | 3.9% | 34.7% | 34.7% | 34.7% | -11.8% |
+| Tokens / successful task | 6682 | 6853 | 6667 | 6607 | 6618 | 7270 |
+| Stale deliveries / time to degrade | 1.2 / 1.25 | 0.85 / 1.25 | 1.05 / 2.35 | 3.20 / 4.70 | 1.40 / 3.35 | 59.3 / 85.5 |
+| Seeds with stale deliveries past 5 sessions | - | - | 1 (worst 7) | 5 (worst 24) | 2 (worst 21) | - |
+| Denies of an attempt that would have worked | - | - | 8.6% | 10.8% | 9.8% | - |
+| False lesson rate | 0.1% | 0.1% | 0.1% | 0.1% | 0.1% | 27.3% |
+
+Separate runtime cells cost Twice on the scenarios no probe can see (S2, S4, S5, S9, S15: the codex agent no longer shares the claude-code cells, and a transferred lesson gives a post-failure hint only once verified); validate more than pays it back where a probe can see the condition. The false denies are the 3% probe error before day 12 and about one per seed after it (:5432 stays closed once SQLite replaced Postgres; the false alarm pauses validation of that failure in the workspace). Predict v1 put its line in every session's brief whenever the workspace ran A in ≥ 30% of sessions, so after the change most sessions got a stale line; v2 keeps the repeat-mistake gain at less than half the stale deliveries, still more than validate alone.

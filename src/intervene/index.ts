@@ -8,13 +8,28 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { type Dirent, existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, delimiter, join } from 'node:path';
+import {
+  closeSync,
+  constants,
+  type Dirent,
+  existsSync,
+  fstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+} from 'node:fs';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { workspaceOf } from '../adapters/claude-code.ts';
 import { type Event, FEAT_VER, type Features } from '../events.ts';
 import { h, type ResolutionStep } from '../experience/index.ts';
-import { callFeatures, messageFeatures, resultFeatures, unwrapShell } from '../features.ts';
+import {
+  callFeatures,
+  messageFeatures,
+  resultFeatures,
+  SAFE_DETAIL,
+  unwrapShell,
+} from '../features.ts';
 import { sameInstruction, takes } from '../learn/conversation.ts';
 import { PRE_ACTION_BASE_RATE, PROACTIVE_BASE_RATE } from '../learn/gate.ts';
 import {
@@ -60,9 +75,6 @@ export interface DecideOptions {
 const BRIEF_CHARS = 1500;
 const PROMPT_CHARS = 600;
 const PROMPT_ITEMS = 3;
-/** Predictive up-front context (unverified lessons, §7): at most this much of any one delivery. */
-const PREDICTED_CHARS = 600;
-const PREDICTED_ITEMS = 3;
 /** Deliver an unverified lesson up front only when P(A in this episode) is at least this. */
 const PREDICT_MIN = 0.3;
 /** The predictor reads this many of the workspace's most recent episodes. */
@@ -253,8 +265,13 @@ function display(actionKey: string): string {
   return actionKey.replace(/^[a-z_]+:/, '');
 }
 
+/** The cause detail Twice may repeat or probe: extraction keeps only SAFE_DETAIL; a ledger from
+ * before that rule may still hold shell text, which is never echoed or probed. */
+const detailOf = (l: LessonView) =>
+  l.causeDetail && SAFE_DETAIL.test(l.causeDetail) ? l.causeDetail : '';
+
 const causeText = (l: LessonView) =>
-  `${!l.causeClass || l.causeClass === 'unknown' ? 'an unknown cause' : l.causeClass}${l.causeDetail ? ` (${l.causeDetail})` : ''}`;
+  `${!l.causeClass || l.causeClass === 'unknown' ? 'an unknown cause' : l.causeClass}${detailOf(l) ? ` (${detailOf(l)})` : ''}`;
 
 /** A step as the agent typed it: the command it ran (redacted at ingest), so a path or a
  * version the normalized key masks (`git -C <path>`, `/v<n>/`) is actionable; else its key. */
@@ -407,7 +424,7 @@ function pack(items: Item[], budget: number, max = Number.POSITIVE_INFINITY): It
 // ---------------------------------------------------------------------------------------------
 // Predictive up-front context (§7): an unverified lesson (candidate or shadow, >= 2 independent
 // units of one clean, safe fix, first attempts failing >= 30% of the time: the learner marks it
-// at session_start) speaks before the task only when this episode is predicted to run A.
+// at session_start) speaks on the prompt, before the task, only when the prompt predicts A.
 
 /** Unverified local lessons the learner marked for up-front context. */
 function upfrontLessons(c: Ctx): CellView[] {
@@ -494,7 +511,7 @@ function upfrontLine(c: Ctx, cell: CellView): string {
 }
 
 /** Unverified lessons predicted to matter in this episode, most likely failure first. */
-function predicted(c: Ctx, prompt?: string): Item[] {
+function predicted(c: Ctx, prompt: string): Item[] {
   const cells = upfrontLessons(c);
   if (!cells.length) return [];
   const p = predictor(c.db, c.ws, c.sid, prompt);
@@ -553,9 +570,9 @@ function sessionStart(c: Ctx): HookOutput | undefined {
       });
       return false;
     });
-  // No prompt yet: unverified lessons on the workspace's per-session rate of A, within the brief.
-  const guess = pack(unheld(predicted(c)), PREDICTED_CHARS, PREDICTED_ITEMS);
-  const out = pack([...unheld(items), ...guess], BRIEF_CHARS);
+  // Unverified lessons wait for the prompt: with no intent yet, the workspace's per-session rate
+  // of A would put them in every session's brief, and every one is stale after a change.
+  const out = pack(unheld(items), BRIEF_CHARS);
   for (const it of out) {
     spool(c, 'shown', it.id);
     intervention(c, 'SessionStart', ref, it.id, {
@@ -632,7 +649,19 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
     .sort((x, y) => y.m - x.m || x.it.line.length - y.it.line.length || cmp(x.it.id, y.it.id))
     .map((x) => x.it);
   // Unverified lessons whose A this prompt predicts, after recall, in the same budget.
-  const guess = predicted(c, text).filter((it) => !shown.has(it.id) && !holdout(c.sid, it.id));
+  const guess = predicted(c, text).filter((it) => {
+    if (shown.has(it.id)) return false;
+    if (!holdout(c.sid, it.id)) return true;
+    spool(c, 'shown', it.id);
+    intervention(c, 'UserPromptSubmit', pid, it.id, {
+      level: 'context',
+      at: 'prompt',
+      mode: 'holdout',
+      message: it.line,
+      predicted: it.predicted ?? 0,
+    });
+    return false;
+  });
   const budget = PROMPT_CHARS - lines.reduce((n, l) => n + l.length + 1, 0);
   for (const it of pack([...items, ...guess], budget, PROMPT_ITEMS)) {
     spool(c, 'shown', it.id);
@@ -1024,12 +1053,12 @@ function probeFor(
   call: Call,
   c: Ctx,
 ): { probe: Probe; what: string; how: string } | undefined {
-  const d = l.causeDetail ?? '';
+  const d = detailOf(l);
   const cwd = str(c.input.cwd);
   if (l.causeClass === 'service-unavailable') {
+    // Only a local service (`:5432`): a detail that names a remote host (`db:5432`) is not probed.
     const port = Number(/^:(\d{2,5})\b/.exec(d)?.[1]);
     if (!port || port > 65535) return undefined;
-    // ponytail: the detail keeps the port, not the host; a remote service reads as local.
     return {
       probe: { kind: 'tcp', host: '127.0.0.1', port },
       what: `nothing is listening on :${port}${d.includes(' ') ? ` (${d.split(' ')[1]})` : ''}`,
@@ -1037,13 +1066,19 @@ function probeFor(
     };
   }
   if (l.causeClass === 'missing-dependency' && d.startsWith('/')) {
-    return { probe: { kind: 'path', path: d }, what: `${d} is missing`, how: `looked for ${d}` };
+    // Only where a dependency is installed: the workspace, /usr, /opt. A path from error text is
+    // never stat'ed elsewhere (/net/<host>/… mounts on an autofs host map).
+    const p = resolve(d);
+    if (![`${c.ws}/`, `${cwd}/`, '/usr/', '/opt/'].some((r) => r !== '/' && p.startsWith(r))) {
+      return undefined;
+    }
+    return { probe: { kind: 'path', path: p }, what: `${p} is missing`, how: `looked for ${p}` };
   }
   if (l.causeClass === 'missing-dependency' && /^[\w.+-]+$/.test(d)) {
     return {
       probe: { kind: 'binary', name: d, cwd },
       what: `${d} is not installed`,
-      how: `looked for ${d} on PATH and in node_modules`,
+      how: `looked for ${d} on PATH, in node_modules/.bin and .venv/bin`,
     };
   }
   if (l.causeClass === 'auth' && /^[A-Z][A-Z0-9_]*$/.test(d)) {
@@ -1100,8 +1135,35 @@ function falseAlarm(c: Ctx, l: LessonView): boolean {
 }
 
 const ENV_FILES = ['.env', '.env.local'];
+const ENV_BYTES = 65_536;
 
-/** Real probes: TCP connect (30 ms), PATH and node_modules lookup, path existence, an environment
+/** The first 64 KB of a regular file; '' for anything else. The repo controls these files: a
+ * symlink to /dev/zero or a FIFO must not hang the hook (non-blocking open, fstat, bounded read). */
+function head(file: string): string {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    if (!fstatSync(fd).isFile()) return '';
+    const buf = Buffer.alloc(ENV_BYTES);
+    return buf.toString('utf8', 0, readSync(fd, buf, 0, ENV_BYTES, 0));
+  } catch {
+    return ''; // no such file
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Where a project installs its tools: node_modules/.bin from cwd up to the root, .venv/bin and
+ * venv/bin; the package directory too (a package named as its binary). */
+function toolDirs(cwd: string): string[] {
+  const out = [join(cwd, '.venv', 'bin'), join(cwd, 'venv', 'bin'), join(cwd, 'node_modules')];
+  for (let d = cwd, up = ''; d !== up; up = d, d = dirname(d)) {
+    out.push(join(d, 'node_modules', '.bin'));
+  }
+  return out;
+}
+
+/** Real probes: TCP connect (30 ms), PATH and project tool lookup, path existence, an environment
  * variable (this process's environment, then a key in the workspace's .env files). */
 export function realProbe(p: Probe): ProbeResult {
   if (p.kind === 'path') return existsSync(p.path) ? 'absent' : 'present';
@@ -1109,21 +1171,11 @@ export function realProbe(p: Probe): ProbeResult {
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(p.name)) return undefined;
     if (process.env[p.name]) return 'absent';
     const key = new RegExp(`^\\s*(?:export\\s+)?${p.name}\\s*=\\s*\\S`, 'm');
-    for (const f of ENV_FILES) {
-      let text = '';
-      try {
-        text = readFileSync(join(p.cwd, f), 'utf8').slice(0, 65_536);
-      } catch {
-        continue; // no such file
-      }
-      if (key.test(text)) return 'absent';
-    }
-    return 'present';
+    return ENV_FILES.some((f) => key.test(head(join(p.cwd, f)))) ? 'absent' : 'present';
   }
   if (p.kind === 'binary') {
-    const dirs = (process.env.PATH ?? '').split(delimiter).filter(Boolean);
-    const here = [...dirs.map((d) => join(d, p.name)), join(p.cwd, 'node_modules', p.name)];
-    return here.some((x) => existsSync(x)) ? 'absent' : 'present';
+    const dirs = [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), ...toolDirs(p.cwd)];
+    return dirs.some((d) => existsSync(join(d, p.name))) ? 'absent' : 'present';
   }
   if (!/^[\w.-]+$/.test(p.host) || !Number.isInteger(p.port)) return undefined;
   // ponytail: a synchronous connect through bash's /dev/tcp keeps decide() synchronous; no bash

@@ -96,12 +96,12 @@ Levels, weakest first:
 - `context`: inject a short lesson
 - `steer`: deny with the verified resolution; the agent retries
 - `rewrite`: change the action in transit; read-only tools only
-- `validate`: probe a precondition, deny only if unmet (safe lessons, from tentative on; the probe is the evidence)
+- `validate`: probe a precondition, deny only if unmet (safe lessons, from tentative on; the probe is the evidence). Probes check only what they can see locally (a loopback port, a path in the workspace, `/usr` or `/opt`, a project's tool dirs, a regular `.env`) and fail open otherwise
 - `block`: irreversible danger templates only
 
 Rewrite and block require approval.
 
-**Timing is part of the policy.** The default is **post_failure**: "known issue here; resolved N times by R". It needs no prediction, because the failure was observed. Proactive delivery (session start, prompt, pre_action) requires evidence that the failure is common (`base_rate`) or a live probe that confirms the condition. Levels **escalate on evidence**: an actionable context delivery that the agent ignored and then failed on becomes a steer. They never escalate on frequency.
+**Timing is part of the policy.** The default is **post_failure**: "known issue here; resolved N times by R". It needs no prediction, because the failure was observed. Proactive delivery (session start, prompt, pre_action) requires evidence that the failure is common (`base_rate`) or a live probe that confirms the condition. An unverified lesson (two independent units, common failure) speaks up front only on a prompt from which the ledger predicts the task runs the failing action, worded "not yet verified", and withdraws on the first sign the prediction wasn't needed (LEARNING_MODEL §6, §7). Levels **escalate on evidence**: an actionable context delivery that the agent ignored and then failed on becomes a steer. They never escalate on frequency.
 
 **Closing the loop honestly.** Every hook output carries a `[twice:<id>]` marker. When the transcript is ingested, results carrying that marker are **censored**: they are Twice's own interventions, not observations of the world, and never count as evidence. A deterministic 10% holdout and environment probes keep the "what happens without Twice" side of the comparison alive, so lessons can still go stale.
 
