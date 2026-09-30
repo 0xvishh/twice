@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { HOOK_EVENTS } from '../../src/hook.ts';
 import { commandFor, installCommand, isTwice, stableNode } from '../../src/install.ts';
 import { LEARN_SCHEMA } from '../../src/learn/index.ts';
-import { hermesPlugin } from '../../src/plugins.ts';
+import { hermesPlugin, openclawPlugin } from '../../src/plugins.ts';
 import { renderReport, report } from '../../src/report.ts';
 
 const tmp = mkdtempSync(join(tmpdir(), 'twice-install-'));
@@ -419,4 +419,77 @@ test('hermes plugin: Claude Code-shaped answers become Hermes return values; any
   );
   assert.equal(py('not json', "p.pre_tool_call(tool_name='terminal')"), 'null');
   assert.equal(py('', "p.pre_llm_call(user_message='hi')"), 'null');
+});
+
+test('install --agent openclaw: a plugin directory whose manifest declares the middleware contract', () => {
+  writeFileSync(HOOK, '');
+  const dir = join(tmp, 'openclaw-state', 'extensions', 'twice');
+  const out = installCommand('install', { settings: dir, hook: HOOK, agent: 'openclaw' });
+  assert.match(out, /plugins\.entries\.twice .*"enabled":true.*"allowConversationAccess":true/);
+  const manifest = JSON.parse(readFileSync(join(dir, 'openclaw.plugin.json'), 'utf8'));
+  assert.equal(manifest.id, 'twice');
+  assert.deepEqual(manifest.contracts, { agentToolResultMiddleware: ['openclaw'] });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).openclaw, {
+    extensions: ['./index.js'],
+  });
+  const js = readFileSync(join(dir, 'index.js'), 'utf8');
+  for (const hook of ['before_prompt_build', 'before_tool_call', 'agent_end']) {
+    assert.ok(js.includes(`api.on('${hook}'`), hook);
+  }
+  assert.ok(js.includes('registerAgentToolResultMiddleware'));
+  assert.match(
+    installCommand('uninstall', { settings: dir, hook: HOOK, agent: 'openclaw' }),
+    /Removed/,
+  );
+  assert.equal(existsSync(dir), false);
+});
+
+test('openclaw plugin: answers become a prompt prefix, a block and an appended block; failures change nothing', async () => {
+  const dir = join(tmp, 'openclaw-js');
+  mkdirSync(dir, { recursive: true });
+  const files = openclawPlugin(['sh', '-c', 'cat >/dev/null; printf %s "$ANSWER"', 'sh']);
+  writeFileSync(join(dir, 'index.mjs'), files['index.js'] ?? '');
+  const plugin = (await import(join(dir, 'index.mjs'))).default;
+  const hooks: Record<string, (e: unknown, c: unknown) => Promise<unknown>> = {};
+  let middleware: ((e: unknown, c: unknown) => Promise<unknown>) | undefined;
+  plugin.register({
+    on: (name: string, fn: (e: unknown, c: unknown) => Promise<unknown>) => {
+      hooks[name] = fn;
+    },
+    registerAgentToolResultMiddleware: (fn: (e: unknown, c: unknown) => Promise<unknown>) => {
+      middleware = fn;
+    },
+  });
+  const ctx = { sessionId: 's1', agentId: 'main', workspaceDir: '/w', trigger: 'user' };
+  const answer = (v: string) => {
+    process.env.ANSWER = v;
+  };
+  answer(
+    JSON.stringify({
+      hookSpecificOutput: {
+        permissionDecision: 'deny',
+        permissionDecisionReason: '[twice:l-1] no',
+      },
+    }),
+  );
+  assert.deepEqual(await hooks.before_tool_call?.({ toolName: 'exec', params: {} }, ctx), {
+    block: true,
+    blockReason: '[twice:l-1] no',
+  });
+  answer(JSON.stringify({ hookSpecificOutput: { additionalContext: '[twice:l-1] hint' } }));
+  assert.deepEqual(await hooks.before_prompt_build?.({ prompt: 'hi' }, ctx), {
+    prependContext: '[twice:l-1] hint\n\n[twice:l-1] hint',
+  });
+  assert.equal(
+    await hooks.before_prompt_build?.({ prompt: 'hi' }, { ...ctx, trigger: 'heartbeat' }),
+    undefined,
+  );
+  const r = { content: [{ type: 'text', text: 'out' }], details: { exitCode: 1 } };
+  assert.deepEqual(await middleware?.({ toolName: 'exec', result: r }, ctx), {
+    result: { ...r, content: [...r.content, { type: 'text', text: '[twice:l-1] hint' }] },
+  });
+  answer('not json');
+  assert.equal(await hooks.before_tool_call?.({ toolName: 'exec', params: {} }, ctx), undefined);
+  assert.equal(await middleware?.({ toolName: 'exec', result: r }, ctx), undefined);
+  delete process.env.ANSWER;
 });

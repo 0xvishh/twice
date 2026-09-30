@@ -7,6 +7,7 @@ export type Runtime =
   | 'gemini'
   | 'muse'
   | 'hermes'
+  | 'openclaw'
   | 'lab'
   | 'mcp'
   | 'sdk'

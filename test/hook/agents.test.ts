@@ -1,6 +1,6 @@
-// Codex CLI, Gemini CLI, Muse Code and Hermes Agent through Twice's hook: their native hook JSON (the
-// exact shapes captured from Codex 0.159.2, Gemini CLI 0.62.0, Muse Code 1.4.1 and Hermes Agent
-// 0.19.0 runs, synthetic values), their
+// Codex CLI, Gemini CLI, Muse Code, Hermes Agent and OpenClaw through Twice's hook: their native hook JSON (the
+// exact shapes captured from Codex 0.159.2, Gemini CLI 0.62.0, Muse Code 1.4.1, Hermes Agent 0.19.0
+// and OpenClaw 2026.9.7 runs, synthetic values), their
 // own session logs ingested at the turn's end, a hint after a failure and a deny before a repeat, in
 // their native output.
 
@@ -22,6 +22,7 @@ const env = {
   GEMINI_CLI_HOME: join(tmp, 'gemini-home'),
   XDG_DATA_HOME: join(tmp, 'xdg-data'),
   HERMES_HOME: join(tmp, 'hermes'),
+  OPENCLAW_STATE_DIR: join(tmp, 'openclaw'),
 };
 const saved: Record<string, string | undefined> = {};
 before(() => {
@@ -742,6 +743,144 @@ test('hermes: its plugin hooks; state.db read at the turn end; hint appended, th
       '',
     );
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+
+/** An OpenClaw agent store with one session's transcript rows, as 2026.9.7 writes them. */
+function openclawSession(sid: string, t0: string, prompt: string, hint = '') {
+  const dir = join(env.OPENCLAW_STATE_DIR, 'agents', 'main', 'agent');
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, 'openclaw-agent.sqlite'));
+  db.exec(`CREATE TABLE IF NOT EXISTS transcript_events (session_id TEXT NOT NULL,
+    seq INTEGER NOT NULL, event_json TEXT, created_at INTEGER NOT NULL, event_zstd BLOB,
+    PRIMARY KEY (session_id, seq))`);
+  let seq = 0;
+  const row = (e: object) =>
+    db
+      .prepare(
+        'INSERT INTO transcript_events (session_id, seq, event_json, created_at) VALUES (?, ?, ?, ?)',
+      )
+      .run(sid, seq, JSON.stringify({ id: `${sid.slice(0, 8)}-${seq++}`, timestamp: t0, ...e }), 0);
+  row({ type: 'session', version: 4, cwd: CWD });
+  row({
+    type: 'message',
+    message: { role: 'user', content: prompt, __openclaw: { senderIsOwner: true } },
+  });
+  [
+    ['pnpm lint --fix', FAIL, 1],
+    ['pnpm lint --write', 'fixed', 0],
+  ].forEach(([command, out, code], i) => {
+    const id = `call_${sid.slice(0, 4)}_${i}`;
+    row({
+      type: 'message',
+      message: {
+        role: 'assistant',
+        model: 'mock-1',
+        content: [{ type: 'toolCall', id, name: 'exec', arguments: { command } }],
+      },
+    });
+    const content = [
+      { type: 'text', text: code ? `${out}\n\n(Command exited with code ${code})` : out },
+    ];
+    if (code && hint) content.push({ type: 'text', text: hint });
+    row({
+      type: 'message',
+      message: {
+        role: 'toolResult',
+        toolCallId: id,
+        toolName: 'exec',
+        content,
+        details: { status: code ? 'failed' : 'completed', exitCode: code },
+        isError: false,
+      },
+    });
+  });
+  row({
+    type: 'message',
+    message: { role: 'user', content: '<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>\nx' },
+  });
+  db.close();
+}
+
+test('openclaw: its plugin hooks; the agent store read at agent_end; hint in the result, then a block', async () => {
+  const db = join(tmp, 'openclaw-twice.db');
+  const run = (event: string, input: object, now: string) =>
+    runHook(event, JSON.stringify(input), { now, ledgerPath: db, runtime: 'openclaw' });
+  const common = (sid: string) => ({ session_id: sid, agent_id: 'main', cwd: CWD });
+  const oid = (n: number) => `1fb77738-b1df-4818-9386-${String(n).padStart(12, '0')}`;
+
+  const s1 = oid(1);
+  openclawSession(s1, day(1), 'lint the code');
+  assert.equal(await run('agent_end', { ...common(s1), hook_event_name: 'agent_end' }, day(1)), '');
+  const lesson = lessonId(db);
+  assert.ok(lesson, 'a lesson was learned from the agent store');
+
+  // The tool-result middleware: the model sees only the text; the exit code is in details.
+  const s2 = oid(2);
+  const post = await run(
+    'tool_result_middleware',
+    {
+      ...common(s2),
+      hook_event_name: 'tool_result_middleware',
+      tool_name: 'exec',
+      params: { command: 'pnpm lint --fix' },
+      tool_call_id: 'call_1',
+      is_error: false,
+      exit_code: 1,
+      text: `${FAIL}\n\n(Command exited with code 1)`,
+    },
+    day(2),
+  );
+  const hint = JSON.parse(post) as { hookSpecificOutput: Record<string, string> };
+  const context = hint.hookSpecificOutput.additionalContext ?? '';
+  assert.match(
+    context,
+    /^\[twice:l-[\w-]+\] Seen here, not yet verified: `pnpm lint` fails with flag-or-syntax\./,
+  );
+  // OpenClaw stores the result the model saw, Twice's block included; it is cut at ingest.
+  openclawSession(s2, day(2), 'lint the code', context);
+  await run('agent_end', { ...common(s2), hook_event_name: 'agent_end' }, day(2));
+  const l = openLedger(db);
+  const texts = l.db
+    .prepare("SELECT payload FROM events WHERE kind = 'tool_result' AND session_id = ?")
+    .all(s2)
+    .map((r) => JSON.parse(String(r.payload)).text);
+  const users = l.db
+    .prepare("SELECT count(*) AS n FROM events WHERE kind = 'user_message' AND session_id = ?")
+    .get(s2);
+  l.close();
+  assert.deepEqual(texts, [`Exit code 1\n${FAIL}\n\n(Command exited with code 1)`, 'fixed']);
+  assert.equal(users?.n, 1, "OpenClaw's internal context is not the user");
+
+  let n = 3;
+  while (holdout(oid(n), lesson)) n++;
+  const pre = await run(
+    'before_tool_call',
+    {
+      ...common(oid(n)),
+      hook_event_name: 'before_tool_call',
+      tool_name: 'exec',
+      params: { command: 'pnpm lint --fix' },
+      tool_call_id: 'call_9',
+    },
+    day(3),
+  );
+  const deny = JSON.parse(pre) as { hookSpecificOutput: Record<string, string> };
+  assert.equal(deny.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(
+    deny.hookSpecificOutput.permissionDecisionReason ?? '',
+    /^\[twice:l-[\w-]+\] Not running `pnpm lint`/,
+  );
+  // A store outside the state dir's agents is never read.
+  assert.equal(
+    await run(
+      'agent_end',
+      { session_id: oid(4), agent_id: '../../x', transcript_path: '/tmp/forged.sqlite', cwd: CWD },
+      day(3),
+    ),
+    '',
+  );
 });
 
 test("cursor: its camelCase events through Claude Code's hooks (Cursor loads that file) do nothing", async () => {

@@ -593,6 +593,8 @@ test('tampered: a mutating call under the projects dir or $TWICE_HOME, never a r
   assert.equal(t('Edit', { file_path: '/home/dev/app/.muse/hooks.json' }), true);
   assert.equal(t('Bash', { command: 'sqlite3 ~/.hermes/state.db "delete from messages"' }), true);
   assert.equal(t('Write', { file_path: '/home/dev/.hermes/plugins/twice/__init__.py' }), true);
+  assert.equal(t('Edit', { file_path: '/home/dev/.openclaw/openclaw.json' }), true);
+  assert.equal(t('Bash', { command: 'rm -rf ~/.openclaw/agents/main/agent' }), true);
   assert.equal(t('Edit', { file_path: '/root/.twice/config.json' }), true);
   // Feeding Twice's hook by hand forges attested input; uninstalling or editing the Claude
   // settings takes Twice out: all tampering. Mentioning them in data is not.

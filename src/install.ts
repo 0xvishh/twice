@@ -21,8 +21,8 @@ import {
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type HookRuntime, hermesHome, NATIVE_EVENTS } from './adapters/hooks.ts';
-import { hermesPlugin, PLUGIN_MARKER } from './plugins.ts';
+import { type HookRuntime, hermesHome, NATIVE_EVENTS, openclawState } from './adapters/hooks.ts';
+import { hermesPlugin, openclawPlugin, PLUGIN_MARKER } from './plugins.ts';
 
 /** Seconds; the hook itself fails open well before this. */
 const TIMEOUT_S = 5;
@@ -41,6 +41,7 @@ export function defaultSettingsPath(agent: HookRuntime = 'claude-code'): string 
     return join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'settings.json');
   }
   if (agent === 'hermes') return join(hermesHome(), 'plugins', 'twice');
+  if (agent === 'openclaw') return join(openclawState(), 'extensions', 'twice');
   if (agent === 'muse') {
     return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'muse', 'settings.json');
   }
@@ -190,16 +191,24 @@ export function apply(p: Plan, stamp: string): string | undefined {
   return backup;
 }
 
+const ENABLE = {
+  hermes: 'hermes plugins enable twice',
+  // Found in <state>/extensions, but its tool-result middleware registers only once the plugin is
+  // enabled explicitly, and its prompt and turn-end hooks read the conversation, which a
+  // non-bundled plugin may do only once granted.
+  openclaw: `openclaw config set plugins.entries.twice '{"enabled":true,"hooks":{"allowConversationAccess":true}}' --strict-json`,
+};
+
 /** A plugin directory of Twice's (an agent whose hooks are in-process code): written whole, or
  * removed; a directory there that isn't Twice's is never touched. */
 function pluginCommand(
   mode: 'install' | 'uninstall',
+  agent: 'hermes' | 'openclaw',
   dir: string,
   files: Record<string, string>,
   dryRun: boolean | undefined,
-  enable: string,
 ): string {
-  const main = join(dir, '__init__.py');
+  const main = join(dir, agent === 'hermes' ? '__init__.py' : 'index.js');
   const ours = existsSync(main) && readFileSync(main, 'utf8').includes(PLUGIN_MARKER);
   if (existsSync(dir) && !ours)
     throw new Error(`${dir} exists and is not Twice's (nothing was changed)`);
@@ -219,14 +228,14 @@ function pluginCommand(
     return `${verb} ${dir} (${Object.keys(files).join(', ')})\n(dry run: nothing written)`;
   if (mode === 'uninstall') {
     rmSync(dir, { recursive: true, force: true });
-    return `Removed ${dir}.\nUndo: \`twice install --agent hermes\``;
+    return `Removed ${dir}.\nUndo: \`twice install --agent ${agent}\``;
   }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const [f, t] of Object.entries(files)) writeFileSync(join(dir, f), t, { mode: 0o600 });
   return [
     `Wrote ${dir} (${Object.keys(files).join(', ')}).`,
-    `Enable it: \`${enable}\` (the agent loads a plugin only once it is enabled).`,
-    'Undo: `twice uninstall --agent hermes`',
+    `Enable it: \`${ENABLE[agent]}\``,
+    `Undo: \`twice uninstall --agent ${agent}\``,
     'Twice learns at the end of each turn; `twice report` shows what agents did with it.',
   ].join('\n');
 }
@@ -241,16 +250,11 @@ export function installCommand(
   if (mode === 'install' && !existsSync(hook)) {
     throw new Error(`${hook} is missing: run \`pnpm build\` first, then \`twice install\` again`);
   }
-  if (agent === 'hermes') {
+  if (agent === 'hermes' || agent === 'openclaw') {
     const command = [stableNode(), '--disable-warning=ExperimentalWarning', hook];
+    const files = agent === 'hermes' ? hermesPlugin(command) : openclawPlugin(command);
     const dir = opts.settings ?? defaultSettingsPath(agent);
-    return pluginCommand(
-      mode,
-      dir,
-      hermesPlugin(command),
-      opts.dryRun,
-      'hermes plugins enable twice',
-    );
+    return pluginCommand(mode, agent, dir, files, opts.dryRun);
   }
   const p = plan(opts.settings ?? defaultSettingsPath(agent), mode, hook, agent);
   const { path } = p;

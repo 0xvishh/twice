@@ -266,8 +266,8 @@ export async function ingestSession(
 }
 
 /** A session's log through its runtime's adapter: Claude Code by tail (a cursor per file, its
- * subagents too); a Codex rollout, a Gemini CLI or a Muse Code session whole; Hermes' rows of the
- * session from its state.db (its meta line keys the rest;
+ * subagents too); a Codex rollout, a Gemini CLI or a Muse Code session whole; Hermes' and
+ * OpenClaw's rows of the session from their SQLite stores (its meta line keys the rest;
  * canonical ids dedupe what an earlier Stop stored). ponytail: whole-file re-reads, up to
  * LOG_BYTES; a cursor with the meta line kept once long sessions make Stop slow. */
 export async function ingestLog(
@@ -281,6 +281,10 @@ export async function ingestLog(
   if (rt === 'hermes') {
     const { parseHermesDb } = await import('./adapters/hermes.ts');
     return ledger.append(parseHermesDb(file, sid).events, { now });
+  }
+  if (rt === 'openclaw') {
+    const { parseOpenclawDb } = await import('./adapters/openclaw.ts');
+    return ledger.append(parseOpenclawDb(file, sid).events, { now });
   }
   const text = tailOf(file, LOG_BYTES);
   if (!text || Buffer.byteLength(text) >= LOG_BYTES) return 0;
@@ -371,7 +375,9 @@ export async function deriveNow(ledger: Ledger, path: string): Promise<void> {
 
 /** The runtime a hook command names after its event (`hook PreToolUse codex`); default Claude Code. */
 const runtimeOf = (s: string | undefined): HookRuntime =>
-  s === 'codex' || s === 'gemini' || s === 'muse' || s === 'hermes' ? s : 'claude-code';
+  s === 'codex' || s === 'gemini' || s === 'muse' || s === 'hermes' || s === 'openclaw'
+    ? s
+    : 'claude-code';
 
 export async function main(argv: string[]): Promise<void> {
   // Nothing reaches stderr: Claude Code would show it, and a hook must never get in the way.
