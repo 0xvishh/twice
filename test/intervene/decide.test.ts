@@ -1219,6 +1219,43 @@ test('up-front, probe-gated: a condition a probe can check is said only while th
     assert.equal(textOf(ask(undefined)), '', `${tag}: unknown`);
     assert.equal(textOf(ask('present')), PROBED, `${tag}: present`);
   }
+  // No probe for the condition: the record is the evidence (as for record validate). A lesson
+  // whose A failed on the first try in every recent session here speaks, in the record's words;
+  // one that passed once, or paused after a false alarm, does not.
+  const lint = (cell: Row) => {
+    const g = history(PAST);
+    lesson(g, [cell], {
+      id: 'l-lint',
+      action_key: 'shell:pnpm test',
+      cause_class: 'check-failed',
+      cause_detail: null,
+      resolution_key: 'pnpm lint --fix',
+      resolution_steps: JSON.stringify([
+        { eventId: 'e-lint', actionKey: 'shell:pnpm lint', cmdNorm: 'pnpm lint --fix' },
+      ]),
+    });
+    return g;
+  };
+  const lsid = sessionWhere('l-lint', false);
+  assert.equal(
+    textOf(
+      run(
+        lint({ state: 'tentative', units: 1, base_rate_hits: 3, base_rate_n: 3 }),
+        prompt(lsid, TESTS),
+      ),
+    ),
+    '[twice:l-lint] In this repo, `pnpm test` failed with check-failed on the first try in each of the last 3 sessions that ran it. If this task runs `pnpm test`, run `pnpm lint --fix` first.',
+  );
+  assert.equal(
+    textOf(
+      run(
+        lint({ state: 'tentative', units: 1, base_rate_hits: 2, base_rate_n: 3 }),
+        prompt(lsid, TESTS),
+      ),
+    ),
+    '',
+  );
+
   // another workspace's lesson never speaks here
   const o = history(PAST);
   lesson(o, [{ ...UPFRONT, workspace: '/elsewhere' }]);

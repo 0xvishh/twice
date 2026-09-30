@@ -439,6 +439,19 @@ function pack(items: Item[], budget: number, max = Number.POSITIVE_INFINITY): It
   return out;
 }
 
+/** The record validate rests on (§7): n when A failed with S on the first attempt in every one of
+ * the last n (>= RECORD_MIN) base-rate units of this lesson here, pooled over runtimes; else 0. */
+function record(c: Ctx, l: LessonView): number {
+  const r = c.db
+    .prepare(
+      `SELECT sum(base_rate_hits) AS hits, sum(base_rate_n) AS n FROM lesson_cells
+       WHERE lesson_id = ? AND workspace = ?`,
+    )
+    .get(l.id, c.ws);
+  const n = Number(r?.n ?? 0);
+  return n >= RECORD_MIN && Number(r?.hits ?? 0) === n ? n : 0;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Predictive up-front context (§7): an unverified lesson (candidate or shadow, >= 2 independent
 // units of one clean, safe fix, first attempts failing >= 30% of the time: the learner marks it
@@ -483,9 +496,9 @@ function upfrontLessons(c: Ctx): (CellView & { probeOnly?: true })[] {
         (x.lesson.resolutionKind === 'prerequisite' || x.lesson.resolutionKind === 'variant') &&
         !!x.lesson.causeClass &&
         x.lesson.causeClass !== 'unknown' &&
-        probeFor(x.lesson, c) !== undefined,
+        (probeFor(x.lesson, c) !== undefined || record(c, x.lesson) > 0),
     )
-    .map((x) => ({ ...x, probeOnly: true }));
+    .map((x) => ({ ...x, probeOnly: true as const }));
   return [...own, ...others];
 }
 
@@ -569,14 +582,21 @@ function predicted(c: Ctx, prompt: string): Item[] {
       const l = cell.lesson;
       const pr = probeFor(l, c);
       const seen = !pr ? undefined : falseAlarm(c, l) ? 'absent' : probeOnce(c, pr.probe);
-      if (seen === 'absent' || ('probeOnly' in cell && seen !== 'present')) return [];
+      // no probe: the record, where it shows A failing every time here (as for record validate)
+      const n = pr || falseAlarm(c, l) ? 0 : record(c, l);
+      if (seen === 'absent' || ('probeOnly' in cell && seen !== 'present' && !n)) return [];
       const line =
         pr && seen === 'present'
           ? clip(
               `[twice:${l.id}] ${pr.what[0]?.toUpperCase()}${pr.what.slice(1)} right now (probe: ${pr.how}), and this task will likely run \`${display(l.actionKey)}\`: ${l.resolutionKind === 'variant' ? `use \`${fixText(c, l)}\` instead` : `run \`${fixText(c, l)}\` first`}.`,
               2 * LINE_CHARS,
             )
-          : upfrontLine(c, cell);
+          : n
+            ? clip(
+                `[twice:${l.id}] In this repo, \`${display(l.actionKey)}\` failed with ${causeText(l)} on the first try in each of the last ${sessions(n)} that ran it. If this task runs \`${display(l.actionKey)}\`, ${l.resolutionKind === 'variant' ? `use \`${fixText(c, l)}\` instead` : `run \`${fixText(c, l)}\` first`}.`,
+                2 * LINE_CHARS,
+              )
+            : upfrontLine(c, cell);
       return [
         {
           id: cell.lessonId,
@@ -1038,14 +1058,8 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     if (probeFor(l, c, str(call.toolInput.file_path)) || falseAlarm(c, l)) continue;
     const key = `record:${JSON.stringify([l.actionKey, l.causeClass, l.causeDetail])}`;
     if (steered.has(key)) continue;
-    const r = c.db
-      .prepare(
-        `SELECT sum(base_rate_hits) AS hits, sum(base_rate_n) AS n FROM lesson_cells
-         WHERE lesson_id = ? AND workspace = ?`,
-      )
-      .get(l.id, c.ws);
-    const n = Number(r?.n ?? 0);
-    if (n < RECORD_MIN || Number(r?.hits ?? 0) < n) continue;
+    const n = record(c, l);
+    if (!n) continue;
     if (holdout(c.sid, l.id)) {
       intervention(c, 'PreToolUse', ref, l.id, {
         level: 'validate',

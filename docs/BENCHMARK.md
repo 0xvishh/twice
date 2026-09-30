@@ -318,3 +318,21 @@ Stale deliveries rise because the first session after the day-12 change now gets
 ### E8: choosing between sibling fixes by expected cost (dropped)
 
 LEARNING_MODEL §5 says a lesson's value picks between siblings (the same failure, another R), so the cheaper of two working fixes wins. It was not implemented: siblings were ranked by state and belief. E8 ranked them by R's measured time (from its call to the next call in its stream) plus (1 − belief) × 60 s. Numbers identical to E7: in the sessions that named `docker compose down && up --build` (3× the cost), the cheap sibling never existed. Once Twice delivers a fix, agents follow it, the chain is Twice's own doing and never evidence, so a cheaper fix is not discovered there (memory systems lock in the same way, delivering what they stored). Choosing needs exploration, not ranking. Reverted.
+
+### E9: record-gated up-front context (kept)
+
+Where no probe can check the condition but the record is all failures (record validate's rule), a lesson from tentative on now also speaks on a prompt that predicts A, in the record's words. A context line before the deny is a second, earlier decision for the agent: it saves the deny's turn when followed, and it keeps the gain when denies are followed no more often than context.
+
+`node src/cli.ts bench --arms none,memory,twice --seeds 20 --days 30` and the same with `--arms memory,twice --steer 0.5`:
+
+| | E7, steer 0.95 | E9, steer 0.95 | E7, steer 0.5 | E9, steer 0.5 | memory |
+|---|---|---|---|---|---|
+| Repeat mistakes / opportunity | 0.52 | 0.52 [0.47, 0.56] | 0.82 (TIE) | **0.74** [0.70, 0.78], **PASS** | 0.84 [0.79, 0.89] |
+| S2 / S4 / S12 / S13 repeat | 0.25 / 0.50 / 0.26 / 0.68 | 0.25 / 0.48 / 0.26 / 0.68 | - | 0.57 / 0.75 / 0.53 / 0.81 | 0.73 / 0.73 / 0.76 / 1.59 |
+| Tokens / successful task | 6314 | **6217** [6145, 6290] | 6721 | **6526** | 7270 |
+| Tool calls / task | 2.25 | **2.20** | - | 2.31 | 2.45 |
+| Retries / task | 0.36 | **0.35** | - | 0.43 | 0.48 |
+| Denies of an attempt that would have worked | 6.2% | 6.9% | 5.6% | 6.8% | - |
+| False lesson rate | 0.1% | 0.1% | 0.1% | 0.1% | 26.9% |
+
+(E7 at steer 0.5 is the E4 run, 0.82; E6/E7 did not change it measurably at 0.95.)
