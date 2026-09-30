@@ -848,3 +848,11 @@ Evaluation, recorded seeds 1-3 × 15 days with the Supermemory tapes (support vi
 | ops, no declared checks | 0.665 → **0.538** | 0.778 | 0.795 | tie (1.4×) | −0.26 [−0.39, −0.12] win (1.5×) |
 
 False denies 1.2-3.4%; false lessons and harm unchanged (0, 0).
+
+### P3-8: the MCP proxy's brief carries predictive up-front lines (dropped)
+
+**Hypothesis.** Via the proxy there is no prompt, so predictive up-front context never fires and "hint only" (the first attempt fails, then the hint) was the largest bucket of support and ops repeat mistakes without declared checks. The proxy's brief (the initialize result's instructions) is its only up-front channel: put a marked lesson there when the workspace's per-session rate predicts its action (P(A) ≥ 0.3). At 15 days on the dev seeds it looked like a gain (support via proxy 0.768 → 0.700, ops 0.615 → 0.587); at **30 days** (dev seeds 101-110, no declared checks, P3-7 with and without it): support 0.675 → 0.663 (noise), ops **0.611 → 0.642 (worse)**, context tokens per task 110 → 201 (support) and 59 → 173 (ops), precision 50% → 37% and 66% → 34%, stale deliveries in ops 4.0 → 9.7, tokens per successful task up in both. A brief goes to every session, and most sessions of a support or ops workspace run other tasks. Reverted.
+
+### P3-9: first attempts that failed another way are censored in the base rate too (dropped)
+
+P3-7 censors a first attempt that failed for another cause when learning an exposure. The same holds in principle for the base rate (a release that failed on the flag first could not show whether the dependency was down, so O1's rate is diluted by O2's failures). Dev seeds 101-110 × 30 days, via the proxy, no declared checks, paired against P3-7: support 0.675 → 0.657, −0.018 [−0.042, 0.006]; ops 0.611 → 0.599, −0.012 [−0.025, 0.002] (ties), with context tokens per task +6-8 and, in ops, tokens per successful task +57 [9, 105]. Coding world unchanged. No measurable gain: reverted, the exposure-only censoring kept.

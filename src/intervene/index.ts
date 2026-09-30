@@ -650,7 +650,6 @@ function upfrontLine(c: Ctx, cell: CellView): string {
   );
 }
 
-/** Unverified lessons predicted to matter in this episode, most likely failure first. */
 /** Verified proactive lessons the brief leaves to the prompt: this workspace's sessions seldom
  * run their action (P(A) < PREDICT_MIN with no intent yet), so the brief would tell every other
  * task about it, and after a change it would be stale in all of them. */
@@ -673,6 +672,7 @@ function deferred(c: Ctx): (CellView & { firm: true })[] {
     .map((x) => ({ ...x, firm: true as const }));
 }
 
+/** Unverified lessons predicted to matter in this episode, most likely failure first. */
 function predicted(c: Ctx, prompt: string): Item[] {
   const cells: (CellView & { probeOnly?: true; firm?: true })[] = [
     ...upfrontLessons(c),
