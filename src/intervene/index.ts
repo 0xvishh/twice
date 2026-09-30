@@ -1016,6 +1016,30 @@ function postFailure(c: Ctx): HookOutput | undefined {
   return context('PostToolUseFailure', lines);
 }
 
+/** A command's tokens, lowercased, with `flag` added, sorted: equal for `x f` and `x` + f. */
+const tokenSet = (cmd: string, flag: string): string =>
+  [...new Set([...cmd.toLowerCase().split(/\s+/).filter(Boolean), flag])].sort().join(' ');
+
+/** The commands (token sets) the agent ran successfully with `flag` in the session where the user
+ * gave the instruction `sourceEventId` carries: the instruction's scope, as observed. */
+function taughtWith(c: Ctx, sourceEventId: string, flag: string): string[] {
+  let rows: Record<string, SQLInputValue>[];
+  try {
+    rows = c.db
+      .prepare(
+        `SELECT a.cmd_norm AS cmd FROM actions a JOIN events e ON e.id = ?
+         WHERE a.session_id = e.session_id AND a.workspace = ? AND a.outcome = 'ok'`,
+      )
+      .all(sourceEventId, c.ws);
+  } catch {
+    return []; // nothing derived yet: no observed scope, no deny
+  }
+  return rows
+    .map((r) => str(r.cmd))
+    .filter((x) => takes({ [flag]: 1 }, x, 1))
+    .map((x) => tokenSet(x, flag));
+}
+
 // ---------------------------------------------------------------------------------------------
 // PreToolUse: decisions only (deny or rewrite). Context here would arrive after the call ran.
 
@@ -1056,9 +1080,11 @@ function preToolUse(c: Ctx): HookOutput | undefined {
   //    from another runtime here (ARCHITECTURE invariant 3); an unverified one says so. A
   //    sibling's R (another fix that resolved this failure before) treats it too: the agent took a
   //    known fix, so the attempt is not a retry without one. Session-local, never persisted.
+  //    Its evidence is the failure since, so an earlier deny of the lesson this session (ignored,
+  //    or followed and R failed) does not use it up: once per lesson and session, keyed apart.
   for (const hint of spooled(c, 'hint')) {
     const l = hint.data.lesson as LessonView | undefined;
-    if (l?.safety !== 'safe' || steered.has(l.id)) continue;
+    if (l?.safety !== 'safe' || steered.has(`retry:${l.id}`)) continue;
     const m = matcherOf(l);
     if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
     // the observed failure is evidence about the call that failed, not about another form of it
@@ -1067,10 +1093,52 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     const fixes = treatments(c, l, m);
     if (callsSince(c, hint.seq).some((x) => fixes.some((f) => f.isR(x)))) continue;
     const unverified = hint.data.firm === true ? '' : ' (the fix is not yet verified here)';
+    spool(c, 'steer', `retry:${l.id}`);
     return steer(
       l,
       `it just failed with ${causeText(l)} in this session and nothing since fixed it${unverified}`,
     );
+  }
+
+  // 1b. The user's own instruction, at the action it names (§8): an active policy the user gave on
+  //     an attested channel says not to use the program this call runs ("use pnpm, not npm"). The
+  //     user's words are the authority, not Twice's inference, so no holdout; a policy capped at
+  //     explain (it kept failing when followed) or one the user corrected never denies. Once per
+  //     policy and session.
+  //     A flag the user said always to use ("always run the auth tests with `--runInBand`") is
+  //     scoped by evidence, not by guessing what "the auth tests" are: the command the agent ran
+  //     with that flag, successfully, in the session where the user said it. This call is that
+  //     command without the flag.
+  const program = call.row.toolClass === 'shell' ? call.row.actionKey.slice(6).split(' ')[0] : '';
+  const cmd = call.row.cmdNorm ?? '';
+  if (program) {
+    for (const p of activePoliciesAndFacts(c.db, c.ws).policies) {
+      if (p.authority !== 'user' || p.level !== 'context' || steered.has(p.id)) continue;
+      const x = extract(p.text, { teach: true }).find((e) => e.type === 'policy');
+      if (x?.type !== 'policy') continue;
+      let why = '';
+      if (x.stance[program.toLowerCase()] === -1) why = `Not running \`${program}\``;
+      else {
+        const flag = Object.keys(x.stance).find(
+          (e) => x.stance[e] === 1 && e.startsWith('-') && !takes({ [e]: 1 }, cmd, 1),
+        );
+        if (flag && taughtWith(c, p.sourceEventId, flag).includes(tokenSet(cmd, flag))) {
+          // the flag as the user wrote it (entities are lowercased)
+          const said = p.text.split(/[\s`'"]+/).find((t) => t.toLowerCase() === flag) ?? flag;
+          why = `Not running \`${cmd}\` without \`${said}\``;
+        }
+      }
+      if (!why) continue;
+      const message = clip(`[twice:${p.id}] ${why}. Your instruction: ${p.text}`, LINE_CHARS);
+      spool(c, 'steer', p.id);
+      intervention(c, 'PreToolUse', ref, p.id, {
+        level: 'steer',
+        at: 'pre_action',
+        mode: 'live',
+        message,
+      });
+      return deny(message);
+    }
   }
 
   // 2. Validate (§7): a safe lesson whose condition a probe can check, from tentative on, local or

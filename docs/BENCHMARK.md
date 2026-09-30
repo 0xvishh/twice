@@ -804,3 +804,21 @@ Evaluation against the real systems, seeds 1-3 × 15 days (`--arms none,memory,m
 | Learning latency ↓ | 15.3 | 12.8 | 5.6 | 11.2 | tie | tie |
 
 Held-out worlds (3 seeds × 15 days, replayed Supermemory tapes; support via the proxy, ops via the SDK): with declared checks, repeat mistakes support 0.45 (Supermemory 1.09, memory 0.84: both paired wins), ops 0.29 (Supermemory 0.80: win; memory 0.78: tie). **Without declared checks** (the target condition) support 0.86 vs memory 0.84 (tie; the proxy sees no prompt, so nothing predicts A up front) and vs Supermemory 1.09 (win), ops 0.67 vs 0.78 / 0.80 (ties).
+
+### P3-5: the in-session steer is not used up by an earlier deny (kept)
+
+**Trace** (S3, dev seed 101): a validate deny, ignored (5%) or followed while R itself failed (5%), then A failed and was hinted, and the retry ran unsteered because the lesson had already denied once in the session. The in-session steer rests on the failure just observed, so it is keyed apart (once per lesson and session). Dev seeds 0.325 → 0.311, −0.014 [−0.035, 0.007] (a tie; S3's multi-failure sessions 11 → 5 failures). Kept: it removes a special case rather than adding one.
+
+### P3-6: the user's own instruction, at the action it names (kept)
+
+**Hypothesis.** S11 ("use pnpm, not npm") never forms a lesson (npm → pnpm is too large a change for a variant), so the user's instruction is all Twice knows, and it went out as a line at 0.5 compliance and after the failure; S12's user taught the flag on day 0, but the lesson forms only after someone fails. An attested, strong user instruction is authority, not a hypothesis (LEARNING_MODEL §8): deny the call that goes against it, in the user's words, with no holdout. Two shapes only, both without guessing: the call's program is one the user said not to use; or the user said always to use a flag, and the call is, without it, the command the agent ran with it in the session where the user said it (the scope as observed). No false denies were added (S11 0/13, S12 0/31 on the dev seeds).
+
+| step (dev seeds 101-110) | before → after | paired difference | seeds lower |
+|---|---|---|---|
+| P3-5 retry key | 0.325 → 0.311 | −0.014 [−0.035, 0.007] (tie) | 2/10 |
+| P3-6a a program the user said not to use | 0.311 → 0.278 | **−0.033 [−0.064, −0.002]** | 5/10 (S11 0.67 → 0.04) |
+| P3-6b a flag the user said always to use | 0.278 → 0.241 | **−0.037 [−0.056, −0.017]** | 9/10 (S12 0.31 → 0.05) |
+
+Seeds 1-20 × 30 days (paired vs memory): repeat mistakes **0.276** (P3-4: 0.354; memory 0.840: −0.564 [−0.632, −0.496], 3.0× fewer), tokens / successful task 6032 (−17%), retries 0.29 vs 0.48, human interventions 0.015 vs 0.042 (2.9× fewer), false denies 4.3%, false lessons 0.1%, harm 0, stale deliveries 2.15; learning latency still a loss (17.5 vs 6.3). Tapes 1-3 × 15: 0.39 (mem0-local 0.90: −0.51 [−1.15, 0.14], a tie at 3 seeds; Supermemory 1.26: win; imitation memory 0.87: win), tokens a win against all three.
+
+The support and ops instructions ("call request_approval before any refund over $500", "never scale prod below 2 replicas") are argument constraints this does not parse, so those worlds are unchanged by P3-6.

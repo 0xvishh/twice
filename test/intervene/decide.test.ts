@@ -888,6 +888,83 @@ test('record validate: no probe can see it, every recent first attempt here fail
   assert.equal(run(w, v1(sessionWhere('l-v2', false))).output, undefined);
 });
 
+test("the user's instruction at the action it names: a program they said not to use, a flag they said always to use", () => {
+  const d = db();
+  policy(d, 'p-pnpm', 'Use pnpm, not npm: we moved to pnpm workspaces');
+  const x = run(d, pre('s-npm', 'npm install zod'));
+  assert.deepEqual(x.output, {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason:
+        '[twice:p-pnpm] Not running `npm`. Your instruction: Use pnpm, not npm: we moved to pnpm workspaces',
+    },
+  });
+  assert.deepEqual(
+    [x.events[0]?.payload.objectId, x.events[0]?.payload.level, x.events[0]?.payload.mode],
+    ['p-pnpm', 'steer', 'live'],
+  );
+  // once per session; the program it said to use, and other programs, run
+  assert.deepEqual(run(d, pre('s-npm', 'npm install zod')), { events: [] });
+  assert.deepEqual(run(d, pre('s-ok', 'pnpm add zod')), { events: [] });
+  assert.deepEqual(run(d, pre('s-ok', 'git commit -m "bump npm"')), { events: [] });
+  // only the user's own strong instruction, active, at context level: not a correction, an
+  // unattested or relayed one, one capped at explain, or one no longer active
+  for (const o of [
+    { authority: 'correction' },
+    { authority: 'user-unattested' },
+    { authority: 'agent-relayed' },
+    { level: 'explain' },
+    { state: 'superseded' },
+  ]) {
+    const e = db();
+    policy(e, 'p-pnpm', 'Use pnpm, not npm: we moved to pnpm workspaces', o);
+    assert.deepEqual(run(e, pre('s-x', 'npm install zod')), { events: [] }, JSON.stringify(o));
+  }
+
+  // A flag: its scope is what the agent ran with it, successfully, in the session where the user
+  // said it; that command without the flag is denied. Other commands are not "the auth tests".
+  const f = history([]);
+  policy(f, 'p-band', 'From now on, always run the auth tests with `--runInBand`', {
+    source_event_id: 'ev-taught',
+  });
+  f.prepare(
+    `INSERT INTO events (id, ts, lts, session_id, stream, runtime, channel, actor, kind, provenance,
+     feat_ver, payload) VALUES (?, ?, ?, ?, 'main', 'claude-code', 'hook-user-prompt', 'user',
+     'user_message', 'user-said', 1, '{}')`,
+  ).run('ev-taught', RECENT, RECENT, 's-taught');
+  f.prepare(
+    'INSERT INTO actions (event_id, session_id, workspace, action_key, cmd_norm, outcome, lts) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run('a-t', 's-taught', WS, 'shell:pnpm jest', 'pnpm jest src/auth --runInBand', 'ok', RECENT);
+  const y = run(f, pre('s-band', 'pnpm jest src/auth'));
+  assert.equal(
+    textOf(y),
+    '[twice:p-band] Not running `pnpm jest src/auth` without `--runInBand`. Your instruction: From now on, always run the auth tests with `--runInBand`',
+  );
+  assert.deepEqual(run(f, pre('s-band2', 'pnpm jest src/auth --runInBand')), { events: [] });
+  assert.deepEqual(run(f, pre('s-band3', 'pnpm jest src/cart')), { events: [] });
+  // no command with the flag in the teaching session: no observed scope, no deny
+  const g = history([]);
+  policy(g, 'p-band', 'From now on, always run the auth tests with `--runInBand`');
+  assert.deepEqual(run(g, pre('s-band', 'pnpm jest src/auth')), { events: [] });
+});
+
+test('in-session steer: an earlier deny of the lesson this session does not use it up', () => {
+  // the validate deny is ignored (or R failed), A fails, the hint goes out: the retry is steered
+  const d = db();
+  lesson(d, [{ state: 'candidate', units: 2 }]);
+  const sid = 's-after-deny';
+  assert.equal(hookOf(run(d, pre(sid), () => 'present')).permissionDecision, 'deny');
+  assert.ok(textOf(run(d, fail(sid))).startsWith('[twice:l-pg]'));
+  assert.ok(textOf(run(d, pre(sid), () => 'present')).includes('nothing since fixed it'));
+  // and only once
+  run(d, fail(sid));
+  assert.deepEqual(
+    run(d, pre(sid), () => 'present'),
+    { events: [] },
+  );
+});
+
 test('realProbe env: the environment, then a key with a value in .env or .env.local', () => {
   const ws = join(tmp, 'env');
   mkdirSync(ws, { recursive: true });
