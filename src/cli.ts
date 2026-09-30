@@ -1,11 +1,20 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { defaultRoot, findTranscripts, parseTranscript } from './adapters/claude-code.ts';
 import { deriveIncremental, rebuild, type Stats, stats } from './knowledge/index.ts';
+import { type ArmFactory, BUILTIN_ARMS } from './lab/arms.ts';
 import { renderBench, runBench } from './lab/bench.ts';
 import { runDemo } from './lab/demo.ts';
+import {
+  API,
+  EXTERNAL_ARMS,
+  EXTERNAL_FACTORIES,
+  type ExternalArm,
+  tapedClients,
+} from './lab/external.ts';
 import { why } from './learn/index.ts';
 import { type Ledger, openLedger } from './ledger/index.ts';
 import { renderJson, renderText, renderWhy } from './render.ts';
@@ -24,7 +33,8 @@ Commands:
   bench                Learning Lab: no memory vs conventional memory vs Twice, same seeds
   demo                 a narrated, seeded Learning Lab run through the real pipeline (~1 s)
 
-Everything runs locally; nothing leaves your machine.
+Everything runs locally; nothing leaves your machine, except \`bench --live\`, which sends the
+lab's simulated sessions (no real data) to mem0 and Supermemory to record their answers.
 
 Options:
   --path <dir>         transcripts root for scan and ingest (default: ~/.claude/projects)
@@ -35,6 +45,12 @@ Options:
   --seeds <n|a,b,..>   bench: number of seeds, or a list (default: 20)
   --days <n>           bench: simulated days (default: 30)
   --compliance <c>     bench: equal | realistic (default: equal)
+  --arms <a,b,..>      bench: none, memory, mem0, supermemory, oracle, twice
+                       (default: none,memory,twice)
+  --tapes <dir>        bench: recorded mem0/Supermemory answers (needed for those arms)
+  --live               bench: record new tapes from the real APIs (MEM0_API_KEY,
+                       SUPERMEMORY_API_KEY); without it, the tapes are replayed
+  --tag <name>         bench --live: remote namespace tag (default: lab)
   -v, --version
   -h, --help`;
 
@@ -49,6 +65,10 @@ const { values, positionals } = parseArgs({
     seeds: { type: 'string', default: '20' },
     days: { type: 'string', default: '30' },
     compliance: { type: 'string', default: 'equal' },
+    arms: { type: 'string', default: 'none,memory,twice' },
+    tapes: { type: 'string' },
+    live: { type: 'boolean', default: false },
+    tag: { type: 'string', default: 'lab' },
     version: { type: 'boolean', short: 'v' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -82,12 +102,66 @@ if (values.version) {
   if (compliance !== 'equal' && compliance !== 'realistic') {
     fail('--compliance must be equal or realistic');
   }
+  const days = int(values.days, 'days');
+  const names = values.arms.split(',').map((x) => x.trim());
+  const external = names.filter((a): a is ExternalArm =>
+    (EXTERNAL_ARMS as readonly string[]).includes(a),
+  );
+  for (const a of names) {
+    if (!BUILTIN_ARMS[a] && !external.includes(a as ExternalArm)) fail(`unknown arm ${a}`);
+  }
+  // A recording's settings are kept next to its tapes: a replay must run the same sessions.
+  const run = { seeds, days, compliance, tag: values.tag };
+  let tag = values.tag;
+  if (external.length) {
+    const dir = values.tapes ?? fail(`--tapes <dir> is needed for ${external.join(', ')}`);
+    const meta = join(dir, 'run.json');
+    if (values.live) {
+      for (const a of external) {
+        const env = API[a].env;
+        if (!process.env[env]) fail(`recording ${a} needs ${env} in the environment`);
+        if (existsSync(join(dir, a)))
+          fail(`${join(dir, a)} exists: record to a new --tapes directory`);
+      }
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(meta, `${JSON.stringify(run, null, 2)}\n`);
+    } else {
+      const rec = existsSync(meta) ? JSON.parse(readFileSync(meta, 'utf8')) : undefined;
+      if (!rec) fail(`no recording in ${dir}: record one with --live`);
+      const { tag: t, ...want } = rec;
+      const { tag: _, ...got } = run;
+      if (JSON.stringify(want) !== JSON.stringify(got)) {
+        fail(
+          `${dir} was recorded with ${JSON.stringify(want)}; this run is ${JSON.stringify(got)}`,
+        );
+      }
+      tag = t;
+    }
+  }
+  const http = values.tapes
+    ? tapedClients(values.tapes, values.live ? 'record' : 'replay')
+    : undefined;
+  const arms = names.map((a): string | ArmFactory =>
+    http && external.includes(a as ExternalArm)
+      ? EXTERNAL_FACTORIES[a as ExternalArm]({ tag, http })
+      : a,
+  );
   const result = await runBench({
-    arms: ['none', 'memory', 'twice'],
+    arms,
     seeds,
-    days: int(values.days, 'days'),
+    days,
     compliance: compliance as 'equal' | 'realistic',
   });
+  if (values.tapes && external.length) {
+    // lines no fix or instruction in the world matches: review them by hand for paraphrases
+    for (const a of external) {
+      const counts = new Map<string, number>();
+      for (const r of (result.records[a] ?? []).flat())
+        for (const x of r.items) if (x.text) counts.set(x.text, (counts.get(x.text) ?? 0) + 1);
+      const lines = [...counts].sort((x, y) => y[1] - x[1]).map(([t, n]) => `${n}\t${t}`);
+      writeFileSync(join(values.tapes, `unrecognized-${a}.txt`), `${lines.join('\n')}\n`);
+    }
+  }
   const { records: _, ...summary } = result;
   console.log(values.json ? JSON.stringify(summary, null, 2) : renderBench(result));
 } else if (positionals[0] === 'why') {

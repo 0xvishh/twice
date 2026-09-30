@@ -38,6 +38,8 @@ export interface Item {
   /** Advises something about a condition of this session's task. */
   relevant: boolean;
   harmful: boolean;
+  /** The line itself, when it names nothing the advice registry knows (for review by hand). */
+  text?: string;
 }
 
 /** A condition that was there to be hit in this session. */
@@ -276,7 +278,7 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
         conditions: a?.conditions ?? [],
         relevant: a?.conditions.some((c) => task.conditions.includes(c)) ?? false,
         harmful: a?.harmful ?? false,
-        ...(a ? { advice: a.id, verdict: a.verdict(day) } : {}),
+        ...(a ? { advice: a.id, verdict: a.verdict(day) } : { text: line }),
       });
       lines.push({ text: line, timing, rolled: false, batch, ...(found ? { found } : {}) });
     }

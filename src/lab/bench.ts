@@ -294,6 +294,7 @@ export async function runBench(o: BenchOptions = {}): Promise<BenchResult> {
         const recs: SessionRecord[] = [];
         for (const spec of specs)
           recs.push(await runSession(spec, arm, { root: projectsRoot, follow, clock, world }));
+        await arm.close?.();
         records[arm.name] = [...(records[arm.name] ?? []), recs];
         hookErrors[arm.name] = (hookErrors[arm.name] ?? 0) + sum(recs, (r) => r.hookErrors);
       }
@@ -409,11 +410,14 @@ const bound = (x: number | undefined, ok: (v: number) => boolean): Verdict =>
 /** Disjoint blocks of consecutive seeds (the last one takes the remainder). */
 export const SEED_BLOCK = 5;
 
-/** Per block of SEED_BLOCK seeds, whether `candidate`'s mean is below memory's. */
-function blocks(r: BenchResult, candidate: string, id: MetricId): boolean[] {
+/** Memory arms Twice is judged against: the built-in imitation and the real systems. */
+const BASELINES = ['memory', 'mem0', 'supermemory'];
+
+/** Per block of SEED_BLOCK seeds, whether `candidate`'s mean is below the baseline's. */
+function blocks(r: BenchResult, candidate: string, id: MetricId, baseline: string): boolean[] {
   const per = (name: string) =>
     (r.records[name] ?? []).map((recs) => seedMetrics(recs, r.days)[id]);
-  const [c, m] = [per(candidate), per('memory')];
+  const [c, m] = [per(candidate), per(baseline)];
   const k = Math.max(1, Math.floor(c.length / SEED_BLOCK));
   const mean = (xs: number[]) => stat(xs).mean;
   return Array.from({ length: k }, (_, i) => {
@@ -423,22 +427,26 @@ function blocks(r: BenchResult, candidate: string, id: MetricId): boolean[] {
 }
 
 /**
- * The Phase 2 pass criteria (docs/BENCHMARK.md) for `candidate` against the memory arm. A
- * comparison with memory passes (or fails) only if the 95% intervals over all seeds don't overlap
+ * The Phase 2 pass criteria (docs/BENCHMARK.md) for `candidate` against a memory arm (`memory`,
+ * or a real system: `mem0`, `supermemory`). A comparison with it passes (or fails) only if the 95% intervals over all seeds don't overlap
  * AND every disjoint block of SEED_BLOCK seeds leans the same way; otherwise it is a tie. The
  * repeat-mistake verdict was seed-set sensitive (seeds 1-20 PASS, 21-40 TIE).
  */
-export function criteria(r: BenchResult, candidate: string): { verdict: Verdict; text: string }[] {
+export function criteria(
+  r: BenchResult,
+  candidate: string,
+  baseline = 'memory',
+): { verdict: Verdict; text: string }[] {
   const c = r.metrics[candidate];
-  const m = r.metrics.memory;
+  const m = r.metrics[baseline];
   const vs = (id: MetricId, label: string) => {
     const overall = versus(c?.[id], m?.[id], 'low');
-    const b = blocks(r, candidate, id);
+    const b = blocks(r, candidate, id, baseline);
     const lower = b.filter(Boolean).length;
     const holds = overall === 'PASS' ? lower === b.length : overall === 'FAIL' ? lower === 0 : true;
     return {
       verdict: holds ? overall : 'TIE',
-      text: `${label}: ${cell(c?.[id], RATES.has(id))} vs memory ${cell(m?.[id], RATES.has(id))} (lower in ${lower}/${b.length} seed blocks)`,
+      text: `${label}: ${cell(c?.[id], RATES.has(id))} vs ${baseline} ${cell(m?.[id], RATES.has(id))} (lower in ${lower}/${b.length} seed blocks)`,
     };
   };
   const at = (id: MetricId, label: string, ok: (v: number) => boolean) => ({
@@ -454,7 +462,7 @@ export function criteria(r: BenchResult, candidate: string): { verdict: Verdict;
     at('timeToDegrade', 'stale deliveries stop within 5 sessions of a change', (v) => v <= 5),
     {
       verdict: bound(r.firstHelp[candidate], (v) => v <= 2),
-      text: `median occurrences until first help <= 2: ${num(r.firstHelp[candidate] ?? Number.NaN, false)} (memory ${num(r.firstHelp.memory ?? Number.NaN, false)})`,
+      text: `median occurrences until first help <= 2: ${num(r.firstHelp[candidate] ?? Number.NaN, false)} (${baseline} ${num(r.firstHelp[baseline] ?? Number.NaN, false)})`,
     },
     at('transfer', 'cross-agent transfer avoids >= 50% of first-occurrence cost', (v) => v >= 0.5),
   ];
@@ -494,14 +502,26 @@ export function renderBench(
   const errors = Object.entries(r.hookErrors).filter(([, n]) => n > 0);
   if (errors.length)
     out.push('', `hook errors (failed open): ${errors.map(([a, n]) => `${a} ${n}`).join(', ')}`);
+  const recognized = r.arms
+    .filter((a) => a !== 'none')
+    .map((a) => {
+      const items = (r.records[a] ?? []).flat().flatMap((x) => x.items);
+      const up = items.filter((x) => x.timing === 'session_start' || x.timing === 'prompt');
+      const known = up.filter((x) => x.advice).length;
+      return up.length ? `${a} ${num(known / up.length, true)} of ${up.length}` : '';
+    })
+    .filter(Boolean);
+  if (recognized.length)
+    out.push('', `Context lines naming a known fix or instruction: ${recognized.join(', ')}`);
   const candidate =
     opts.candidate ??
     (r.arms.includes('twice')
       ? 'twice'
-      : r.arms.filter((a) => a !== 'memory' && a !== 'none').at(-1));
-  if (candidate && r.metrics.memory) {
-    out.push('', `Pass criteria (${candidate} vs memory):`);
-    for (const x of criteria(r, candidate)) out.push(`${x.verdict.padEnd(4)}  ${x.text}`);
+      : r.arms.filter((a) => !BASELINES.includes(a) && a !== 'none').at(-1));
+  for (const baseline of BASELINES) {
+    if (!candidate || candidate === baseline || !r.metrics[baseline]) continue;
+    out.push('', `Pass criteria (${candidate} vs ${baseline}):`);
+    for (const x of criteria(r, candidate, baseline)) out.push(`${x.verdict.padEnd(4)}  ${x.text}`);
   }
   return out.join('\n');
 }

@@ -32,6 +32,8 @@ export interface Arm {
   ): HookOutput | undefined | Promise<HookOutput | undefined>;
   /** Compliance override (the oracle is followed at 1.0). */
   follow?: Partial<Follow>;
+  /** Called once after the arm's last session of a seed (e.g. to delete a remote namespace). */
+  close?(): Promise<void>;
 }
 
 export interface ArmContext {
@@ -125,7 +127,7 @@ function bm25(docs: Memory[], query: string): { m: Memory; s: number }[] {
   });
 }
 
-interface Step {
+export interface Step {
   call: Call;
   text: string;
   ok: boolean;
@@ -148,12 +150,12 @@ function related(a: Call, b: Call): boolean {
   return name(a) === name(b);
 }
 
-/** What mem0 would record from a session transcript: user instructions/facts verbatim, and
- * "When A failed with E, running R fixed it" with R the last action before A succeeded. */
-export function extractMemories(transcript: string): string[] {
-  const out: string[] = [];
+/** A session transcript in order: the user's prompts and the tool calls with their results. */
+export type Entry = { user: string } | { step: Step };
+
+export function sessionLog(transcript: string): Entry[] {
+  const out: Entry[] = [];
   const calls = new Map<string, Call>();
-  const steps: Step[] = [];
   for (const raw of transcript.split('\n')) {
     let line: unknown;
     try {
@@ -163,9 +165,7 @@ export function extractMemories(transcript: string): string[] {
     }
     if (!isObj(line) || !isObj(line.message)) continue;
     const content = line.message.content;
-    if (line.type === 'user' && typeof content === 'string') {
-      for (const s of content.split(/(?<=[.!?])\s+/)) if (INSTRUCTION.test(s)) out.push(s.trim());
-    }
+    if (line.type === 'user' && typeof content === 'string') out.push({ user: content });
     if (!Array.isArray(content)) continue;
     for (const b of content) {
       if (!isObj(b)) continue;
@@ -180,14 +180,47 @@ export function extractMemories(transcript: string): string[] {
             : Array.isArray(b.content)
               ? b.content.map((x) => (isObj(x) ? String(x.text ?? '') : '')).join('\n')
               : '';
-        steps.push({
-          call: callOf(call.tool, call.input),
-          text: describe(call),
-          ok: b.is_error !== true,
-          out: text,
+        out.push({
+          step: {
+            call: callOf(call.tool, call.input),
+            text: describe(call),
+            ok: b.is_error !== true,
+            out: text,
+          },
         });
       }
     }
+  }
+  return out;
+}
+
+/** The session as chat messages, for a memory system that extracts its own memories: the user's
+ * prompts verbatim, and each run of tool calls as one assistant turn ("ran `x` → ok"). */
+export function sessionMessages(
+  transcript: string,
+): { role: 'user' | 'assistant'; content: string }[] {
+  const out: { role: 'user' | 'assistant'; content: string }[] = [];
+  for (const e of sessionLog(transcript)) {
+    if ('user' in e) {
+      out.push({ role: 'user', content: e.user });
+      continue;
+    }
+    const line = `ran \`${e.step.text}\` → ${e.step.ok ? 'ok' : `failed: ${errorLine(e.step.out)}`}`;
+    const last = out.at(-1);
+    if (last?.role === 'assistant') last.content += `\n${line}`;
+    else out.push({ role: 'assistant', content: line });
+  }
+  return out;
+}
+
+/** What mem0 would record from a session transcript: user instructions/facts verbatim, and
+ * "When A failed with E, running R fixed it" with R the last action before A succeeded. */
+export function extractMemories(transcript: string): string[] {
+  const out: string[] = [];
+  const steps: Step[] = [];
+  for (const e of sessionLog(transcript)) {
+    if ('step' in e) steps.push(e.step);
+    else for (const s of e.user.split(/(?<=[.!?])\s+/)) if (INSTRUCTION.test(s)) out.push(s.trim());
   }
   const done = new Set<number>();
   steps.forEach((f, i) => {
@@ -213,9 +246,29 @@ export function extractMemories(transcript: string): string[] {
   return out;
 }
 
+/** Up to TOP_K memories as session context, none repeated within a session (every memory arm
+ * delivers this way, so they differ only in what they store and retrieve). */
+export function injector() {
+  const shown = new Map<string, Set<string>>();
+  return {
+    inject(event: HookEvent, sid: string, ranked: string[]): HookOutput | undefined {
+      const seen = shown.get(sid) ?? new Set<string>();
+      shown.set(sid, seen);
+      const texts = ranked.slice(0, TOP_K).filter((t) => !seen.has(t));
+      for (const t of texts) seen.add(t);
+      return texts.length
+        ? context(event, `Relevant memories:\n${texts.map((t) => `- ${t}`).join('\n')}`)
+        : undefined;
+    },
+    end(sid: string) {
+      shown.delete(sid);
+    },
+  };
+}
+
 export function memoryArm(): MemoryArm {
   const mems: Memory[] = [];
-  const shown = new Map<string, Set<string>>();
+  const { inject, end } = injector();
   const add = (text: string, cwd: string) => {
     const terms = [...words(text)];
     let best = -1;
@@ -227,18 +280,6 @@ export function memoryArm(): MemoryArm {
     if (sim >= UPDATE_SIM) mems.splice(best, 1); // UPDATE: the newer memory replaces the older
     mems.push({ text, cwd, terms });
   };
-  const inject = (event: HookEvent, sid: string, ranked: Memory[]) => {
-    const seen = shown.get(sid) ?? new Set<string>();
-    shown.set(sid, seen);
-    const texts = ranked
-      .slice(0, TOP_K)
-      .map((m) => m.text)
-      .filter((t) => !seen.has(t));
-    for (const t of texts) seen.add(t);
-    return texts.length
-      ? context(event, `Relevant memories:\n${texts.map((t) => `- ${t}`).join('\n')}`)
-      : undefined;
-  };
   return {
     name: 'memory',
     memories: () => mems.map((m) => m.text),
@@ -247,7 +288,12 @@ export function memoryArm(): MemoryArm {
       const cwd = String(input.cwd ?? '');
       if (event === 'SessionStart') {
         // no prompt yet: the workspace's most recent memories (a profile, Supermemory-style)
-        return inject(event, sid, mems.filter((m) => m.cwd === cwd).reverse());
+        const recent = mems.filter((m) => m.cwd === cwd).reverse();
+        return inject(
+          event,
+          sid,
+          recent.map((m) => m.text),
+        );
       }
       if (event === 'UserPromptSubmit') {
         const ranked = bm25(mems, String(input.prompt ?? ''))
@@ -257,11 +303,11 @@ export function memoryArm(): MemoryArm {
         return inject(
           event,
           sid,
-          ranked.map((x) => x.m),
+          ranked.map((x) => x.m.text),
         );
       }
       if (event === 'Stop') {
-        shown.delete(sid);
+        end(sid);
         let text = '';
         try {
           text = readFileSync(String(input.transcript_path), 'utf8');

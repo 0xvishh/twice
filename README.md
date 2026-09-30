@@ -29,7 +29,7 @@ node src/cli.ts demo
 
 ## Benchmark
 
-The Learning Lab (`src/lab/`, [docs/BENCHMARK.md](docs/BENCHMARK.md)) runs simulated agents on 15 scenarios with hidden conditions, identical seeds for every arm. The Twice arm is the production code: Claude Code transcripts through the real adapter, ledger and learner, and the same `decide()` the hooks run. The memory arm is a deliberately generous mem0-style baseline.
+The Learning Lab (`src/lab/`, [docs/BENCHMARK.md](docs/BENCHMARK.md)) runs simulated agents on 15 scenarios with hidden conditions, identical seeds for every arm. The Twice arm is the production code: Claude Code transcripts through the real adapter, ledger and learner, and the same `decide()` the hooks run. The memory arm is a deliberately generous mem0-style baseline, our own imitation: the numbers below are against it, not against mem0 or Supermemory. The real systems run as optional recorded arms (`--arms mem0,supermemory --tapes <dir>`, [docs/BENCHMARK.md](docs/BENCHMARK.md#real-memory-systems-mem0-supermemory)); no recording has been published yet.
 
 Latest run, 20 seeds × 30 days × 3 agents, equal compliance, means with 95% intervals:
 
@@ -62,11 +62,11 @@ node src/cli.ts bench --seeds 20 --days 30 --compliance equal
 | `twice bench` | the three-arm Learning Lab benchmark (`--seeds`, `--days`, `--compliance`) |
 | `twice demo` | the narrated, seeded run above |
 
-From source: `node src/cli.ts <command>` (Node 22.18+). Everything runs locally; nothing leaves your machine.
+From source: `node src/cli.ts <command>` (Node 22.18+). Everything runs locally; nothing leaves your machine (the one opt-in exception is `bench --live`, which sends simulated lab sessions to mem0 and Supermemory to record a comparison).
 
 ## Principles
 
-- **Local-first.** No telemetry, no account, no network calls.
+- **Local-first.** No telemetry, no account, no network calls (outside the opt-in `bench --live` recording).
 - **Fail open.** A Twice hook that crashes or times out never blocks your agent.
 - **Precision over recall.** A wrong lesson costs more trust than a missed one.
 - **Glass box.** Every lesson shows why it exists, where it applies, and how to turn it off.
