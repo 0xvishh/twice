@@ -2,7 +2,7 @@
 
 Your AI agents keep making the same mistakes. Twice is an experience layer for them: it learns from what your agents actually did (which failures recur, which fixes really cleared them, what you told them) and changes their behavior at the moment it matters, so the same mistake doesn't happen a third time.
 
-> **Status: installable pre-alpha.** The learning pipeline, the decision engine and the Learning Lab work end to end, `twice scan` works on real Claude Code transcripts, and the hooks install into real Claude Code (2.1.285), Codex CLI (0.159.2) and Gemini CLI (0.62.0), each checked live. Any other agent that acts (a support bot, an ops bot) plugs in through `twice proxy` (MCP) or the TypeScript SDK. Expect breaking changes.
+> **Status: installable pre-alpha.** The learning pipeline, the decision engine and the Learning Lab work end to end, `twice scan` works on real Claude Code transcripts, and the hooks install into real Claude Code (2.1.285), Codex CLI (0.159.2), Gemini CLI (0.62.0), Muse Code (1.4.1), Hermes Agent (0.19.0), OpenClaw (2026.9.7) and the Cursor CLI (2026.09.28, against a mock of Cursor's backend), each checked live. Any other agent that acts (a support bot, an ops bot) plugs in through `twice proxy` (MCP) or the TypeScript SDK. Expect breaking changes.
 
 ## How it differs from a memory layer
 
@@ -34,11 +34,15 @@ node src/cli.ts demo
 | Claude Code | `twice install` | everything: learn from its transcripts, hint after a failure, deny before a call, brief at session start, context on the prompt, your instructions |
 | Codex CLI | `twice install --agent codex`, then trust the hooks in Codex's `/hooks` | the same (a failing MCP call gets no hint: Codex fires no hook for it) |
 | Gemini CLI | `twice install --agent gemini` | the same (no rewrite) |
+| Muse Code | `twice install --agent muse` (`~/.config/muse/settings.json`) | the same (no rewrite); its hooks run with a cleared environment, so Twice uses `~/.twice` and Muse's default session dir |
+| Hermes Agent | `twice install --agent hermes`, then `hermes plugins enable twice` | the same through a small Python plugin (`$HERMES_HOME/plugins/twice`): hint appended to the failing result, block before a call, brief and prompt context on the turn's first model call; no rewrite |
+| OpenClaw | `twice install --agent openclaw`, then the `openclaw config set plugins.entries.twice …` it prints (enable + conversation access) | the same through a small plugin (`~/.openclaw/extensions/twice`): block before a call, hint appended to the failing result, brief and prompt context on user-triggered turns; no rewrite |
+| Cursor (CLI; the editor reads the same `~/.cursor/hooks.json`) | `twice install --agent cursor` | block before a call, hint after a failure, brief and prompt context (handed to Cursor's backend: whether its model sees them is the backend's doing, not verified); learns from its transcript plus the outcomes its hooks saw |
 | any MCP client (Cursor, an IDE, a Python agent) | `twice proxy [--workspace ns] -- <your MCP server command>` in the client's MCP config | learn from the server's real results, deny before a call, hint after a failure, brief in `instructions`; no prompt-time context and no user instructions (MCP carries no user) |
 | your own TypeScript agent | `openTwice({ workspace }).session(id)`: `guard(name, fn)`, `context()`, `user(text, { attested })`, `end()` | everything, with your app vouching for its user's text |
 | anything, read-only | `twice mcp` | recall on request; what the agent teaches stays a candidate |
 
-On the proxy and SDK paths you can also declare a read-only check for a condition no error text proves before the call (a license, a suspension, a dependency's health, a flag), e.g. `$TWICE_HOME/probes.json`: `{"crm": [{"when": "refund", "cause": "conflict", "call": {"tool": "get_account_status", "args": {"account_id": "{account_id}"}}, "present": "\"license\":\"active\""}]}`. Twice runs it only before a call a lesson would deny, and never from error text. Cursor's own hooks exist but couldn't be verified here (it needs its backend): its MCP tools can go through the proxy; its shell and edits are not covered. Details: [ARCHITECTURE](docs/ARCHITECTURE.md#integration-tiers-any-agent-that-acts).
+On the proxy and SDK paths you can also declare a read-only check for a condition no error text proves before the call (a license, a suspension, a dependency's health, a flag), e.g. `$TWICE_HOME/probes.json`: `{"crm": [{"when": "refund", "cause": "conflict", "call": {"tool": "get_account_status", "args": {"account_id": "{account_id}"}}, "present": "\"license\":\"active\""}]}`. Twice runs it only before a call a lesson would deny, and never from error text. Cursor's hooks were run with its real CLI against a local mock of its backend (details in ARCHITECTURE). Details: [ARCHITECTURE](docs/ARCHITECTURE.md#integration-tiers-any-agent-that-acts).
 
 ```ts
 import { openTwice } from 'twice/sdk';
@@ -136,7 +140,7 @@ node src/cli.ts bench --arms none,memory,supermemory,twice --seeds 3 --days 15 -
 | command | |
 |---|---|
 | `twice scan` | report repeated failures, rediscovered fixes and repeated corrections in `~/.claude/projects` (read-only) |
-| `twice ingest` | backfill Claude Code transcripts, Codex rollouts (`$CODEX_HOME/sessions`) and Gemini CLI sessions (`~/.gemini/tmp`) into the ledger (`$TWICE_HOME/twice.db`) and derive |
+| `twice ingest` | backfill Claude Code transcripts, Codex rollouts (`$CODEX_HOME/sessions`), Gemini CLI sessions (`~/.gemini/tmp`) Muse Code sessions (`~/.local/share/muse/sessions`) Hermes' `$HERMES_HOME/state.db` and OpenClaw's agent stores (`~/.openclaw/agents/*/agent/openclaw-agent.sqlite`) into the ledger (`$TWICE_HOME/twice.db`) and derive |
 | `twice rebuild` | drop everything derived and derive it again from the ledger |
 | `twice stats` | counts of events, sessions, episodes and incidents |
 | `twice status` | the db, counts by state, whether hooks are installed, last ingest, and how often agents really followed Twice |
@@ -148,7 +152,7 @@ node src/cli.ts bench --arms none,memory,supermemory,twice --seeds 3 --days 15 -
 | `twice forget <id>` | ignore its evidence so far; it re-forms only from later evidence |
 | `twice correct <id> "<text>"` | replace it with your own instruction |
 | `twice mcp` | MCP server on stdio for agents: `recall`, `why`, `teach` and `report_outcome` (agent-relayed: candidates only, never promotes) |
-| `twice install`, `twice uninstall` | add or remove Twice's hooks in Claude Code's `~/.claude/settings.json`, or with `--agent codex` / `--agent gemini` in `~/.codex/hooks.json` / `~/.gemini/settings.json` (`--settings`, `--dry-run`; needs `pnpm build`; uninstall from a terminal only) |
+| `twice install`, `twice uninstall` | add or remove Twice's hooks in Claude Code's `~/.claude/settings.json`, or with `--agent codex` / `gemini` / `muse` in `~/.codex/hooks.json` / `~/.gemini/settings.json` / `~/.config/muse/settings.json`, `--agent cursor` in `~/.cursor/hooks.json`, or `--agent hermes` / `openclaw`: Twice's plugin in `$HERMES_HOME/plugins/twice` / `~/.openclaw/extensions/twice` (`--settings`, `--dry-run`; needs `pnpm build`; uninstall from a terminal only) |
 | `twice proxy -- <cmd…>` | run an MCP server behind Twice: its calls gated and observed (`--workspace`, `--name`, `--probes`) |
 | `twice report` | real compliance from your own ledger: followed / ignored per level, deny compliance vs the lab's assumed 0.95, false denies (`--json`) |
 | `twice bench` | the three-arm Learning Lab benchmark (`--world coding\|support\|ops`, `--via hook\|proxy\|sdk`, `--seeds`, `--days`, `--compliance`) |

@@ -1,6 +1,8 @@
 // `twice install` / `twice uninstall`: merge Twice's hook entries into a coding agent's user hook
 // config and take them out again: Claude Code (~/.claude/settings.json), Codex (~/.codex/hooks.json,
-// the same shape) or Gemini CLI (~/.gemini/settings.json). Only Twice's own entries are touched, found by
+// the same shape), Gemini CLI (~/.gemini/settings.json) or Muse Code (~/.config/muse/settings.json,
+// the same shape, with the schema_version it requires); for Hermes Agent, whose hooks are Python,
+// Twice's plugin directory ($HERMES_HOME/plugins/twice). Only Twice's own entries are touched, found by
 // their command string; every other setting and hook stays as it was. Idempotent; the file is
 // backed up before any write.
 
@@ -8,6 +10,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -18,14 +21,15 @@ import {
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type HookRuntime, NATIVE_EVENTS } from './adapters/hooks.ts';
+import { type HookRuntime, hermesHome, NATIVE_EVENTS, openclawState } from './adapters/hooks.ts';
+import { hermesPlugin, openclawPlugin, PLUGIN_MARKER } from './plugins.ts';
 
 /** Seconds; the hook itself fails open well before this. */
 const TIMEOUT_S = 5;
 /** A Twice hook command: `<node> --disable-warning=ExperimentalWarning <…/hook.mjs> hook <Event>
- * [codex|gemini]`, with or without the shell's fail-open tail (older installs have none). */
+ * [codex|gemini|muse|cursor]`, with or without the shell's fail-open tail (older installs have none). */
 const TWICE_COMMAND =
-  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+(?:codex|gemini))?(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
+  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+(?:codex|gemini|muse|cursor))?(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -35,6 +39,12 @@ export function defaultSettingsPath(agent: HookRuntime = 'claude-code'): string 
     return join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'hooks.json');
   if (agent === 'gemini') {
     return join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'settings.json');
+  }
+  if (agent === 'hermes') return join(hermesHome(), 'plugins', 'twice');
+  if (agent === 'cursor') return join(homedir(), '.cursor', 'hooks.json');
+  if (agent === 'openclaw') return join(openclawState(), 'extensions', 'twice');
+  if (agent === 'muse') {
+    return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'muse', 'settings.json');
   }
   return join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
 }
@@ -76,6 +86,8 @@ export function commandFor(
 
 /** One hook group in the agent's own shape (timeouts: seconds, Gemini milliseconds). */
 function groupFor(agent: HookRuntime, event: string, command: string): Json {
+  // Cursor's entries are the hooks themselves, not groups.
+  if (agent === 'cursor') return { command, timeout: TIMEOUT_S };
   if (agent === 'gemini') {
     return {
       matcher: '*',
@@ -102,6 +114,10 @@ function strip(settings: Json, changes: Change[]): Json {
   for (const [event, groups] of Object.entries(settings.hooks)) {
     if (!Array.isArray(groups)) throw new Error(`"hooks.${event}" is not an array`);
     const kept = groups.flatMap((g) => {
+      if (isTwice(g)) {
+        changes.push({ event, action: 'remove', command: String((g as Json).command) });
+        return [];
+      }
       if (!isObj(g) || !Array.isArray(g.hooks) || !g.hooks.some(isTwice)) return [g];
       for (const h of g.hooks.filter(isTwice)) {
         changes.push({ event, action: 'remove', command: String((h as Json).command) });
@@ -152,6 +168,11 @@ export function plan(
       changes.push({ event, action: 'add', command });
     }
     next = { ...next, hooks };
+    // Muse Code refuses a settings file without its schema version.
+    if (agent === 'muse' && next.schema_version === undefined)
+      next = { schema_version: 1, ...next };
+    // Cursor's hooks file is versioned.
+    if (agent === 'cursor' && next.version === undefined) next = { version: 1, ...next };
   }
   // A reinstall of the same command is no change: removed and added again.
   const net = changes.filter(
@@ -171,12 +192,63 @@ export function apply(p: Plan, stamp: string): string | undefined {
   }
   // Beside the real file, created fresh (never through a planted link), with the file's own mode.
   const mode = p.before === undefined ? 0o600 : statSync(p.path).mode & 0o777;
+  // The agent may not have run yet: its config directory is created, private.
+  mkdirSync(dirname(p.path), { recursive: true, mode: 0o700 });
   const tmp = `${p.path}.twice-tmp`;
   rmSync(tmp, { force: true });
   writeFileSync(tmp, p.after, { flag: 'wx', mode });
   chmodSync(tmp, mode);
   renameSync(tmp, p.path);
   return backup;
+}
+
+const ENABLE = {
+  hermes: 'hermes plugins enable twice',
+  // Found in <state>/extensions, but its tool-result middleware registers only once the plugin is
+  // enabled explicitly, and its prompt and turn-end hooks read the conversation, which a
+  // non-bundled plugin may do only once granted.
+  openclaw: `openclaw config set plugins.entries.twice '{"enabled":true,"hooks":{"allowConversationAccess":true}}' --strict-json`,
+};
+
+/** A plugin directory of Twice's (an agent whose hooks are in-process code): written whole, or
+ * removed; a directory there that isn't Twice's is never touched. */
+function pluginCommand(
+  mode: 'install' | 'uninstall',
+  agent: 'hermes' | 'openclaw',
+  dir: string,
+  files: Record<string, string>,
+  dryRun: boolean | undefined,
+): string {
+  const main = join(dir, agent === 'hermes' ? '__init__.py' : 'index.js');
+  const ours = existsSync(main) && readFileSync(main, 'utf8').includes(PLUGIN_MARKER);
+  if (existsSync(dir) && !ours)
+    throw new Error(`${dir} exists and is not Twice's (nothing was changed)`);
+  const same =
+    ours &&
+    Object.entries(files).every(([f, t]) => {
+      try {
+        return readFileSync(join(dir, f), 'utf8') === t;
+      } catch {
+        return false;
+      }
+    });
+  if (mode === 'install' && same) return `Twice is already installed in ${dir}; nothing changed.`;
+  if (mode === 'uninstall' && !ours) return `No Twice plugin at ${dir}; nothing changed.`;
+  const verb = mode === 'install' ? 'Would write' : 'Would remove';
+  if (dryRun)
+    return `${verb} ${dir} (${Object.keys(files).join(', ')})\n(dry run: nothing written)`;
+  if (mode === 'uninstall') {
+    rmSync(dir, { recursive: true, force: true });
+    return `Removed ${dir}.\nUndo: \`twice install --agent ${agent}\``;
+  }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const [f, t] of Object.entries(files)) writeFileSync(join(dir, f), t, { mode: 0o600 });
+  return [
+    `Wrote ${dir} (${Object.keys(files).join(', ')}).`,
+    `Enable it: \`${ENABLE[agent]}\``,
+    `Undo: \`twice uninstall --agent ${agent}\``,
+    'Twice learns at the end of each turn; `twice report` shows what agents did with it.',
+  ].join('\n');
 }
 
 /** The CLI's install / uninstall: prints exactly what changed and how to undo it. */
@@ -188,6 +260,12 @@ export function installCommand(
   const agent = opts.agent ?? 'claude-code';
   if (mode === 'install' && !existsSync(hook)) {
     throw new Error(`${hook} is missing: run \`pnpm build\` first, then \`twice install\` again`);
+  }
+  if (agent === 'hermes' || agent === 'openclaw') {
+    const command = [stableNode(), '--disable-warning=ExperimentalWarning', hook];
+    const files = agent === 'hermes' ? hermesPlugin(command) : openclawPlugin(command);
+    const dir = opts.settings ?? defaultSettingsPath(agent);
+    return pluginCommand(mode, agent, dir, files, opts.dryRun);
   }
   const p = plan(opts.settings ?? defaultSettingsPath(agent), mode, hook, agent);
   const { path } = p;

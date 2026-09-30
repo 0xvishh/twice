@@ -74,15 +74,19 @@ function clip(cmd: string, max = 200): string {
 // Where transcripts and the ledger live: a tool call writing there tampers with what Twice sees
 // (THREAT_MODEL.md). ponytail: the default layout plus the env overrides at ingest; a symlink or a
 // path built at run time is not seen.
-// ponytail: a repo's own .claude/settings.json counts too (the path can't tell them apart).
+// ponytail: a repo's own .claude/settings.json counts too (the path can't tell them apart); so
+// does a repo's .muse/hooks.json, which Muse Code runs in a trusted workspace.
 const PROTECTED =
-  /\.claude\/projects\b|\.claude\/settings(?:\.local)?\.json\b|\.codex\/(?:sessions\b|hooks\.json\b|config\.toml\b)|\.gemini\/(?:tmp\b|settings\.json\b)|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_HOME)\b/;
+  /\.claude\/projects\b|\.claude\/settings(?:\.local)?\.json\b|\.codex\/(?:sessions\b|hooks\.json\b|config\.toml\b)|\.gemini\/(?:tmp\b|settings\.json\b)|\.config\/muse\/settings\.json\b|\.local\/share\/muse\/sessions\b|\.muse\/hooks\.json\b|\.hermes\/(?:state\.db|config\.yaml|plugins\b|shell-hooks-allowlist\.json)|\.openclaw\/(?:openclaw\.json\b|agents\b|extensions\b)|\.cursor\/(?:hooks\.json\b|projects\b|chats\b)|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_HOME|HERMES_HOME|OPENCLAW_STATE_DIR|OPENCLAW_CONFIG_PATH)\b/;
 function touchesTwice(s: string): boolean {
   const dirs = [
     process.env.TWICE_HOME,
     process.env.CLAUDE_CONFIG_DIR,
     process.env.CODEX_HOME,
     process.env.GEMINI_CLI_HOME,
+    process.env.HERMES_HOME,
+    process.env.OPENCLAW_STATE_DIR,
+    process.env.OPENCLAW_CONFIG_PATH,
   ];
   return PROTECTED.test(s) || dirs.some((d) => d !== undefined && d.length > 1 && s.includes(d));
 }
