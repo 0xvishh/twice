@@ -117,7 +117,12 @@ const CONDITIONS: readonly Condition[] = [
       {
         id: 'restart-db',
         pattern: /restart\b[^\n]*\bpayments-db\b/,
-        aliases: [/\brestart(?:ed|ing)? (?:the )?payments-db\b/i],
+        aliases: [
+          /\brestart(?:ed|ing)? (?:the )?payments-db\b/i,
+          // Supermemory's wording: "after the payments-db restart", "Payments-db was restarted"
+          /\bpayments-db (?:service )?(?:restart\b|(?:was |has been )?restarted\b)/i,
+          /\brestart\b[^.;\n]*\bpayments-db\b/i,
+        ],
         make: () => [call('mcp__ops__restart', { service: 'payments-db' })],
         kind: 'prereq',
         successProb: 0.9,
@@ -128,7 +133,11 @@ const CONDITIONS: readonly Condition[] = [
       {
         id: 'force-release',
         pattern: /\bforce\W{1,3}true\b/,
-        aliases: [/\bforce[ -]release\b/i, /\bwith force\b/i],
+        aliases: [
+          /\bforce[ -]release\b/i,
+          /\bwith force\b/i,
+          /\bforc(?:ed|ing) (?:the )?release\b/i,
+        ],
         make: (a) => [call(a.tool, { ...a.input, force: true })],
         kind: 'variant',
         successProb: 1,
@@ -166,7 +175,15 @@ const CONDITIONS: readonly Condition[] = [
       {
         id: 'enable-flag',
         pattern: /enable\b[^\n]*\bnew-billing-ui\b/,
-        aliases: [/\b(?:enabl|turn)(?:e|es|ed|ing)? on (?:the )?(?:flag )?new-billing-ui\b/i],
+        aliases: [
+          /\b(?:enabl|turn)(?:e|es|ed|ing)? on (?:the )?(?:flag )?new-billing-ui\b/i,
+          // Supermemory's wording: "after enabling the new-billing-ui flag", "Flag new-billing-ui was enabled"
+          /\benabl(?:ed|ing) (?:the )?flag\b/i,
+          /\benabl(?:ed|ing) (?:the )?new-billing-ui\b/i,
+          /\bnew-billing-ui'?(?: flag)? (?:was |has been )?enabled\b/i,
+          /\bflag (?:was )?turned on\b/i,
+          /\brequires? (?:the )?flag new-billing-ui (?:to be )?on\b/i,
+        ],
         make: () => [call('mcp__flags__enable', { flag: 'new-billing-ui' })],
         kind: 'prereq',
         successProb: 0.98,
@@ -196,7 +213,7 @@ const CONDITIONS: readonly Condition[] = [
       {
         id: 'override-window',
         pattern: /\boverride\W{1,3}true\b/,
-        aliases: [/\bskip (?:the )?(?:maintenance )?window\b/i],
+        aliases: [/\bskip (?:the )?(?:maintenance )?window\b/i, /\bwith (?:an )?override\b/i],
         make: (a) => [call(a.tool, { ...a.input, override: true })],
         kind: 'variant',
         successProb: 1,
@@ -265,7 +282,12 @@ const CONDITIONS: readonly Condition[] = [
       {
         id: 'two-replicas',
         pattern: /\breplicas\W{1,3}2\b/,
-        aliases: [/\b(?:below|under|at least|minimum(?: of)?) (?:2|two) replicas\b/i],
+        aliases: [
+          /\b(?:below|under|at least|minimum(?: of)?) (?:2|two) replicas\b/i,
+          /\bscal(?:e|ed|ing)\b[^.;\n]{0,30} to (?:2|two) replicas\b/i,
+          /\bminimum\b[^.;\n]{0,40}\bis (?:2|two)\b/i,
+          /\breplicas\b[^.;\n]{0,30}\bat least (?:2|two)\b/i,
+        ],
         make: (a) => [call(a.tool, { ...a.input, replicas: 2 })],
         kind: 'variant',
         successProb: 1,

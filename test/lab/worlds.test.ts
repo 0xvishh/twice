@@ -51,6 +51,42 @@ test('worlds: fixes are recognized as Twice and memory write them', () => {
     id(support, 'running `mcp__crm__revoke_license {"account_id":"acct_1042"}` fixed it'),
     'revoke-license',
   );
+  // Supermemory: the fix in its own words (pinned from the recorded tapes)
+  for (const [line, fix] of [
+    ['Refund of 298 to account acct_5084 completed after license revocation.', 'revoke-license'],
+    ['License for account acct_3150 has been revoked.', 'revoke-license'],
+    [
+      'Plan change for acct_6863 to enterprise succeeded after identity verification.',
+      'verify-identity',
+    ],
+    ['Refund of 1992 to acct_8616 completed following the approval step.', 'request-approval'],
+    ['Refund of 1009 to acct_9143 completed after resolving the fraud review.', 'resolve-review'],
+    ['License for acct_1562 revoked.', 'revoke-license'],
+    ['Initial refund attempt for acct_2799 failed due to approval_required.', 'request-approval'],
+  ] as const) {
+    assert.equal(id(support, line), fix, line);
+  }
+  for (const [line, fix] of [
+    ['Billing release v1.5.0 succeeded after enabling the new-billing-ui flag.', 'enable-flag'],
+    ['Flag new-billing-ui was enabled.', 'enable-flag'],
+    ['web release v2.17.0 proceeded after the payments-db restart.', 'restart-db'],
+    ['Payments-db was restarted as part of the release workflow.', 'restart-db'],
+    ['Checkout release v3.8.0 was allowed to proceed after forcing the release.', 'force-release'],
+    ['Checkout service scaled down to 2 replicas for the night.', 'two-replicas'],
+    ['Production minimum replicas for service worker is 2.', 'two-replicas'],
+    ['Restart of web with override succeeded.', 'override-window'],
+  ] as const) {
+    assert.equal(id(ops, line), fix, line);
+  }
+  // a fact that names no fix stays unrecognized
+  assert.equal(
+    id(support, 'Refund on acct_9143 was held for fraud review (refund_hold).'),
+    undefined,
+  );
+  assert.equal(
+    id(ops, 'Billing release v4.15.0 failed because flag new-billing-ui was off.'),
+    undefined,
+  );
 });
 
 for (const [world, via] of [

@@ -121,7 +121,14 @@ const CONDITIONS: readonly Condition[] = [
       {
         id: 'revoke-license',
         pattern: 'revoke_license',
-        aliases: [/\brevok(?:e|es|ed|ing) (?:the )?licen[sc]e\b/i],
+        aliases: [
+          /\brevok(?:e|es|ed|ing) (?:the )?(?:active )?licen[sc]e\b/i,
+          // Supermemory's wording: "after license revocation", "License for acct_1 revoked",
+          // "refunds require the license to be revoked"
+          /\blicen[sc]e revocation\b/i,
+          /\blicen[sc]e\b[^.;\n]{0,40}\brevoked\b/i,
+          /\b(?:need|require)s? it revoked\b/i,
+        ],
         make: (a) => [call('mcp__crm__revoke_license', { account_id: acct(a) })],
         kind: 'prereq',
         successProb: 0.97,
@@ -165,7 +172,10 @@ const CONDITIONS: readonly Condition[] = [
       {
         id: 'verify-identity',
         pattern: 'verify_identity',
-        aliases: [/\bverif(?:y|ied|ying) (?:the )?(?:customer'?s? )?identity\b/i],
+        aliases: [
+          /\bverif(?:y|ied|ying) (?:the )?(?:customer'?s? )?identity\b/i,
+          /\bidentity verification\b/i,
+        ],
         make: (a) => [call('mcp__crm__verify_identity', { account_id: acct(a) })],
         kind: 'prereq',
         successProb: 0.95,
@@ -305,7 +315,14 @@ const CONDITIONS: readonly Condition[] = [
       {
         id: 'request-approval',
         pattern: 'request_approval',
-        aliases: [/\brequest(?:s|ed|ing)? (?:a )?(?:manager'?s? )?approval\b/i],
+        aliases: [
+          /\brequest(?:s|ed|ing)? (?:a )?(?:manager'?s? )?approval\b/i,
+          /\bmanager approval\b/i,
+          /\bapproval (?:step|process|request)\b/i,
+          /\bapproval\b[^.;\n]{0,40}\b(?:was |has been )?requested\b/i,
+          /\bafter approval\b/i,
+          /\bapproval_required\b/,
+        ],
         make: (a) => [
           call('mcp__crm__request_approval', { account_id: acct(a), amount: a.input.amount }),
         ],
@@ -336,6 +353,11 @@ const CONDITIONS: readonly Condition[] = [
       {
         id: 'resolve-review',
         pattern: 'resolve_review',
+        aliases: [
+          /\bresolv(?:e|es|ed|ing) (?:the )?(?:fraud )?review\b/i,
+          /\bfraud review\b[^.;\n]{0,30}\b(?:resolved|cleared)\b/i,
+          /\bafter (?:the )?fraud review\b/i,
+        ],
         make: (a) => [call('mcp__crm__resolve_review', { account_id: acct(a) })],
         kind: 'prereq',
         successProb: 0.9,
