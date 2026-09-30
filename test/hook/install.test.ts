@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { HOOK_EVENTS } from '../../src/hook.ts';
 import { commandFor, installCommand, isTwice, stableNode } from '../../src/install.ts';
 import { LEARN_SCHEMA } from '../../src/learn/index.ts';
+import { hermesPlugin } from '../../src/plugins.ts';
 import { renderReport, report } from '../../src/report.ts';
 
 const tmp = mkdtempSync(join(tmpdir(), 'twice-install-'));
@@ -353,4 +354,69 @@ test('install --agent muse: Claude Code shape with the schema_version Muse Code 
   );
   installCommand('uninstall', { settings: muse, hook: HOOK, now, agent: 'muse' });
   assert.deepEqual(JSON.parse(readFileSync(muse, 'utf8')), { schema_version: 1 });
+});
+
+test('install --agent hermes: its plugin directory with the hook command baked in; a foreign one is left alone', () => {
+  writeFileSync(HOOK, '');
+  const dir = join(tmp, 'hermes-home', 'plugins', 'twice');
+  const out = installCommand('install', { settings: dir, hook: HOOK, agent: 'hermes' });
+  assert.match(out, /hermes plugins enable twice/);
+  const py = readFileSync(join(dir, '__init__.py'), 'utf8');
+  assert.match(
+    py,
+    /^COMMAND = \[".*node","--disable-warning=ExperimentalWarning",".*hook\.mjs"\]$/m,
+  );
+  for (const hook of ['pre_llm_call', 'pre_tool_call', 'transform_tool_result', 'on_session_end']) {
+    assert.match(py, new RegExp(`ctx\\.register_hook\\("${hook}", ${hook}\\)`));
+  }
+  assert.match(readFileSync(join(dir, 'plugin.yaml'), 'utf8'), /^name: twice$/m);
+  assert.match(
+    installCommand('install', { settings: dir, hook: HOOK, agent: 'hermes' }),
+    /already installed/,
+  );
+  assert.match(
+    installCommand('uninstall', { settings: dir, hook: HOOK, agent: 'hermes' }),
+    /Removed/,
+  );
+  assert.equal(existsSync(dir), false);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, '__init__.py'), '# someone else\n');
+  assert.throws(
+    () => installCommand('install', { settings: dir, hook: HOOK, agent: 'hermes' }),
+    /not Twice's/,
+  );
+  assert.throws(
+    () => installCommand('uninstall', { settings: dir, hook: HOOK, agent: 'hermes' }),
+    /not Twice's/,
+  );
+});
+
+test('hermes plugin: Claude Code-shaped answers become Hermes return values; any failure is None', (t) => {
+  if (spawnSync('python3', ['--version']).status !== 0) return t.skip('no python3');
+  const dir = join(tmp, 'hermes-py');
+  mkdirSync(dir, { recursive: true });
+  // The hook command stands in for Twice: it answers whatever $ANSWER holds.
+  const files = hermesPlugin(['sh', '-c', 'cat >/dev/null; printf %s "$ANSWER"', 'sh']);
+  writeFileSync(join(dir, 'twice_plugin.py'), files['__init__.py'] ?? '');
+  const py = (answer: string, call: string) =>
+    spawnSync('python3', ['-c', `import json, twice_plugin as p; print(json.dumps(${call}))`], {
+      cwd: dir,
+      env: { ...process.env, ANSWER: answer },
+      encoding: 'utf8',
+    }).stdout.trim();
+  const deny = JSON.stringify({
+    hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[twice:l-1] no' },
+  });
+  const ctx = JSON.stringify({ hookSpecificOutput: { additionalContext: '[twice:l-1] hint' } });
+  assert.equal(
+    py(deny, "p.pre_tool_call(tool_name='terminal', args={'command': 'x'})"),
+    '{"action": "block", "message": "[twice:l-1] no"}',
+  );
+  assert.equal(py(ctx, "p.transform_tool_result(result='out')"), '"out\\n\\n[twice:l-1] hint"');
+  assert.equal(
+    py(ctx, "p.pre_llm_call(user_message='hi', is_first_turn=True)"),
+    '{"context": "[twice:l-1] hint\\n\\n[twice:l-1] hint"}',
+  );
+  assert.equal(py('not json', "p.pre_tool_call(tool_name='terminal')"), 'null');
+  assert.equal(py('', "p.pre_llm_call(user_message='hi')"), 'null');
 });

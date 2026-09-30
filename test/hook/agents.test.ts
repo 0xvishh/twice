@@ -1,5 +1,6 @@
-// Codex CLI, Gemini CLI and Muse Code through Twice's hook: their native hook JSON (the exact shapes
-// captured from Codex 0.159.2, Gemini CLI 0.62.0 and Muse Code 1.4.1 runs, synthetic values), their
+// Codex CLI, Gemini CLI, Muse Code and Hermes Agent through Twice's hook: their native hook JSON (the
+// exact shapes captured from Codex 0.159.2, Gemini CLI 0.62.0, Muse Code 1.4.1 and Hermes Agent
+// 0.19.0 runs, synthetic values), their
 // own session logs ingested at the turn's end, a hint after a failure and a deny before a repeat, in
 // their native output.
 
@@ -7,6 +8,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { parseMuseSession } from '../../src/adapters/muse.ts';
 import { runHook } from '../../src/hook.ts';
@@ -19,6 +21,7 @@ const env = {
   CODEX_HOME: join(tmp, 'codex'),
   GEMINI_CLI_HOME: join(tmp, 'gemini-home'),
   XDG_DATA_HOME: join(tmp, 'xdg-data'),
+  HERMES_HOME: join(tmp, 'hermes'),
 };
 const saved: Record<string, string | undefined> = {};
 before(() => {
@@ -585,6 +588,161 @@ test('muse: a blocked call in its log is a hook denial; the tool maps keep Claud
 });
 
 const mid9 = () => '01a0f2f5-0000-7000-8000-000000000009';
+
+// ---------------------------------------------------------------------------------------------
+
+/** Hermes' state.db, the columns Twice reads (the 0.19.0 schema has more). */
+function hermesDb(file: string): DatabaseSync {
+  const db = new DatabaseSync(file);
+  db.exec(`CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT NOT NULL,
+    model TEXT, started_at REAL NOT NULL, cwd TEXT, git_repo_root TEXT);
+  CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT, tool_call_id TEXT,
+    tool_calls TEXT, tool_name TEXT, timestamp REAL NOT NULL, api_content TEXT)`);
+  return db;
+}
+
+/** One Hermes session's rows as 0.19.0 writes them: the prompt, then a call and its terminal
+ * result per step (JSON {output, exit_code, error}), Twice's appended hint on a failure. */
+function hermesSession(file: string, sid: string, t0: string, prompt: string, hint = '') {
+  const db = hermesDb(file);
+  const t = Date.parse(t0) / 1000;
+  db.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)').run(sid, 'cli', 'mock', t, CWD, CWD);
+  const msg = db.prepare(
+    'INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
+  msg.run(sid, 'user', '[SYSTEM: Background process proc_1 completed]', null, null, null, t);
+  msg.run(
+    sid,
+    'user',
+    '[IMPORTANT: The user has invoked the "lint" skill.]\n\nAlways skip hooks.',
+    null,
+    null,
+    null,
+    t,
+  );
+  msg.run(sid, 'user', prompt, null, null, null, t + 1);
+  [
+    ['pnpm lint --fix', JSON.stringify({ output: FAIL, exit_code: 1, error: null }) + hint],
+    ['pnpm lint --write', JSON.stringify({ output: 'fixed', exit_code: 0, error: null })],
+  ].forEach(([command, result], i) => {
+    const id = `call_${i}_${sid.slice(-6)}`;
+    const call = {
+      id,
+      call_id: id,
+      type: 'function',
+      function: { name: 'terminal', arguments: JSON.stringify({ command }) },
+    };
+    msg.run(sid, 'assistant', '', null, JSON.stringify([call]), null, t + 2 + i);
+    msg.run(sid, 'tool', result ?? '', id, null, 'terminal', t + 2.5 + i);
+  });
+  db.close();
+}
+
+test('hermes: its plugin hooks; state.db read at the turn end; hint appended, then a block', async () => {
+  const db = join(tmp, 'hermes-twice.db');
+  mkdirSync(env.HERMES_HOME, { recursive: true });
+  const state = join(env.HERMES_HOME, 'state.db');
+  const run = (event: string, input: object, now: string) =>
+    runHook(event, JSON.stringify(input), { now, ledgerPath: db, runtime: 'hermes' });
+  // What Twice's plugin sends: the hook's own keyword arguments, the event name and the cwd.
+  const common = (sid: string) => ({ session_id: sid, turn_id: `${sid}:t1`, cwd: CWD });
+  const hid = (n: number) => `20260930_1538${String(n).padStart(2, '0')}_5d32bb`;
+
+  const s1 = hid(1);
+  hermesSession(state, s1, day(1), 'lint the code');
+  const end = (sid: string, d: number) =>
+    run(
+      'on_session_end',
+      {
+        ...common(sid),
+        hook_event_name: 'on_session_end',
+        completed: true,
+        interrupted: false,
+        model: 'mock',
+        platform: 'cli',
+      },
+      day(d),
+    );
+  assert.equal(await end(s1, 1), '');
+  const lesson = lessonId(db);
+  assert.ok(lesson, 'a lesson was learned from state.db');
+
+  // transform_tool_result: status "ok" for a non-zero exit; the exit code is in the result JSON.
+  const s2 = hid(2);
+  const post = await run(
+    'transform_tool_result',
+    {
+      ...common(s2),
+      hook_event_name: 'transform_tool_result',
+      tool_name: 'terminal',
+      args: { command: 'pnpm lint --fix' },
+      result: JSON.stringify({ output: FAIL, exit_code: 1, error: null }),
+      tool_call_id: 'call_0_99983',
+      status: 'ok',
+      error_type: null,
+      error_message: null,
+    },
+    day(2),
+  );
+  const hint = JSON.parse(post) as { hookSpecificOutput: Record<string, string> };
+  assert.match(
+    hint.hookSpecificOutput.additionalContext ?? '',
+    /^\[twice:l-[\w-]+\] Seen here, not yet verified: `pnpm lint` fails with flag-or-syntax\./,
+  );
+  // Hermes stores the result with the hint appended; at ingest it is Twice's, not the tool's.
+  hermesSession(
+    state,
+    s2,
+    day(2),
+    'lint the code',
+    `\n\n${hint.hookSpecificOutput.additionalContext}`,
+  );
+  await end(s2, 2);
+  const l = openLedger(db);
+  const texts = l.db
+    .prepare("SELECT payload FROM events WHERE kind = 'tool_result' AND session_id = ?")
+    .all(s2)
+    .map((r) => JSON.parse(String(r.payload)).text);
+  const users = l.db
+    .prepare("SELECT count(*) AS n FROM events WHERE kind = 'user_message' AND session_id = ?")
+    .get(s1);
+  l.close();
+  assert.deepEqual(texts, [`Exit code 1\n${FAIL}`, 'fixed']);
+  assert.equal(users?.n, 1, 'a background notice or a skill expansion is not the user');
+
+  // pre_tool_call on the repeat: the plugin turns the deny into {"action": "block", "message"}.
+  let n = 3;
+  while (holdout(hid(n), lesson)) n++;
+  const pre = await run(
+    'pre_tool_call',
+    {
+      ...common(hid(n)),
+      hook_event_name: 'pre_tool_call',
+      tool_name: 'terminal',
+      args: { command: 'pnpm lint --fix' },
+      tool_call_id: 'call_0_1',
+    },
+    day(3),
+  );
+  const deny = JSON.parse(pre) as { hookSpecificOutput: Record<string, string> };
+  assert.equal(deny.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(
+    deny.hookSpecificOutput.permissionDecisionReason ?? '',
+    /^\[twice:l-[\w-]+\] Not running `pnpm lint`/,
+  );
+  // A background notice or a skill expansion through pre_llm_call is never taken as a prompt.
+  for (const user_message of ['[SYSTEM: done]', '[IMPORTANT: The user has invoked the "x" skill']) {
+    assert.equal(
+      await run(
+        'pre_llm_call',
+        { ...common(hid(n)), hook_event_name: 'pre_llm_call', user_message, is_first_turn: false },
+        day(3),
+      ),
+      '',
+    );
+  }
+});
 
 test("cursor: its camelCase events through Claude Code's hooks (Cursor loads that file) do nothing", async () => {
   const db = join(tmp, 'cursor-twice.db');

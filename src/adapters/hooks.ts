@@ -18,6 +18,12 @@
 //   result ({exit_code, terminal_status, output}); a failed call fires PostToolUseFailure with that
 //   JSON as `error`. transcript_path is null: its log is found by session id. Hooks run with the
 //   environment cleared (HOME, PATH, SHELL, TERM, PWD), so only default locations are seen.
+// - Hermes Agent (0.19.0): in-process Python hooks, forwarded by Twice's plugin (src/plugins.ts)
+//   with their own names and keyword arguments: pre_llm_call {user_message, is_first_turn} (the
+//   prompt; the session-start brief rides its first turn), pre_tool_call {tool_name, args,
+//   tool_call_id}, transform_tool_result {…, result} (a terminal result is JSON {output,
+//   exit_code, error}; status stays "ok" for a non-zero exit), on_session_end (each turn's end).
+//   Its log is the session's rows in $HERMES_HOME/state.db.
 // Anything unexpected is undefined: the hook does nothing (fail open).
 
 import {
@@ -33,7 +39,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, join, sep } from 'node:path';
 
-export type HookRuntime = 'claude-code' | 'codex' | 'gemini' | 'muse';
+export type HookRuntime = 'claude-code' | 'codex' | 'gemini' | 'muse' | 'hermes';
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -58,6 +64,21 @@ export const NATIVE_EVENTS: Record<HookRuntime, readonly string[]> = {
     'PostToolUseFailure',
     'Stop',
   ],
+  hermes: [
+    'on_session_start',
+    'pre_llm_call',
+    'pre_tool_call',
+    'transform_tool_result',
+    'on_session_end',
+  ],
+};
+
+const HERMES_EVENTS: Record<string, string> = {
+  on_session_start: 'SessionStart',
+  pre_llm_call: 'UserPromptSubmit',
+  pre_tool_call: 'PreToolUse',
+  transform_tool_result: 'PostToolUse',
+  on_session_end: 'Stop',
 };
 
 const GEMINI_EVENTS: Record<string, string> = {
@@ -74,6 +95,8 @@ export const codexSessions = () =>
 export const geminiTmp = () => join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'tmp');
 export const museSessions = () =>
   join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'muse', 'sessions');
+
+export const hermesHome = () => process.env.HERMES_HOME ?? join(homedir(), '.hermes');
 
 const SESSION_ID = /^[\w-]{8,128}$/;
 /** How far back a Muse session's day directory is looked for. */
@@ -102,15 +125,17 @@ function museLogOf(sid: string): string | undefined {
 /** The runtime's own session log for this session, resolved, or undefined (hook input is not
  * trusted: only a file of the right name under the runtime's own directory is read). Codex:
  * `<sessions>/…/rollout-<ts>-<session_id>.jsonl`. Gemini: `<tmp>/<project>/chats/session-<ts>-
- * <first 8 of session_id>.jsonl`. Muse Code: by session id alone (above). */
+ * <first 8 of session_id>.jsonl`. Muse Code: by session id alone (above). Hermes: its state.db,
+ * whose rows for this session id are read. */
 export function sessionLogOf(
-  rt: 'codex' | 'gemini' | 'muse',
+  rt: 'codex' | 'gemini' | 'muse' | 'hermes',
   path: string,
   sid: unknown,
 ): string | undefined {
   try {
     if (typeof sid !== 'string' || !SESSION_ID.test(sid)) return undefined;
     if (rt === 'muse') return museLogOf(sid);
+    if (rt === 'hermes') return realpathSync(join(hermesHome(), 'state.db'));
     const file = realpathSync(path);
     const root = realpathSync(rt === 'codex' ? codexSessions() : geminiTmp()) + sep;
     const name = basename(file);
@@ -357,6 +382,67 @@ export function museOutput(
   return { text: r.exit_code !== 0 ? `Exit code ${r.exit_code}\n${out}` : out, isError };
 }
 
+// Hermes Agent tools and results, shared with its log adapter (src/adapters/hermes.ts).
+
+/** A Hermes tool call as the Claude Code tool it is. */
+export function hermesTool(name: string, args: Json): [string, Json] {
+  const path = ostr(args.path);
+  const file = path === undefined ? {} : { file_path: path };
+  switch (name) {
+    case 'terminal':
+      return ['Bash', { command: ostr(args.command) ?? '' }];
+    case 'read_file':
+      return ['Read', file];
+    case 'write_file':
+      return ['Write', { ...file, content: ostr(args.content) ?? '' }];
+    case 'patch':
+      return args.mode === 'replace'
+        ? [
+            'Edit',
+            {
+              ...file,
+              old_string: ostr(args.old_string) ?? '',
+              new_string: ostr(args.new_string) ?? '',
+            },
+          ]
+        : [name, args];
+    case 'search_files':
+      return ['Grep', args];
+    case 'web_search':
+      return ['WebSearch', args];
+  }
+  return [name, args];
+}
+
+/** What Hermes puts in the user's place: a background process's completion notice (`[SYSTEM: …`)
+ * and a skill command's expansion (`[IMPORTANT: The user has invoked the "…" skill …`, the skill's
+ * text, which the agent may have written). Neither is the user's. */
+export const HERMES_NOTICE = /^\s*\[(?:SYSTEM|IMPORTANT):/;
+
+/** Twice's context, appended by its Hermes plugin to a result the model sees (and Hermes stores). */
+const HERMES_APPENDED = /\n\n\[twice:[\s\S]*$/;
+
+/** A Hermes result: a terminal call's JSON ({output, exit_code, error}) leads with `Exit code N` when
+ * non-zero, as in Claude Code; a tool's `{"error": …}` is a failure; Twice's appended context is
+ * not the tool's. */
+export function hermesOutput(raw: string, failed: boolean): { text: string; isError: boolean } {
+  const text = raw.replace(HERMES_APPENDED, '');
+  let r: unknown;
+  try {
+    r = text.trimStart().startsWith('{') ? JSON.parse(text) : undefined;
+  } catch {
+    r = undefined;
+  }
+  if (!isObj(r)) return { text, isError: failed };
+  if (typeof r.exit_code === 'number') {
+    const out = str(r.output);
+    const code = r.exit_code;
+    return { text: code !== 0 ? `Exit code ${code}\n${out}` : out, isError: failed || code !== 0 };
+  }
+  const error = typeof r.error === 'string' ? r.error : '';
+  return error ? { text: error, isError: true } : { text, isError: failed };
+}
+
 const INJECTED_CONTEXT = /<hook_context>[\s\S]*?<\/hook_context>\s*/g;
 /** A call id for Gemini's id-less calls: FNV-1a twice over the call (the PreToolUse fast path
  * loads no node:crypto). */
@@ -409,6 +495,28 @@ export function toCanonical(rt: HookRuntime, event: string, input: Json): Json |
     if (!res.isError) return { ...out, tool_response: res.text };
     const { tool_response: _, ...rest } = out;
     return { ...rest, hook_event_name: 'PostToolUseFailure', error: res.text, is_interrupt: false };
+  }
+  if (rt === 'hermes') {
+    const name = HERMES_EVENTS[event];
+    if (!name) return undefined;
+    const out: Json = { ...input, hook_event_name: name };
+    if (name === 'UserPromptSubmit') {
+      const prompt = str(input.user_message);
+      // Hermes' own messages in the user's place: not the user.
+      if (HERMES_NOTICE.test(prompt)) return undefined;
+      return { ...out, prompt };
+    }
+    if (name !== 'PreToolUse' && name !== 'PostToolUse') return out;
+    const [tool, mapped] = hermesTool(str(input.tool_name), isObj(input.args) ? input.args : {});
+    Object.assign(out, {
+      tool_name: tool,
+      tool_input: mapped,
+      tool_use_id: str(input.tool_call_id),
+    });
+    if (name === 'PreToolUse') return out;
+    const res = hermesOutput(str(input.result), input.status === 'error');
+    if (!res.isError) return { ...out, tool_response: res.text };
+    return { ...out, hook_event_name: 'PostToolUseFailure', error: res.text, is_interrupt: false };
   }
   const name = GEMINI_EVENTS[event];
   if (!name) return undefined;

@@ -1,7 +1,8 @@
 // `twice install` / `twice uninstall`: merge Twice's hook entries into a coding agent's user hook
 // config and take them out again: Claude Code (~/.claude/settings.json), Codex (~/.codex/hooks.json,
 // the same shape), Gemini CLI (~/.gemini/settings.json) or Muse Code (~/.config/muse/settings.json,
-// the same shape, with the schema_version it requires). Only Twice's own entries are touched, found by
+// the same shape, with the schema_version it requires); for Hermes Agent, whose hooks are Python,
+// Twice's plugin directory ($HERMES_HOME/plugins/twice). Only Twice's own entries are touched, found by
 // their command string; every other setting and hook stays as it was. Idempotent; the file is
 // backed up before any write.
 
@@ -9,6 +10,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -19,7 +21,8 @@ import {
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type HookRuntime, NATIVE_EVENTS } from './adapters/hooks.ts';
+import { type HookRuntime, hermesHome, NATIVE_EVENTS } from './adapters/hooks.ts';
+import { hermesPlugin, PLUGIN_MARKER } from './plugins.ts';
 
 /** Seconds; the hook itself fails open well before this. */
 const TIMEOUT_S = 5;
@@ -37,6 +40,7 @@ export function defaultSettingsPath(agent: HookRuntime = 'claude-code'): string 
   if (agent === 'gemini') {
     return join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'settings.json');
   }
+  if (agent === 'hermes') return join(hermesHome(), 'plugins', 'twice');
   if (agent === 'muse') {
     return join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'muse', 'settings.json');
   }
@@ -186,6 +190,47 @@ export function apply(p: Plan, stamp: string): string | undefined {
   return backup;
 }
 
+/** A plugin directory of Twice's (an agent whose hooks are in-process code): written whole, or
+ * removed; a directory there that isn't Twice's is never touched. */
+function pluginCommand(
+  mode: 'install' | 'uninstall',
+  dir: string,
+  files: Record<string, string>,
+  dryRun: boolean | undefined,
+  enable: string,
+): string {
+  const main = join(dir, '__init__.py');
+  const ours = existsSync(main) && readFileSync(main, 'utf8').includes(PLUGIN_MARKER);
+  if (existsSync(dir) && !ours)
+    throw new Error(`${dir} exists and is not Twice's (nothing was changed)`);
+  const same =
+    ours &&
+    Object.entries(files).every(([f, t]) => {
+      try {
+        return readFileSync(join(dir, f), 'utf8') === t;
+      } catch {
+        return false;
+      }
+    });
+  if (mode === 'install' && same) return `Twice is already installed in ${dir}; nothing changed.`;
+  if (mode === 'uninstall' && !ours) return `No Twice plugin at ${dir}; nothing changed.`;
+  const verb = mode === 'install' ? 'Would write' : 'Would remove';
+  if (dryRun)
+    return `${verb} ${dir} (${Object.keys(files).join(', ')})\n(dry run: nothing written)`;
+  if (mode === 'uninstall') {
+    rmSync(dir, { recursive: true, force: true });
+    return `Removed ${dir}.\nUndo: \`twice install --agent hermes\``;
+  }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  for (const [f, t] of Object.entries(files)) writeFileSync(join(dir, f), t, { mode: 0o600 });
+  return [
+    `Wrote ${dir} (${Object.keys(files).join(', ')}).`,
+    `Enable it: \`${enable}\` (the agent loads a plugin only once it is enabled).`,
+    'Undo: `twice uninstall --agent hermes`',
+    'Twice learns at the end of each turn; `twice report` shows what agents did with it.',
+  ].join('\n');
+}
+
 /** The CLI's install / uninstall: prints exactly what changed and how to undo it. */
 export function installCommand(
   mode: 'install' | 'uninstall',
@@ -195,6 +240,17 @@ export function installCommand(
   const agent = opts.agent ?? 'claude-code';
   if (mode === 'install' && !existsSync(hook)) {
     throw new Error(`${hook} is missing: run \`pnpm build\` first, then \`twice install\` again`);
+  }
+  if (agent === 'hermes') {
+    const command = [stableNode(), '--disable-warning=ExperimentalWarning', hook];
+    const dir = opts.settings ?? defaultSettingsPath(agent);
+    return pluginCommand(
+      mode,
+      dir,
+      hermesPlugin(command),
+      opts.dryRun,
+      'hermes plugins enable twice',
+    );
   }
   const p = plan(opts.settings ?? defaultSettingsPath(agent), mode, hook, agent);
   const { path } = p;

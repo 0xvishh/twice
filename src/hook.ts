@@ -72,7 +72,7 @@ export async function runHook(
     ledgerPath?: string;
     projects?: string;
     detach?: boolean;
-    /** Whose hook this is (default claude-code): Codex, Gemini CLI and Muse Code speak their own JSON. */
+    /** Whose hook this is (default claude-code): the other agents speak their own JSON. */
     runtime?: HookRuntime;
   } = {},
 ): Promise<string> {
@@ -110,7 +110,7 @@ export async function runHook(
       let later = false;
       try {
         ledger = openLedger(path, BUSY_MS);
-        if (file) await ingestLog(ledger, rt, file, now);
+        if (file) await ingestLog(ledger, rt, file, now, String(input.session_id));
       } catch (e) {
         if (!opts.detach || !/locked|busy/i.test(String((e as Error).message))) throw e;
         later = true;
@@ -266,7 +266,8 @@ export async function ingestSession(
 }
 
 /** A session's log through its runtime's adapter: Claude Code by tail (a cursor per file, its
- * subagents too); a Codex rollout, a Gemini CLI or a Muse Code session whole (its meta line keys the rest;
+ * subagents too); a Codex rollout, a Gemini CLI or a Muse Code session whole; Hermes' rows of the
+ * session from its state.db (its meta line keys the rest;
  * canonical ids dedupe what an earlier Stop stored). ponytail: whole-file re-reads, up to
  * LOG_BYTES; a cursor with the meta line kept once long sessions make Stop slow. */
 export async function ingestLog(
@@ -274,8 +275,13 @@ export async function ingestLog(
   rt: HookRuntime,
   file: string,
   now: string,
+  sid = '',
 ): Promise<number> {
   if (rt === 'claude-code') return ingestSession(ledger, file, now);
+  if (rt === 'hermes') {
+    const { parseHermesDb } = await import('./adapters/hermes.ts');
+    return ledger.append(parseHermesDb(file, sid).events, { now });
+  }
   const text = tailOf(file, LOG_BYTES);
   if (!text || Buffer.byteLength(text) >= LOG_BYTES) return 0;
   const { events } =
@@ -365,7 +371,7 @@ export async function deriveNow(ledger: Ledger, path: string): Promise<void> {
 
 /** The runtime a hook command names after its event (`hook PreToolUse codex`); default Claude Code. */
 const runtimeOf = (s: string | undefined): HookRuntime =>
-  s === 'codex' || s === 'gemini' || s === 'muse' ? s : 'claude-code';
+  s === 'codex' || s === 'gemini' || s === 'muse' || s === 'hermes' ? s : 'claude-code';
 
 export async function main(argv: string[]): Promise<void> {
   // Nothing reaches stderr: Claude Code would show it, and a hook must never get in the way.
@@ -385,7 +391,10 @@ export async function main(argv: string[]): Promise<void> {
       : rt === 'claude-code'
         ? transcriptOf(projects, argv[2], argv[3])
         : sessionLogOf(rt, argv[2], argv[3]);
-    await (file ? ingestLog(ledger, rt, file, new Date().toISOString()) : Promise.resolve(0))
+    await (file
+      ? ingestLog(ledger, rt, file, new Date().toISOString(), argv[3])
+      : Promise.resolve(0)
+    )
       .then(() => deriveNow(ledger, argv[1] ?? ''))
       .finally(() => ledger.close());
     return quit();

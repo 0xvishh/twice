@@ -11,6 +11,7 @@ import {
 } from './adapters/claude-code.ts';
 import { defaultCodexRoot, findRollouts, parseRollout } from './adapters/codex.ts';
 import { defaultGeminiRoot, findGeminiSessions, parseGeminiSession } from './adapters/gemini.ts';
+import { defaultHermesDb, findHermesDbs, parseHermesDb } from './adapters/hermes.ts';
 import type { HookRuntime } from './adapters/hooks.ts';
 import { defaultMuseRoot, findMuseSessions, parseMuseSession } from './adapters/muse.ts';
 import { type GovKind, govern, lessons, Refused, status, teach } from './commands/govern.ts';
@@ -44,7 +45,7 @@ Usage: twice <command> [options]
 
 Commands:
   scan                 report repeated failures and fixes (read-only, nothing is stored)
-  ingest               backfill Claude Code, Codex, Gemini CLI and Muse Code logs into the ledger ($TWICE_HOME/twice.db)
+  ingest               backfill Claude Code, Codex, Gemini CLI, Muse Code and Hermes logs into the ledger ($TWICE_HOME/twice.db)
   rebuild              drop everything derived and derive it again from the ledger
   stats                counts of events, sessions, episodes and incidents
   status               the db, counts by state, hooks, last ingest, real compliance
@@ -60,7 +61,7 @@ Commands:
   proxy -- <cmd…>      run an MCP server behind Twice: its tool calls are gated and observed
   bench                Learning Lab: no memory vs conventional memory vs Twice, same seeds
   demo                 a narrated, seeded Learning Lab run through the real pipeline (~1 s)
-  install              add Twice's hooks to Claude Code (--agent codex|gemini|muse: those); needs pnpm build
+  install              add Twice's hooks to Claude Code (--agent codex|gemini|muse|hermes: those); needs pnpm build
   uninstall            remove Twice's hooks from the agent's hook config
   report               real compliance: what agents did with what Twice told them
 
@@ -81,7 +82,7 @@ Options:
   --without-declared   bench: the world without the checks its operator declares (ablation)
   --compliance <c>     bench: equal | realistic (default: equal)
   --steer <p>          bench: override how often agents follow a deny (preset: 0.95)
-  --agent <a>          install/uninstall: claude-code (default), codex, gemini or muse
+  --agent <a>          install/uninstall: claude-code (default), codex, gemini, muse or hermes
   --settings <file>    install/uninstall: the hook config file to change (default: the agent's own)
   --dry-run            install/uninstall: print what would change, write nothing
   --yes                teach without a terminal (recorded as a candidate, not as you)
@@ -204,9 +205,9 @@ if (values.version) {
     console.log(
       installCommand(cmd, {
         dryRun: values['dry-run'],
-        agent: ['claude-code', 'codex', 'gemini', 'muse'].includes(values.agent)
+        agent: ['claude-code', 'codex', 'gemini', 'muse', 'hermes'].includes(values.agent)
           ? (values.agent as HookRuntime)
-          : fail('--agent must be claude-code, codex, gemini or muse'),
+          : fail('--agent must be claude-code, codex, gemini, muse or hermes'),
         ...(values.settings ? { settings: values.settings } : {}),
       }),
     );
@@ -368,7 +369,7 @@ if (values.version) {
   }
 }
 
-/** Backfill Claude Code, Codex, Gemini CLI and Muse Code logs: one transaction per file; the ledger dedupes by
+/** Backfill Claude Code, Codex, Gemini CLI, Muse Code and Hermes Agent logs: one transaction per file; the ledger dedupes by
  * canonical id. A missing root is skipped; all missing is an error. */
 async function ingest(ledger: Ledger, root: string): Promise<{ files: number; added: number }> {
   const seen = new Set<string>();
@@ -379,9 +380,10 @@ async function ingest(ledger: Ledger, root: string): Promise<{ files: number; ad
   const codex = await findRollouts(defaultCodexRoot()).catch(missing);
   const gemini = await findGeminiSessions(defaultGeminiRoot()).catch(missing);
   const muse = await findMuseSessions(defaultMuseRoot()).catch(missing);
-  if (!cc.length && !codex.length && !gemini.length && !muse.length) {
+  const hermes = await findHermesDbs();
+  if (!cc.length && !codex.length && !gemini.length && !muse.length && !hermes.length) {
     fail(
-      `no transcripts found at ${root}, ${defaultCodexRoot()}, ${defaultGeminiRoot()} or ${defaultMuseRoot()}`,
+      `no transcripts found at ${root}, ${defaultCodexRoot()}, ${defaultGeminiRoot()}, ${defaultMuseRoot()} or ${defaultHermesDb()}`,
     );
   }
   let added = 0;
@@ -396,7 +398,10 @@ async function ingest(ledger: Ledger, root: string): Promise<{ files: number; ad
       added += ledger.append(parse(file, await readFile(file, 'utf8'), seen).events, { now });
     }
   }
-  return { files: cc.length + codex.length + gemini.length + muse.length, added };
+  for (const file of hermes) {
+    added += ledger.append(parseHermesDb(file, undefined, seen).events, { now });
+  }
+  return { files: cc.length + codex.length + gemini.length + muse.length + hermes.length, added };
 }
 
 function renderStats(s: Stats): string {
