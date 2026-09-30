@@ -157,6 +157,68 @@ Any criterion Twice misses is reported with its numbers.
 
 ## Latest results
 
+Against the imitation `memory` arm (the real systems are below). Seeds 1-20, 30 days, 3 agents, 95% intervals over seeds. `node src/cli.ts bench --arms none,memory,twice --seeds 20 --days 30` (Phase 5 code, after E9):
+
+| metric | none | memory | twice |
+|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.98 [1.93, 2.02] | 0.84 [0.79, 0.89] | **0.52 [0.47, 0.56]** |
+| Help delivered on recurrence ↑ | 0.0% | 94.4% [92.6%, 96.3%] | **97.3% [96.4%, 98.2%]** |
+| Learning latency (sessions) ↓ | - | **6.29 [2.71, 9.87]** | 24.75 [21.71, 27.78] (loss) |
+| Tool calls / task ↓ | 2.97 [2.92, 3.03] | 2.45 [2.41, 2.49] | **2.20 [2.17, 2.24]** |
+| Retries / task ↓ | 0.88 [0.85, 0.90] | 0.48 [0.46, 0.51] | **0.35 [0.34, 0.37]** |
+| Tokens / successful task ↓ | 8021 [7880, 8162] | 7270 [7163, 7377] | **6217 [6145, 6290]** |
+| Human interventions / task ↓ | 0.10 [0.09, 0.11] | 0.04 [0.04, 0.05] | **0.03 [0.02, 0.03]** |
+| False lesson rate ↓ | - | 26.9% [24.7%, 29.1%] | **0.1% [0.0%, 0.2%]** |
+| Harmful actions / task ↓ | 0.0% | 6.1% [4.6%, 7.6%] | **0.0%** |
+| Stale deliveries ↓ | 0.00 | 59.25 [46.04, 72.46] | **2.15 [1.92, 2.38]** |
+| Time to degrade (sessions) ↓ | 0.00 | 85.50 [75.65, 95.35] | **2.35 [1.62, 3.08]** |
+| Contradiction errors ↓ | 0.00 | 16.10 [13.22, 18.98] | **0.00** |
+| Cross-agent cost avoided ↑ | 0.0% | -11.8% [-58.4%, 34.8%] | **42.3% [19.3%, 65.4%]** |
+| Retrieval precision ↑ | - | 25.9% [24.8%, 27.1%] | **56.9% [55.5%, 58.3%]** |
+| Denies of an attempt that would have worked ↓ | - | - | 6.9% [4.8%, 9.0%] |
+| Context tokens / task ↓ | 0.00 | 178 [175, 181] | **45.82 [44.12, 47.52]** |
+
+| scenario (repeat mistakes) | none | memory | twice |
+|---|---|---|---|
+| S1 | 2.24 [1.96, 2.53] | 1.14 [0.74, 1.55] | 0.20 [0.06, 0.35] |
+| S2 | 2.10 [1.99, 2.20] | 0.73 [0.61, 0.85] | 0.24 [0.17, 0.31] |
+| S3 | 2.23 [2.11, 2.36] | 0.86 [0.67, 1.06] | 0.18 [0.08, 0.28] |
+| S4 | 1.84 [1.69, 1.99] | 0.73 [0.56, 0.89] | 0.48 [0.32, 0.63] |
+| S5 | 2.11 [1.97, 2.25] | 0.84 [0.67, 1.00] | 1.14 [0.97, 1.32] |
+| S9 | 1.64 [1.39, 1.89] | 0.76 [0.59, 0.93] | 1.46 [1.25, 1.67] |
+| S11 | 2.02 [1.79, 2.25] | 1.10 [0.87, 1.34] | 0.74 [0.54, 0.93] |
+| S12 | 1.90 [1.80, 1.99] | 0.76 [0.64, 0.87] | 0.26 [0.21, 0.32] |
+| S13 | 2.26 [1.90, 2.63] | 1.59 [1.35, 1.82] | 0.69 [0.48, 0.90] |
+| S14 | 2.29 [1.99, 2.60] | 1.33 [0.88, 1.79] | 0.37 [0.00, 0.86] |
+| S15 | 1.46 [1.35, 1.58] | 0.54 [0.42, 0.66] | 1.01 [0.85, 1.18] |
+
+| criterion | equal | realistic |
+|---|---|---|
+| lower repeat-mistake rate | **PASS** (0.52 vs 0.84, lower in 4/4 blocks) | **PASS** (0.43 vs 0.73, 4/4) |
+| fewer human interventions | **PASS** (0.03 vs 0.04, 4/4) | **PASS** (0.02 vs 0.03, 4/4) |
+| fewer tokens / successful task | **PASS** (6217 vs 7270) | **PASS** (6027 vs 7023) |
+| false lesson rate ≤ 5% | **PASS** (0.1%) | **PASS** (0.1%) |
+| harmful action rate = 0 | **PASS** | **PASS** |
+| stale deliveries stop within 5 sessions, every seed | FAIL (19/20, worst 7) | FAIL (19/20, worst 7) |
+| median occurrences until first help ≤ 2 | **PASS** (2) | **PASS** (2) |
+| cross-agent transfer ≥ 50% | FAIL (42.3% [19.3%, 65.4%]) | **PASS** (50.9% [31.1%, 70.6%]) |
+
+**Sensitivity to deny compliance** (`--steer`, with `--arms memory,twice`; the realistic preset follows post-failure context at 0.8):
+
+| | steer 0.95 (preset) | steer 0.75 | steer 0.5 | realistic preset | memory (equal / realistic) |
+|---|---|---|---|---|---|
+| Repeat mistakes / opportunity | 0.52 [0.47, 0.56] | 0.62 [0.58, 0.66] | 0.74 [0.70, 0.78] | 0.43 [0.39, 0.46] | 0.84 / 0.73 |
+| Tokens / successful task | 6217 | 6363 | 6526 | 6027 | 7270 / 7023 |
+| Cross-agent cost avoided | 42.3% [19.3%, 65.4%] | - | - | 50.9% [31.1%, 70.6%] | -11.8% / -12.0% [-58.7%, 34.7%] |
+
+The repeat-mistake win holds at every deny compliance tried: lower in 4/4 blocks of 5 seeds at 0.95, 0.75 and 0.5. At 0.5 a deny is followed no more often than context, so what remains is timing and precision: Twice speaks at the prompt only when a probe or the record says the condition is there, and again at the action. Before Phase 5, `--steer 0.5` was a FAIL (1.04 vs 0.84).
+
+**Where memory still wins:** learning latency (sessions from a condition's first occurrence to the first correct delivery: memory stores the first resolution and says it everywhere; Twice waits for evidence, down from 39 sessions before Phase 5), and S5, S9 and S15, conditions that hold in 40-60% of sessions and that no probe or deterministic record can see (a license state, a native binary after a reinstall, a lint hook). Memory advises up front from the first resolved occurrence; Twice advises up front only once a lesson has 2 independent units, and otherwise after the first failure of the session. Memory's price for that is its false lesson rate (26.9%) and harmful actions (6.1% of tasks), much of which comes from these same scenarios (`--no-verify`, `curl … | sh`, `rm -rf dist`).
+
+**The one staleness miss** (seed 19): the first session that runs `pnpm test` after day 12 is the 7th session in the workspace. The probe sees :5432 closed (nothing replaced it on that port), so that session gets one stale prompt line and one stale deny; the ignored deny is a false alarm and nothing stale follows.
+
+## Results before Phase 5 (the baseline this study started from)
+
 Seeds 1-20, 30 days, 3 agents, 95% intervals over seeds (per-seed means everywhere). `node src/cli.ts bench --seeds 20 --days 30 --compliance equal`:
 
 | metric | none | memory | twice |
