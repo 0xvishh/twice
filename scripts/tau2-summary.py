@@ -17,8 +17,8 @@ from statistics import mean, stdev
 
 d = sys.argv[1] if len(sys.argv) > 1 else "lab-tapes-tau2"
 runs = {}
-for f in sorted(glob.glob(os.path.join(d, "results-*.json"))):
-    for r in json.load(open(f)):
+for f in sorted(glob.glob(os.path.join(d, "results-*.jsonl"))):
+    for r in (json.loads(x) for x in open(f) if x.strip()):
         runs.setdefault(r["arm"], []).append(r)
 
 

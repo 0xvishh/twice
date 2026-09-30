@@ -3,8 +3,9 @@
 // the last test fails for a tape directory with no entry.
 
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { runBench } from '../../src/lab/bench.ts';
 import { EXTERNAL_FACTORIES, type ExternalArm, tapedClients } from '../../src/lab/external.ts';
@@ -47,12 +48,9 @@ for (const [dir, arms] of Object.entries(PINNED)) {
 }
 
 test('every committed tape directory is pinned above', () => {
-  const found: string[] = [];
-  const walk = (d: string) => {
-    if (existsSync(join(ROOT, d, 'run.json'))) found.push(d);
-    for (const e of readdirSync(join(ROOT, d), { withFileTypes: true }))
-      if (e.isDirectory()) walk(join(d, e.name));
-  };
-  for (const e of readdirSync(ROOT)) if (/^lab-tapes/.test(e)) walk(e);
+  const found = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n')
+    .filter((f) => /^lab-tapes[^/]*\/.*run\.json$/.test(f))
+    .map((f) => dirname(f));
   assert.deepEqual(found.sort(), Object.keys(PINNED).sort());
 });

@@ -122,6 +122,10 @@ def completion(model, messages, tools=None, tool_choice=None, **kw):
         with open(TAPE, "a") as f:
             f.write(json.dumps({"key": key, "reply": tape[key]}) + "\n")
     text = tape[key]
+    # a reply wrapped in a code fence (the NL-assertion judge asks for bare JSON)
+    fenced = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", text, re.S)
+    if fenced:
+        text = fenced.group(1)
     msg = {"role": "assistant", "content": text.strip()}
     if tools:
         m = re.search(r"\{.*\}", text, re.S)
@@ -233,6 +237,8 @@ sidecar = subprocess.Popen(
 sidecar.stdout.readline()
 
 results = []
+OUT = opts.out or os.path.join(opts.tapes, f"results-{opts.arm}-order{opts.order}.jsonl")
+open(OUT, "w").close()
 
 
 def run(phase, task, trial, frozen):
@@ -246,6 +252,8 @@ def run(phase, task, trial, frozen):
     results.append({"arm": opts.arm, "phase": phase, "task": task.id, "trial": trial, "reward": reward,
                     "messages": len(sim.messages)})
     print(json.dumps(results[-1]), flush=True)
+    with open(OUT, "a") as f:
+        f.write(json.dumps(results[-1]) + "\n")
 
 
 try:
@@ -257,5 +265,3 @@ try:
             run("eval", t, trial, frozen=True)
 finally:
     sidecar.terminate()
-    out = opts.out or os.path.join(opts.tapes, f"results-{opts.arm}-order{opts.order}.json")
-    json.dump(results, open(out, "w"), indent=1)
