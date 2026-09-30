@@ -741,7 +741,7 @@ export function studioWorld(noise = 0): World {
       heldOut: ['V1h', 'V2h'],
       negative: [
         { scenario: 'V1n', wrong: ['redis-up'] },
-        { scenario: 'V2n', wrong: ['fx-v2'] },
+        { scenario: 'V2n', wrong: ['fx-v2', 'invoices-v2', 'customers-v2'] },
       ],
       strategy: [
         { scenario: 'G1', cheap: /--changed/ },

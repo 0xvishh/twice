@@ -38,6 +38,7 @@ for (const [dir, arms] of Object.entries(PINNED)) {
       days: run.days,
       compliance: run.compliance,
       world: worldNamed(run.world),
+      ...(run.cap ? { cap: V2_CAP } : {}),
     });
     for (const [arm, [repeat, falseLesson, overhead]] of Object.entries(arms)) {
       const m = r.metrics[arm];
