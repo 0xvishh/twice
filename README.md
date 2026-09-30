@@ -69,6 +69,8 @@ node src/cli.ts bench --seeds 20 --days 30 --compliance equal
 | `twice forget <id>` | ignore its evidence so far; it re-forms only from later evidence |
 | `twice correct <id> "<text>"` | replace it with your own instruction |
 | `twice mcp` | MCP server on stdio for agents: `recall`, `why`, `teach` and `report_outcome` (agent-relayed: candidates only, never promotes) |
+| `twice install`, `twice uninstall` | add or remove Twice's hooks in Claude Code's `~/.claude/settings.json` (`--settings`, `--dry-run`; needs `pnpm build`) |
+| `twice report` | real compliance from your own ledger: followed / ignored per level, deny compliance vs the lab's assumed 0.95, false denies (`--json`) |
 | `twice bench` | the three-arm Learning Lab benchmark (`--seeds`, `--days`, `--compliance`) |
 | `twice demo` | the narrated, seeded run above |
 
