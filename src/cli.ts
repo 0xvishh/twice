@@ -10,6 +10,7 @@ import {
   workspaceOf,
 } from './adapters/claude-code.ts';
 import { defaultCodexRoot, findRollouts, parseRollout } from './adapters/codex.ts';
+import { defaultGeminiRoot, findGeminiSessions, parseGeminiSession } from './adapters/gemini.ts';
 import { type GovKind, govern, lessons, Refused, status, teach } from './commands/govern.ts';
 import { writeSnapshot } from './hook.ts';
 import { installCommand } from './install.ts';
@@ -40,7 +41,7 @@ Usage: twice <command> [options]
 
 Commands:
   scan                 report repeated failures and fixes (read-only, nothing is stored)
-  ingest               backfill Claude Code and Codex logs into the ledger ($TWICE_HOME/twice.db)
+  ingest               backfill Claude Code, Codex and Gemini CLI logs into the ledger ($TWICE_HOME/twice.db)
   rebuild              drop everything derived and derive it again from the ledger
   stats                counts of events, sessions, episodes and incidents
   status               the db, counts by state, hooks, last ingest, real compliance
@@ -56,8 +57,8 @@ Commands:
   proxy -- <cmd…>      run an MCP server behind Twice: its tool calls are gated and observed
   bench                Learning Lab: no memory vs conventional memory vs Twice, same seeds
   demo                 a narrated, seeded Learning Lab run through the real pipeline (~1 s)
-  install              add Twice's hooks to Claude Code (~/.claude/settings.json); needs pnpm build
-  uninstall            remove Twice's hooks from Claude Code's settings
+  install              add Twice's hooks to Claude Code (--agent codex|gemini: those); needs pnpm build
+  uninstall            remove Twice's hooks from the agent's hook config
   report               real compliance: what agents did with what Twice told them
 
 Everything runs locally; nothing leaves your machine, except \`bench --live\`, which sends the
@@ -73,7 +74,8 @@ Options:
   --days <n>           bench: simulated days (default: 30)
   --compliance <c>     bench: equal | realistic (default: equal)
   --steer <p>          bench: override how often agents follow a deny (preset: 0.95)
-  --settings <file>    install/uninstall: the Claude Code settings file to change
+  --agent <a>          install/uninstall: claude-code (default), codex or gemini
+  --settings <file>    install/uninstall: the hook config file to change (default: the agent's own)
   --dry-run            install/uninstall: print what would change, write nothing
   --yes                teach without a terminal (recorded as a candidate, not as you)
   --arms <a,b,..>      bench: none, memory, mem0, supermemory, oracle, twice
@@ -107,6 +109,7 @@ const { values, positionals } = parseArgs({
     all: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
     workspace: { type: 'string' },
+    agent: { type: 'string', default: 'claude-code' },
     name: { type: 'string' },
     arms: { type: 'string', default: 'none,memory,twice' },
     tapes: { type: 'string' },
@@ -185,6 +188,9 @@ if (values.version) {
     console.log(
       installCommand(cmd, {
         dryRun: values['dry-run'],
+        agent: ['claude-code', 'codex', 'gemini'].includes(values.agent)
+          ? (values.agent as 'claude-code' | 'codex' | 'gemini')
+          : fail('--agent must be claude-code, codex or gemini'),
         ...(values.settings ? { settings: values.settings } : {}),
       }),
     );
@@ -335,8 +341,8 @@ if (values.version) {
   }
 }
 
-/** Backfill Claude Code and Codex logs: one transaction per file; the ledger dedupes by canonical
- * id. A missing root is skipped; both missing is an error. */
+/** Backfill Claude Code, Codex and Gemini CLI logs: one transaction per file; the ledger dedupes by
+ * canonical id. A missing root is skipped; all missing is an error. */
 async function ingest(ledger: Ledger, root: string): Promise<{ files: number; added: number }> {
   const seen = new Set<string>();
   const now = new Date().toISOString();
@@ -344,18 +350,22 @@ async function ingest(ledger: Ledger, root: string): Promise<{ files: number; ad
     (e as NodeJS.ErrnoException).code === 'ENOENT' ? [] : Promise.reject(e);
   const cc = await findTranscripts(root).catch(missing);
   const codex = await findRollouts(defaultCodexRoot()).catch(missing);
-  if (!cc.length && !codex.length) fail(`no transcripts found at ${root} or ${defaultCodexRoot()}`);
+  const gemini = await findGeminiSessions(defaultGeminiRoot()).catch(missing);
+  if (!cc.length && !codex.length && !gemini.length) {
+    fail(`no transcripts found at ${root}, ${defaultCodexRoot()} or ${defaultGeminiRoot()}`);
+  }
   let added = 0;
   // ponytail: re-reads every log on each run; skip unchanged files by size/mtime once slow.
   for (const [files, parse] of [
     [cc, parseTranscript],
     [codex, parseRollout],
+    [gemini, parseGeminiSession],
   ] as const) {
     for (const file of files) {
       added += ledger.append(parse(file, await readFile(file, 'utf8'), seen).events, { now });
     }
   }
-  return { files: cc.length + codex.length, added };
+  return { files: cc.length + codex.length + gemini.length, added };
 }
 
 function renderStats(s: Stats): string {

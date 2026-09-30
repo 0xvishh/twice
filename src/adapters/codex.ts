@@ -1,21 +1,23 @@
 // Codex CLI adapter: finds rollout logs and normalizes them into canonical v2 events, so a lesson
 // learned in Claude Code matches the same situation in Codex (same features, same action keys).
 //
-// Format ASSUMED, not verified against official docs (they were not reachable); parsed tolerantly,
-// unknown line and item types ignored:
+// Format VERIFIED on Codex CLI 0.159.2 (real `codex exec` runs against a local mock model; see
+// docs/ARCHITECTURE.md "Hooks (Codex)"), older shapes kept; unknown line and item types ignored:
 // - $CODEX_HOME (default ~/.codex)/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl, append-only.
-// - Line = {timestamp, type, payload}. type session_meta: payload {id, cwd, cli_version, model?};
-//   turn_context: payload {cwd, model}; response_item: payload is an item (below); event_msg:
-//   payload {type: token_count {info.last_token_usage} | turn_aborted | …}.
-// - Older logs: the first line is the bare meta {id, timestamp, …} and items are bare lines with no
-//   timestamp (they get the meta's, plus one ms per line, to keep file order).
+// - Line = {timestamp, ordinal?, type, payload}. session_meta: {id, cwd, cli_version}; turn_context:
+//   {cwd, model}; response_item: an item (below); event_msg: {type: token_count
+//   {info.last_token_usage} | item_completed {item} | turn_aborted | …}.
 // - Items: message {role, content: [{type: input_text|output_text, text}]}; function_call {name,
-//   arguments: JSON string, call_id}, where shell is {command: argv like ["bash","-lc","…"],
-//   workdir}, exec_command is {cmd}, apply_patch is {input}; custom_tool_call {name, input,
-//   call_id}; local_shell_call {call_id, action: {command}}; function_call_output and
-//   custom_tool_call_output {call_id, output}, output a JSON string {output, metadata: {exit_code}},
-//   plain text ("Exit code: 1\nWall time: …\nOutput:\n…") or {content, success}.
-// - MCP tools are named `<server>__<tool>`; they map to Claude Code's `mcp__<server>__<tool>`.
+//   namespace?, arguments: JSON string, call_id}: shell is `exec_command` {cmd} (older: `shell`
+//   {command: argv}), an MCP tool is {namespace: "mcp__<server>", name: "<tool>"} (older:
+//   `<server>__<tool>`); custom_tool_call {name, input, call_id} (apply_patch);
+//   function_call_output / custom_tool_call_output {call_id, output}: text with a header
+//   ("Chunk ID…\nWall time…\nProcess exited with code N\n…Output:\n…"; apply_patch and older
+//   logs "Exit code: N\nWall time…\nOutput:\n…"), an MCP result's content blocks
+//   [{type: input_text, text}], or older JSON {output, metadata: {exit_code}}.
+// - The outcome: item_completed (before the output line) carries it for commands (exit_code,
+//   status) and MCP calls (status "failed", result.isError), keyed by call_id. A PreToolUse deny
+//   is the output "Command blocked by PreToolUse hook: <reason>…" / "Tool call blocked by …".
 // Codex has no message uuids: user, usage and interrupt ids use the line number, stable because
 // rollouts are append-only.
 
@@ -69,7 +71,9 @@ function commandOf(v: unknown): string {
 }
 
 /** A Codex tool call as the Claude Code tool it is, so features and action keys are the same. */
-function asClaudeTool(name: string, args: Json): [string, Json] {
+function asClaudeTool(name: string, args: Json, namespace?: string): [string, Json] {
+  if (namespace?.startsWith('mcp__') && /^[\w.-]+$/.test(name))
+    return [`${namespace}__${name}`, args];
   if (SHELLS.has(name)) return ['Bash', { command: commandOf(args.command ?? args.cmd) }];
   if (name === 'apply_patch') {
     const patch = str(args.input) ?? '';
@@ -82,12 +86,19 @@ function asClaudeTool(name: string, args: Json): [string, Json] {
 
 /** Output text and whether it failed; a known non-zero exit leads with `Exit code N` as in Claude
  * Code, so the same failure normalizes the same way. */
-function outputOf(raw: unknown): { text: string; isError: boolean } {
+function outputOf(raw: unknown, failed?: number | true): { text: string; isError: boolean } {
   const o = parse(raw);
   let text = '';
-  let exit: number | undefined;
-  let isError = false;
-  if (isObj(o)) {
+  let exit: number | undefined = typeof failed === 'number' ? failed : undefined;
+  let isError = failed === true;
+  if (Array.isArray(o)) {
+    // an MCP result's content blocks
+    text = o
+      .map((b) => (isObj(b) && typeof b.text === 'string' ? b.text : ''))
+      .filter(Boolean)
+      .join('\n')
+      .replace(/^Wall time: [^\n]*\n(?:Output:\n)?/, '');
+  } else if (isObj(o)) {
     text = str(o.output) ?? str(o.content) ?? '';
     const meta = isObj(o.metadata) ? o.metadata : {};
     if (typeof meta.exit_code === 'number') exit = meta.exit_code;
@@ -95,10 +106,19 @@ function outputOf(raw: unknown): { text: string; isError: boolean } {
   } else {
     text = typeof o === 'string' ? o : '';
     const m = /^Exit code:? (\d+)/.exec(text);
+    const h =
+      /^Chunk ID: [^\n]*\n(?:[^\n]*\n)*?Process exited with code (\d+)\n(?:[^\n]*\n)*?Output:\n/.exec(
+        text,
+      );
     if (m) {
       exit = Number(m[1]);
       text = text.replace(/^Exit code:? \d+\n(?:Wall time:[^\n]*\n)?(?:Output:\n)?/, '');
+    } else if (h) {
+      exit = Number(h[1]);
+      text = text.slice(h[0].length);
     }
+    // A hook's deny: features.outcomeOf reads Twice's marker (censored) or a hook block (denied).
+    if (/^(?:Command|Tool call) blocked by \w+ hook:/.test(text)) isError = true;
   }
   if (exit !== undefined && exit !== 0) isError = true;
   return { text: isError && exit ? `Exit code ${exit}\n${text}` : text, isError };
@@ -117,6 +137,8 @@ export function parseRollout(
 ): { file: string; events: Event[] } {
   const events: Event[] = [];
   const calls = new Map<string, Features>();
+  /** call_id -> how item_completed says it ended: an exit code, or true for a failed MCP call. */
+  const ended = new Map<string, number | true>();
   let sessionId = safe(UUID.exec(basename(file))?.[1]);
   let cwd: string | undefined;
   let agent: string | undefined;
@@ -178,6 +200,14 @@ export function parseRollout(
     }
     const prefix = `${RT}:${sessionId}`;
     if (type === 'event_msg') {
+      const item = p.type === 'item_completed' && isObj(p.item) ? p.item : undefined;
+      const itemId = safe(item?.id);
+      if (item && itemId) {
+        if (typeof item.exit_code === 'number') ended.set(itemId, item.exit_code);
+        else if (item.status === 'failed' || (isObj(item.result) && item.result.isError === true)) {
+          ended.set(itemId, true);
+        }
+      }
       if (p.type === 'turn_aborted' && p.reason === 'interrupted') {
         push({
           id: `${prefix}:interrupt:${n}:0`,
@@ -236,7 +266,7 @@ export function parseRollout(
       const name = p.type === 'local_shell_call' ? 'local_shell' : String(p.name ?? '');
       const input =
         p.type === 'local_shell_call' && isObj(p.action) ? p.action : isObj(args) ? args : {};
-      const [tool, mapped] = asClaudeTool(name, input);
+      const [tool, mapped] = asClaudeTool(name, input, str(p.namespace));
       const features = callFeatures(tool, mapped);
       calls.set(callId, features);
       push({
@@ -248,7 +278,7 @@ export function parseRollout(
         payload: { input: mapped, tool: name },
       });
     } else if (p.type === 'function_call_output' || p.type === 'custom_tool_call_output') {
-      const out = outputOf(p.output);
+      const out = outputOf(p.output, ended.get(callId));
       push({
         id: `${prefix}:result:${callId}`,
         actor: 'tool',

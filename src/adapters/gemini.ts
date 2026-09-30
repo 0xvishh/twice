@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { type Event, FEAT_VER, type Features, type Runtime } from '../events.ts';
 import { callFeatures, isTwiceText, messageFeatures, resultFeatures } from '../features.ts';
 import { workspaceOf } from './claude-code.ts';
+import { geminiOutput, geminiTool } from './hooks.ts';
 
 export function defaultGeminiRoot(): string {
   return join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'tmp');
@@ -43,18 +44,13 @@ export async function findGeminiSessions(root: string): Promise<string[]> {
     .sort();
 }
 
-// Runtime 'gemini' is added to events.ts with the live hook
-const RT = 'gemini' as Runtime;
+const RT: Runtime = 'gemini';
 const SAFE_ID = /^[\w.-]{1,128}$/;
 // Twice's own context, delivered by its hooks into user text and tool results.
 const HOOK_CONTEXT = /<hook_context>[\s\S]*?<\/hook_context>/g;
 // Text Gemini CLI injects as a user message that a human didn't type (`<session_context>`, …).
 const INJECTED = /^\s*<[a-zA-Z][\w-]*>/;
 const WORKSPACE = /Workspace Directories:\**\s*\n\s*-\s*(\/[^\n]*)/;
-const UNTRUSTED = /<untrusted_context>\n?([\s\S]*?)\n?<\/untrusted_context>/;
-// Trailing status lines of a shell result (older versions add the `(none)` forms).
-const SHELL_META =
-  /^(?:Exit Code: (?:-?\d+|\(none\))|Signal: .*|Process Group PGID: .*|Background PIDs: .*|Error: \(none\))$/;
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -65,124 +61,6 @@ const safe = (v: unknown): string | undefined => {
 };
 const first = (args: Json, ...keys: string[]): string | undefined =>
   keys.map((k) => str(args[k])).find((v) => v !== undefined);
-
-/** MCP `mcp_<server>_<tool>` as Claude Code's `mcp__<server>__<tool>`; the displayName tells
- * where the server ends (server names may hold underscores). */
-function mcpName(name: string, displayName: unknown): string {
-  const m = /^(.+) \((.+) MCP Server\)$/.exec(str(displayName) ?? '');
-  if (m && name === `mcp_${m[2]}_${m[1]}`) return `mcp__${m[2]}__${m[1]}`;
-  const rest = name.slice(4);
-  const i = rest.indexOf('_');
-  return i > 0 && i < rest.length - 1 ? `mcp__${rest.slice(0, i)}__${rest.slice(i + 1)}` : name;
-}
-
-/** A Gemini tool call as the Claude Code tool it is, so features and action keys are the same. */
-function asClaudeTool(name: string, args: Json, displayName: unknown): [string, Json] {
-  const path = (): Json => {
-    const p = first(args, 'file_path', 'absolute_path', 'path', 'dir_path');
-    return p === undefined ? {} : { file_path: p };
-  };
-  switch (name) {
-    case 'run_shell_command':
-      return ['Bash', { command: str(args.command) ?? '' }];
-    case 'read_file':
-      return ['Read', path()];
-    case 'write_file':
-      return ['Write', { ...path(), content: str(args.content) ?? '' }];
-    case 'replace':
-      return [
-        'Edit',
-        {
-          ...path(),
-          old_string: str(args.old_string) ?? '',
-          new_string: str(args.new_string) ?? '',
-        },
-      ];
-    case 'glob':
-      return ['Glob', args];
-    case 'search_file_content':
-    case 'grep':
-    case 'grep_search':
-      return ['Grep', args];
-    case 'list_directory': {
-      const p = first(args, 'path', 'dir_path');
-      return ['LS', p === undefined ? {} : { path: p }];
-    }
-    case 'web_fetch': {
-      const url = str(args.url) ?? /https?:\/\/\S+/.exec(str(args.prompt) ?? '')?.[0];
-      return ['WebFetch', url ? { url } : args];
-    }
-    case 'google_web_search':
-      return ['WebSearch', args];
-  }
-  if (/^mcp_[^_]/.test(name)) return [mcpName(name, displayName), args];
-  return [name, args];
-}
-
-/** Text blocks inside an MCP error ("… with response: [{functionResponse: {response: {content:
- * [{type: text, text}]}}}]"), else the message itself. */
-function mcpErrorText(error: string): string {
-  const m = /with response: (\[[\s\S]*\])\s*$/.exec(error);
-  if (!m) return error;
-  const texts: string[] = [];
-  const walk = (v: unknown): void => {
-    if (Array.isArray(v)) v.forEach(walk);
-    else if (isObj(v)) {
-      if (v.type === 'text' && typeof v.text === 'string') texts.push(v.text);
-      else Object.values(v).forEach(walk);
-    }
-  };
-  try {
-    walk(JSON.parse(m[1] ?? ''));
-  } catch {
-    return error;
-  }
-  return texts.length ? texts.join('\n') : error;
-}
-
-/** Result text and whether it failed; a non-zero shell exit leads with `Exit code N` as in Claude
- * Code, and a hook block with Claude Code's hook-error header, so both normalize the same way. */
-function outputOf(call: Json, tool: string): { text: string; isError: boolean } {
-  const results = Array.isArray(call.result) ? call.result : [];
-  const fr = results.map((r) =>
-    isObj(r) && isObj(r.functionResponse) ? r.functionResponse : null,
-  );
-  const response = fr.find((r) => r && isObj(r.response))?.response as Json | undefined;
-  const error = response ? response.error : undefined;
-  const raw = response
-    ? (str(error) ?? str(response.output) ?? JSON.stringify(error ?? response.output ?? response))
-    : '';
-  let isError = error !== undefined || (call.status !== undefined && call.status !== 'success');
-  const wrapped = UNTRUSTED.exec(raw);
-  let text = (wrapped ? (wrapped[1] ?? '') : raw.replace(HOOK_CONTEXT, '')).trim();
-
-  if (tool === 'Bash' && wrapped) {
-    const lines = text.split('\n');
-    let exit: number | undefined;
-    while (lines.length && SHELL_META.test(lines.at(-1) ?? '')) {
-      const line = lines.pop() ?? '';
-      const code = /^Exit Code: (-?\d+)$/.exec(line);
-      if (code) exit = Number(code[1]);
-      if (/^Signal: (?!\(none\))/.test(line)) isError = true;
-    }
-    text = lines.join('\n').replace(/^Output: ?/, '');
-    if (text.trim() === '(empty)') text = '';
-    if (exit !== undefined && exit !== 0) {
-      isError = true;
-      text = `Exit code ${exit}\n${text}`;
-    }
-  }
-  if (typeof error === 'string') {
-    if (error.startsWith('Tool execution blocked:'))
-      text = `PreToolUse:${tool} hook error: ${error}`;
-    else if (tool.startsWith('mcp__')) text = mcpErrorText(error);
-  }
-  // ponytail: assumed; a cancelled call is the user declining it, as Claude Code words it.
-  if (call.status === 'cancelled' && !text.startsWith('PreToolUse:')) {
-    text = `The tool use was rejected${text ? `: ${text}` : ''}`;
-  }
-  return { text, isError };
-}
 
 /** Human text of a user record: text parts, Twice's hook context removed. */
 function userText(content: unknown): string {
@@ -291,7 +169,7 @@ export function parseGeminiSession(
       const callId = isObj(c) ? safe(c.id) : undefined;
       if (!isObj(c) || !callId) continue;
       const name = String(c.name ?? '');
-      const [tool, input] = asClaudeTool(name, isObj(c.args) ? c.args : {}, c.displayName);
+      const [tool, input] = geminiTool(name, isObj(c.args) ? c.args : {}, c.displayName);
       const features: Features = callFeatures(tool, input);
       push(ts, model, {
         id: `${prefix}:call:${callId}`,
@@ -301,7 +179,7 @@ export function parseGeminiSession(
         features,
         payload: { input, tool: name },
       });
-      const out = outputOf(c, tool);
+      const out = geminiOutput(c, tool);
       push(str(c.timestamp) ?? ts, model, {
         id: `${prefix}:result:${callId}`,
         actor: 'tool',

@@ -65,7 +65,7 @@ test('codex: a rollout normalizes into canonical events (shell unwrapped, inject
     [['run the tests', 'user-said-unattested']],
   );
   assert.ok(events.every((e) => e.runtime === 'codex' && e.channel === 'transcript-backfill'));
-  assert.ok(events.every((e) => e.workspace === '/home/dev/app' && e.agent === 'codex@0.46.0'));
+  assert.ok(events.every((e) => e.workspace === '/home/dev/app' && e.agent === 'codex@0.159.2'));
   assert.equal(calls[0]?.model, 'gpt-5-codex');
   const usage = events.filter((e) => e.kind === 'usage');
   assert.deepEqual([usage.length, usage[0]?.features.tokens], [3, 100 + 90 + 90]);
@@ -204,4 +204,119 @@ test('codex: a lesson learned in Claude Code has a codex cell, and transfers to 
     [[only?.id, false]],
   );
   ledger.close();
+});
+
+test('codex 0.159.2: MCP namespaces, MCP failures from item_completed, hook blocks', () => {
+  const line = (type: string, payload: object, n: number) =>
+    JSON.stringify({
+      timestamp: `2026-09-30T08:50:${String(10 + n).padStart(2, '0')}.000Z`,
+      ordinal: n,
+      type,
+      payload,
+    });
+  const text = [
+    line('session_meta', { id: 's-mcp', cwd: '/home/dev/app', cli_version: '0.159.2' }, 0),
+    line(
+      'response_item',
+      {
+        type: 'function_call',
+        name: 'refund',
+        namespace: 'mcp__crm',
+        arguments: '{"order_id":"ORD-1042"}',
+        call_id: 'c1',
+      },
+      1,
+    ),
+    line(
+      'event_msg',
+      {
+        type: 'item_completed',
+        item: {
+          type: 'McpToolCall',
+          id: 'c1',
+          server: 'crm',
+          tool: 'refund',
+          status: 'failed',
+          result: {
+            content: [{ type: 'text', text: 'customer has an active license' }],
+            isError: true,
+          },
+        },
+      },
+      2,
+    ),
+    line(
+      'response_item',
+      {
+        type: 'function_call_output',
+        call_id: 'c1',
+        output: [
+          {
+            type: 'input_text',
+            text: 'Wall time: 0.0026 seconds\nOutput:\ncustomer has an active license',
+          },
+        ],
+      },
+      3,
+    ),
+    line(
+      'response_item',
+      {
+        type: 'function_call',
+        name: 'exec_command',
+        arguments: '{"cmd":"pnpm test"}',
+        call_id: 'c2',
+      },
+      4,
+    ),
+    line(
+      'response_item',
+      {
+        type: 'function_call_output',
+        call_id: 'c2',
+        output:
+          'Command blocked by PreToolUse hook: [twice:l-abc] Not running `pnpm test`: … Command: pnpm test',
+      },
+      5,
+    ),
+    line(
+      'response_item',
+      {
+        type: 'function_call',
+        name: 'exec_command',
+        arguments: '{"cmd":"rm -rf /"}',
+        call_id: 'c3',
+      },
+      6,
+    ),
+    line(
+      'response_item',
+      {
+        type: 'function_call_output',
+        call_id: 'c3',
+        output: 'Command blocked by PreToolUse hook: dangerous. Command: rm -rf /',
+      },
+      7,
+    ),
+  ].join('\n');
+  const { events } = parseRollout('rollout-x.jsonl', text, new Set());
+  const calls = events.filter((e) => e.kind === 'tool_call').map((e) => e.features.actionKey);
+  assert.deepEqual(calls, ['mcp:crm/refund', 'shell:pnpm test', 'shell:rm']);
+  const results = events.filter((e) => e.kind === 'tool_result');
+  assert.deepEqual(
+    results.map((e) => [e.features.outcome, e.features.causeClass, e.payload.text]),
+    [
+      ['fail', 'conflict', 'customer has an active license'],
+      [
+        'censored',
+        undefined,
+        'Command blocked by PreToolUse hook: [twice:l-abc] Not running `pnpm test`: … Command: pnpm test',
+      ],
+      [
+        'denied',
+        'policy-denial',
+        'Command blocked by PreToolUse hook: dangerous. Command: rm -rf /',
+      ],
+    ],
+  );
 });

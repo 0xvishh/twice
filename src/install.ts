@@ -1,5 +1,6 @@
-// `twice install` / `twice uninstall`: merge Twice's hook entries into Claude Code's user settings
-// (~/.claude/settings.json) and take them out again. Only Twice's own entries are touched, found by
+// `twice install` / `twice uninstall`: merge Twice's hook entries into a coding agent's user hook
+// config and take them out again: Claude Code (~/.claude/settings.json), Codex (~/.codex/hooks.json,
+// the same shape) or Gemini CLI (~/.gemini/settings.json). Only Twice's own entries are touched, found by
 // their command string; every other setting and hook stays as it was. Idempotent; the file is
 // backed up before any write.
 
@@ -17,19 +18,24 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HOOK_EVENTS } from './hook.ts';
+import { type HookRuntime, NATIVE_EVENTS } from './adapters/hooks.ts';
 
 /** Seconds; the hook itself fails open well before this. */
 const TIMEOUT_S = 5;
-/** A Twice hook command: `<node> --disable-warning=ExperimentalWarning <…/hook.mjs> hook <Event>`,
- * with or without the shell's fail-open tail (older installs have none). */
+/** A Twice hook command: `<node> --disable-warning=ExperimentalWarning <…/hook.mjs> hook <Event>
+ * [codex|gemini]`, with or without the shell's fail-open tail (older installs have none). */
 const TWICE_COMMAND =
-  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
+  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+(?:codex|gemini))?(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-export function defaultSettingsPath(): string {
+export function defaultSettingsPath(agent: HookRuntime = 'claude-code'): string {
+  if (agent === 'codex')
+    return join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'hooks.json');
+  if (agent === 'gemini') {
+    return join(process.env.GEMINI_CLI_HOME ?? homedir(), '.gemini', 'settings.json');
+  }
   return join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
 }
 
@@ -43,8 +49,25 @@ const quote = (s: string) => (/^[\w./:@%+=,-]+$/.test(s) ? s : JSON.stringify(s)
 
 /** Fails open in the shell too: a deleted dist/ or a node that moved (nvm, an upgrade) would
  * otherwise print a stack trace or `not found` and exit non-zero on every tool call. */
-export function commandFor(event: string, hook = hookPath(), node = process.execPath): string {
-  return `${quote(node)} --disable-warning=ExperimentalWarning ${quote(hook)} hook ${event} 2>/dev/null || true`;
+export function commandFor(
+  event: string,
+  hook = hookPath(),
+  node = process.execPath,
+  agent: HookRuntime = 'claude-code',
+): string {
+  const rt = agent === 'claude-code' ? '' : ` ${agent}`;
+  return `${quote(node)} --disable-warning=ExperimentalWarning ${quote(hook)} hook ${event}${rt} 2>/dev/null || true`;
+}
+
+/** One hook group in the agent's own shape (timeouts: seconds, Gemini milliseconds). */
+function groupFor(agent: HookRuntime, event: string, command: string): Json {
+  if (agent === 'gemini') {
+    return {
+      matcher: '*',
+      hooks: [{ name: `twice-${event}`, type: 'command', command, timeout: TIMEOUT_S * 1000 }],
+    };
+  }
+  return { hooks: [{ type: 'command', command, timeout: TIMEOUT_S }] };
 }
 
 export const isTwice = (h: unknown): boolean =>
@@ -85,7 +108,12 @@ export interface Plan {
 }
 
 /** What install (or uninstall) would write; throws on a settings file it can't safely merge. */
-export function plan(given: string, mode: 'install' | 'uninstall', hook = hookPath()): Plan {
+export function plan(
+  given: string,
+  mode: 'install' | 'uninstall',
+  hook = hookPath(),
+  agent: HookRuntime = 'claude-code',
+): Plan {
   // A symlinked settings file (stow, chezmoi) is changed at its target; the link stays.
   const path = existsSync(given) ? realpathSync(given) : given;
   const before = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
@@ -102,10 +130,10 @@ export function plan(given: string, mode: 'install' | 'uninstall', hook = hookPa
   let next = strip(settings, changes);
   if (mode === 'install') {
     const hooks: Json = isObj(next.hooks) ? { ...next.hooks } : {};
-    for (const event of HOOK_EVENTS) {
-      const command = commandFor(event, hook);
+    for (const event of NATIVE_EVENTS[agent]) {
+      const command = commandFor(event, hook, process.execPath, agent);
       const groups = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
-      hooks[event] = [...groups, { hooks: [{ type: 'command', command, timeout: TIMEOUT_S }] }];
+      hooks[event] = [...groups, groupFor(agent, event, command)];
       changes.push({ event, action: 'add', command });
     }
     next = { ...next, hooks };
@@ -139,13 +167,14 @@ export function apply(p: Plan, stamp: string): string | undefined {
 /** The CLI's install / uninstall: prints exactly what changed and how to undo it. */
 export function installCommand(
   mode: 'install' | 'uninstall',
-  opts: { settings?: string; dryRun?: boolean; now?: string; hook?: string },
+  opts: { settings?: string; dryRun?: boolean; now?: string; hook?: string; agent?: HookRuntime },
 ): string {
   const hook = opts.hook ?? hookPath();
+  const agent = opts.agent ?? 'claude-code';
   if (mode === 'install' && !existsSync(hook)) {
     throw new Error(`${hook} is missing: run \`pnpm build\` first, then \`twice install\` again`);
   }
-  const p = plan(opts.settings ?? defaultSettingsPath(), mode, hook);
+  const p = plan(opts.settings ?? defaultSettingsPath(agent), mode, hook, agent);
   const { path } = p;
   const lines = p.changes.map(
     (c) => `  ${c.action === 'add' ? '+' : '-'} hooks.${c.event}: ${c.command}`,
@@ -163,11 +192,16 @@ export function installCommand(
     ...lines,
     backup ? `Backup of the previous file: ${backup}` : `(${path} did not exist; created it)`,
     mode === 'install'
-      ? `Undo: \`twice uninstall\`${backup ? `, or restore the backup: cp ${quote(backup)} ${quote(path)}` : ''}`
-      : `Undo: \`twice install\`${backup ? `, or restore the backup: cp ${quote(backup)} ${quote(path)}` : ''}`,
+      ? `Undo: \`twice uninstall${agent === 'claude-code' ? '' : ` --agent ${agent}`}\`${backup ? `, or restore the backup: cp ${quote(backup)} ${quote(path)}` : ''}`
+      : `Undo: \`twice install${agent === 'claude-code' ? '' : ` --agent ${agent}`}\`${backup ? `, or restore the backup: cp ${quote(backup)} ${quote(path)}` : ''}`,
     ...(mode === 'install'
       ? [
           'Twice learns at the end of each turn (Stop); `twice report` shows what agents did with it.',
+          ...(agent === 'codex'
+            ? [
+                'Codex runs a new hook only once you trust it: start Codex and open /hooks to review and trust these entries (until then it skips them).',
+              ]
+            : []),
         ]
       : []),
   ].join('\n');

@@ -76,9 +76,14 @@ function clip(cmd: string, max = 200): string {
 // path built at run time is not seen.
 // ponytail: a repo's own .claude/settings.json counts too (the path can't tell them apart).
 const PROTECTED =
-  /\.claude\/projects\b|\.claude\/settings(?:\.local)?\.json\b|\.codex\/sessions\b|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME)\b/;
+  /\.claude\/projects\b|\.claude\/settings(?:\.local)?\.json\b|\.codex\/(?:sessions\b|hooks\.json\b|config\.toml\b)|\.gemini\/(?:tmp\b|settings\.json\b)|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_HOME)\b/;
 function touchesTwice(s: string): boolean {
-  const dirs = [process.env.TWICE_HOME, process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME];
+  const dirs = [
+    process.env.TWICE_HOME,
+    process.env.CLAUDE_CONFIG_DIR,
+    process.env.CODEX_HOME,
+    process.env.GEMINI_CLI_HOME,
+  ];
   return PROTECTED.test(s) || dirs.some((d) => d !== undefined && d.length > 1 && s.includes(d));
 }
 
