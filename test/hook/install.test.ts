@@ -1,0 +1,201 @@
+// `twice install` / `uninstall`: merges only Twice's entries into Claude Code's settings,
+// idempotent, backed up, foreign hooks and settings untouched. And `twice report` on a synthetic
+// ledger.
+
+import assert from 'node:assert/strict';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { after, test } from 'node:test';
+import { HOOK_EVENTS } from '../../src/hook.ts';
+import { commandFor, installCommand, isTwice } from '../../src/install.ts';
+import { LEARN_SCHEMA } from '../../src/learn/index.ts';
+import { renderReport, report } from '../../src/report.ts';
+
+const tmp = mkdtempSync(join(tmpdir(), 'twice-install-'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+const HOOK = join(tmp, 'dist', 'hook.mjs');
+mkdirSync(join(tmp, 'dist'));
+const FOREIGN = {
+  model: 'opus',
+  permissions: { allow: ['Bash(pnpm test)'] },
+  hooks: {
+    PreToolUse: [
+      { matcher: 'Bash', hooks: [{ type: 'command', command: '/usr/local/bin/guard' }] },
+    ],
+    Stop: [{ hooks: [{ type: 'command', command: 'say done', timeout: 3 }] }],
+    Notification: [{ hooks: [{ type: 'command', command: 'notify-send hi' }] }],
+  },
+};
+const read = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
+const backups = (dir: string) => readdirSync(dir).filter((f) => f.includes('.twice-backup-'));
+
+test('install merges six hook entries, keeps everything else, and is idempotent; uninstall restores', () => {
+  const dir = mkdtempSync(join(tmp, 's-'));
+  const settings = join(dir, 'settings.json');
+  writeFileSync(settings, JSON.stringify(FOREIGN, null, 2));
+
+  assert.throws(
+    () => installCommand('install', { settings, hook: HOOK }),
+    /missing: run `pnpm build` first/,
+  );
+  writeFileSync(HOOK, '// built');
+
+  const dry = installCommand('install', { settings, hook: HOOK, dryRun: true });
+  assert.match(dry, /dry run: nothing written/);
+  assert.deepEqual(read(settings), FOREIGN);
+  assert.equal(backups(dir).length, 0);
+
+  const out = installCommand('install', { settings, hook: HOOK, now: '2026-09-30T10:00:00.000Z' });
+  for (const e of HOOK_EVENTS) assert.ok(out.includes(`+ hooks.${e}: ${commandFor(e, HOOK)}`));
+  assert.match(
+    out,
+    /Backup of the previous file: .*settings\.json\.twice-backup-2026-09-30T10-00-00-000Z/,
+  );
+  assert.match(out, /Undo: `twice uninstall`/);
+  const s = read(settings);
+  assert.equal(s.model, 'opus');
+  assert.deepEqual(s.permissions, FOREIGN.permissions);
+  assert.deepEqual(s.hooks.Notification, FOREIGN.hooks.Notification);
+  assert.deepEqual(s.hooks.PreToolUse[0], FOREIGN.hooks.PreToolUse[0]);
+  assert.deepEqual(s.hooks.Stop[0], FOREIGN.hooks.Stop[0]);
+  for (const e of HOOK_EVENTS) {
+    const mine = s.hooks[e].flatMap((g: { hooks: unknown[] }) => g.hooks).filter(isTwice);
+    assert.deepEqual(mine, [{ type: 'command', command: commandFor(e, HOOK), timeout: 5 }], e);
+  }
+  assert.equal(
+    commandFor('Stop', HOOK),
+    `${process.execPath} --disable-warning=ExperimentalWarning ${HOOK} hook Stop`,
+  );
+  assert.deepEqual(
+    JSON.parse(readFileSync(backups(dir)[0] ? join(dir, backups(dir)[0] as string) : '', 'utf8')),
+    FOREIGN,
+  );
+
+  // Idempotent: nothing changes, no new backup.
+  const before = readFileSync(settings, 'utf8');
+  assert.match(installCommand('install', { settings, hook: HOOK }), /already installed/);
+  assert.equal(readFileSync(settings, 'utf8'), before);
+  assert.equal(backups(dir).length, 1);
+
+  // A moved checkout: the old entries are replaced, not duplicated.
+  const moved = join(tmp, 'other dir', 'hook.mjs');
+  mkdirSync(join(tmp, 'other dir'));
+  writeFileSync(moved, '// built');
+  const out2 = installCommand('install', {
+    settings,
+    hook: moved,
+    now: '2026-09-30T11:00:00.000Z',
+  });
+  assert.match(out2, /- hooks\.Stop: /);
+  assert.ok(out2.includes(`"${moved}" hook Stop`), 'a path with a space is quoted');
+  const s2 = read(settings);
+  for (const e of HOOK_EVENTS) {
+    assert.equal(
+      s2.hooks[e].flatMap((g: { hooks: unknown[] }) => g.hooks).filter(isTwice).length,
+      1,
+    );
+  }
+
+  const un = installCommand('uninstall', { settings, now: '2026-09-30T12:00:00.000Z' });
+  assert.match(un, /- hooks\.PreToolUse: /);
+  assert.deepEqual(read(settings), FOREIGN);
+  assert.match(installCommand('uninstall', { settings }), /No Twice hooks/);
+});
+
+test('install creates a missing settings file and refuses one it cannot merge safely', () => {
+  const dir = mkdtempSync(join(tmp, 'n-'));
+  writeFileSync(HOOK, '// built');
+  const settings = join(dir, 'settings.json');
+  assert.match(installCommand('install', { settings, hook: HOOK }), /did not exist; created it/);
+  assert.equal(Object.keys(read(settings).hooks).length, 6);
+  installCommand('uninstall', { settings });
+  assert.deepEqual(read(settings), {});
+
+  for (const bad of ['{"hooks": ', '[]', '{"hooks": []}', '{"hooks": {"Stop": {}}}']) {
+    writeFileSync(settings, bad);
+    assert.throws(
+      () => installCommand('install', { settings, hook: HOOK }),
+      /nothing was changed|not an/,
+    );
+    assert.equal(readFileSync(settings, 'utf8'), bad);
+  }
+  assert.ok(!existsSync(`${settings}.twice-tmp`));
+});
+
+test('report: compliance per level and timing, deny compliance against the lab, false denies', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(LEARN_SCHEMA);
+  const ins = db.prepare(
+    `INSERT INTO interventions (event_id, object_id, session_id, ref_call_id, level, at, mode, probe,
+     compliance, outcome) VALUES (?, 'l-1', 's', NULL, ?, ?, ?, ?, ?, ?)`,
+  );
+  let n = 0;
+  const add = (
+    level: string,
+    at: string,
+    compliance: string | null,
+    outcome: string | null,
+    mode = 'live',
+  ) =>
+    ins.run(
+      `e${n++}`,
+      level,
+      at,
+      mode,
+      level === 'validate' ? 'present' : null,
+      compliance,
+      outcome,
+    );
+  for (let i = 0; i < 8; i++) add('context', 'post_failure', 'followed', 'success');
+  add('context', 'post_failure', 'followed', 'failure');
+  add('context', 'post_failure', 'ignored', 'failure');
+  add('context', 'post_failure', 'unobserved', null);
+  add('steer', 'pre_action', 'followed', 'success');
+  add('steer', 'pre_action', 'ignored', 'success'); // A worked without R: a false deny
+  add('validate', 'pre_action', 'followed', 'success');
+  add('validate', 'pre_action', 'pre_treated', null);
+  add('context', 'prompt', 'unactionable', null);
+  add('context', 'session_start', null, null);
+  add('steer', 'pre_action', 'ignored', 'failure', 'holdout'); // not a delivery
+  db.exec(`INSERT INTO lesson_cells (lesson_id, workspace, runtime, state) VALUES
+    ('l-1', 'w', 'claude-code', 'verified'), ('l-2', 'w', 'claude-code', 'tentative'),
+    ('l-3', 'w', 'codex', 'tentative')`);
+
+  const r = report(db);
+  const g = (name: string) => r.groups.find((x) => x.name === name);
+  assert.equal(g('post-failure hint')?.deliveries, 11);
+  assert.deepEqual(g('post-failure hint')?.compliance.k, 9);
+  assert.deepEqual(g('post-failure hint')?.compliance.n, 10);
+  assert.deepEqual(g('post-failure hint')?.afterFollowed, { success: 8, failure: 1, unknown: 0 });
+  assert.equal(g('steer')?.deliveries, 2);
+  assert.equal(g('validate deny')?.counts.pre_treated, 1);
+  assert.equal(g('up-front context')?.deliveries, 2);
+  assert.equal(g('up-front context')?.counts.pending, 1);
+  assert.deepEqual([r.denyCompliance.k, r.denyCompliance.n], [2, 3]);
+  assert.deepEqual([r.falseDeny.k, r.falseDeny.n], [1, 3]);
+  assert.equal(r.assumedDenyCompliance, 0.95);
+  assert.deepEqual(r.cellsByState, { tentative: 2, verified: 1 });
+  const lo = r.denyCompliance.lo ?? 1;
+  const hi = r.denyCompliance.hi ?? 0;
+  assert.ok(lo < 2 / 3 && hi > 2 / 3);
+
+  const text = renderReport(r);
+  assert.match(text, /Deny compliance \(steer \+ validate\), measured: 67% of 3 .*an anecdote/);
+  assert.match(text, /the Learning Lab assumes 95%/);
+  assert.match(text, /compliance \(followed \/ followed\+ignored\): 90% of 10 .*\[n < 30: rough\]/);
+  assert.match(text, /Lesson cells by state: tentative 2, verified 1/);
+
+  const empty = new DatabaseSync(':memory:');
+  assert.match(renderReport(report(empty)), /n\/a \(none decided yet\)[\s\S]*none yet/);
+});

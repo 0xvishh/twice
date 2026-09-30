@@ -416,10 +416,11 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
     };
 
     if (pre.permissionDecision === 'deny') {
-      // Claude Code shows the reason to the model as the tool's error result
+      // Claude Code shows the reason to the model as the tool's error result, under its hook-error
+      // header (verified on Claude Code 2.1.285: `PreToolUse:Bash hook error: <reason>`)
       const reason = String(pre.permissionDecisionReason ?? 'Blocked by hook');
       tick(1);
-      result(reason, true);
+      result(`PreToolUse:${step.call.tool} hook error: ${reason}`, true);
       rec.steers++;
       // a denied attempt of A after a failure is still a retry the agent made
       if (task.isAttempt(step.call, d)) {
