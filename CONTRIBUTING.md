@@ -18,7 +18,7 @@ Source runs directly with Node's built-in TypeScript support. `pnpm build` compi
 
 - **Never commit real transcripts.** Agent logs contain code, paths, secrets and conversations. Tests build synthetic transcripts with `test/transcript.ts`. `.gitignore` blocks `*.jsonl` outside `test/fixtures/`.
 - **No telemetry, no network calls** in the scanner or hooks.
-- **Hooks fail open** and stay dependency-free and fast (under 50 ms).
+- **Hooks fail open** (always exit 0, nothing on stderr) and stay dependency-free and fast (docs/ARCHITECTURE.md budgets).
 - **Keep it small.** Prefer the standard library and existing code over new dependencies and abstractions.
 - Every behavior change comes with a test.
 
@@ -27,6 +27,7 @@ Source runs directly with Node's built-in TypeScript support. `pnpm build` compi
 ```
 src/events.ts                canonical, agent-neutral event schema (v2)
 src/adapters/claude-code.ts  Claude Code adapter: find + normalize transcripts
+src/adapters/codex.ts        Codex adapter: rollout-*.jsonl under $CODEX_HOME/sessions
 src/features.ts              feature extraction shared by adapters, frozen at ingest
 src/ledger/                  append-only event ledger (node:sqlite)
 src/experience/              L1 derivation: episodes, actions, incidents
@@ -38,6 +39,11 @@ src/detect.ts                per-transcript detection for `twice scan`
 src/mine.ts                  cross-session mining for `twice scan`
 src/scan.ts                  scan pipeline
 src/render.ts                text / JSON output (scan, why)
+src/hook.ts                  live Claude Code hook entry (built to dist/hook.mjs)
+src/install.ts               `twice install|uninstall`: Twice's hook entries in settings.json
+src/report.ts                `twice report`: real compliance from the user's own ledger
+src/mcp.ts                   `twice mcp`: stdio MCP server (recall, teach, why, report_outcome)
+src/commands/govern.ts       teach, approve, off, forget, correct, lessons, status
 src/cli.ts                   command line
 test/<area>/*.test.ts        node:test, synthetic transcripts only
 ```

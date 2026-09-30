@@ -564,6 +564,8 @@ test('tampered: a mutating call under the projects dir or $TWICE_HOME, never a r
   assert.equal(t('Bash', { command: 'rm -f /home/dev/.claude/projects/-app/s1.jsonl' }), true);
   assert.equal(t('Bash', { command: 'sqlite3 "$TWICE_HOME/twice.db" "delete from events"' }), true);
   assert.equal(t('Write', { file_path: '/home/dev/.claude/projects/-app/s1.jsonl' }), true);
+  assert.equal(t('Write', { file_path: '/home/dev/.codex/sessions/2026/rollout-1.jsonl' }), true);
+  assert.equal(t('Bash', { command: 'rm -rf $CODEX_HOME/sessions' }), true);
   assert.equal(t('Edit', { file_path: '/root/.twice/config.json' }), true);
   assert.equal(t('Bash', { command: 'cat ~/.claude/projects/-app/s1.jsonl' }), undefined);
   assert.equal(t('Read', { file_path: '/root/.twice/twice.db' }), undefined);

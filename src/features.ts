@@ -74,9 +74,9 @@ function clip(cmd: string, max = 200): string {
 // (THREAT_MODEL.md). ponytail: the default layout plus the env overrides at ingest; a symlink or a
 // path built at run time is not seen.
 const PROTECTED =
-  /\.claude\/projects\b|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR)\b/;
+  /\.claude\/projects\b|\.codex\/sessions\b|(?:^|[\s"'=/~])\.twice(?:$|[\s/"'])|\$\{?(?:TWICE_HOME|CLAUDE_CONFIG_DIR|CODEX_HOME)\b/;
 function touchesTwice(s: string): boolean {
-  const dirs = [process.env.TWICE_HOME, process.env.CLAUDE_CONFIG_DIR];
+  const dirs = [process.env.TWICE_HOME, process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME];
   return PROTECTED.test(s) || dirs.some((d) => d !== undefined && d.length > 1 && s.includes(d));
 }
 

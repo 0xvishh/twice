@@ -109,9 +109,9 @@ Rewrite and block require approval.
 
 - **Entry point:** one bundled `dist/hook.mjs`, no TypeScript at runtime, run with `node --disable-warning=ExperimentalWarning`.
 - **Pre-action reads only a compiled snapshot** (`$TWICE_HOME/hook-index.json`, written atomically on lifecycle changes) plus a per-session spool. It performs no SQLite writes.
-- **Matchers:** settings.json hook matchers are generated from the snapshot, so tools with no policies never spawn a process.
+- **Matchers:** settings.json hook matchers are generated from the snapshot, so tools with no policies never spawn a process. Not yet: `twice install` writes entries with no matcher, and a call no lesson is about returns from the snapshot without loading the pipeline (a missing snapshot falls back to full decide()).
 - **Writes:** the transcript is the only writer of observed events. Hooks append intervention and env_snapshot events. Ingest runs at Stop.
-- **Budgets:** pre-action p95 ≤ 80 ms end to end; post-failure ≤ 120 ms. Timeout 2 s, fail open.
+- **Budgets:** pre-action p95 ≤ 80 ms end to end on the snapshot path (measured 77 ms), ≤ 120 ms when a lesson matches and decide() runs (measured 135 ms: over, mostly Node start and module load); other events ≤ 300 ms; Stop ≤ 1 s. Timeout 5 s, fail open (a locked db gives up after 250 ms).
 
 ## Learning Lab and the three-arm benchmark
 
@@ -141,7 +141,7 @@ Twice has to beat arm 2 on behavior (BENCHMARK.md).
 
 One SQLite file (`node:sqlite`, WAL, FTS5), `$TWICE_HOME/twice.db`. The ledger table is append-only; all other tables are derived and can be dropped and rebuilt (`twice rebuild`), which a property test checks for equivalence. Graph traversal is adjacency tables + recursive CTEs with bounded depth. No server, no runtime dependencies. The `Store` interface isolates SQL so a server backend can replace it for teams.
 
-Performance budgets: pre-action p95 ≤ 80 ms including process start, with no database opened (snapshot); post-failure ≤ 120 ms; retrieval < 10 ms at 10k objects; incremental ingest of a session tail < 100 ms; no LLM call on any hook path.
+Performance budgets: pre-action p95 ≤ 80 ms including process start, with no database opened (snapshot), ≤ 120 ms when a lesson matches (see Hooks); post-failure ≤ 300 ms; retrieval < 10 ms at 10k objects; incremental ingest of a session tail < 100 ms; no LLM call on any hook path.
 
 ## Code layout
 

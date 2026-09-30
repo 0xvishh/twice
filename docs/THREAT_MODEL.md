@@ -40,5 +40,5 @@ Twice changes what agents do. Anyone who can influence what Twice learns can inf
 
 ## Out of scope (for now)
 
-- An attacker with write access to the Twice binary or database file. Local-first means the host's user account is the trust boundary.
+- An attacker with write access to the Twice binary or database file. Local-first means the host's user account is the trust boundary. The TTY check (`process.stdin.isTTY`) keeps an ordinary agent tool call from teaching as the user or governing; an agent that allocates a pseudo-terminal (e.g. `script -c`) runs as the user and is out of scope.
 - Team sync and multi-tenant permissions. When a server backend exists, lessons carry their trust domain, and a team member's lesson is a prior in your cells, never authority.
