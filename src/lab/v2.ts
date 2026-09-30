@@ -272,7 +272,7 @@ export function renderV2(v: V2Report, candidate = 'twice'): string {
   const rows = PROPERTIES.map(([id, label, dir, p]) => [
     `${p.padStart(2)} ${label} ${dir === 'low' ? '↓' : '↑'}`,
     ...v.arms.map((a) => {
-      const s = stat(v.props[a]?.[id] ?? [], Number.NEGATIVE_INFINITY);
+      const s = stat(v.props[a]?.[id] ?? [], 0, RATE.has(id) ? 1 : Number.POSITIVE_INFINITY);
       return s.n > 1 && s.hi > s.lo
         ? `${fmt(s.mean, RATE.has(id))} [${fmt(s.lo, RATE.has(id))}, ${fmt(s.hi, RATE.has(id))}]`
         : fmt(s.mean, RATE.has(id));

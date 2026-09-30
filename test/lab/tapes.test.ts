@@ -9,6 +9,8 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { runBench } from '../../src/lab/bench.ts';
 import { EXTERNAL_FACTORIES, type ExternalArm, tapedClients } from '../../src/lab/external.ts';
+import { tapedLlm } from '../../src/lab/llm-agent.ts';
+import { V2_CAP } from '../../src/lab/v2.ts';
 import { worldNamed } from '../../src/lab/worlds/index.ts';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -47,10 +49,42 @@ for (const [dir, arms] of Object.entries(PINNED)) {
   });
 }
 
+/** LLM-tier tapes (lab-tapes-llm/<world>): per arm, repeat mistakes / opportunity and context
+ * tokens / task, replayed from the recorded model replies. */
+const PINNED_LLM: Record<string, Record<string, [number, number]>> = {
+  'lab-tapes-llm/coding': {
+    none: [1.0881, 0],
+    memory: [0.5161, 146.72],
+    'memory-situ': [0.5323, 243.22],
+    twice: [0.3224, 27.48],
+  },
+};
+
+for (const [dir, arms] of Object.entries(PINNED_LLM)) {
+  test(`${dir} (LLM tier) replays to its committed numbers`, async () => {
+    const run = JSON.parse(readFileSync(join(ROOT, dir, 'run.json'), 'utf8'));
+    const r = await runBench({
+      arms: run.arms,
+      seeds: run.seeds,
+      days: run.days,
+      compliance: run.compliance,
+      world: worldNamed(run.world),
+      ...(run.cap ? { cap: V2_CAP } : {}),
+      llm: (arm, seed) => tapedLlm(join(ROOT, dir, arm, `seed-${seed}.jsonl`), 'replay'),
+    });
+    for (const [arm, [repeat, overhead]] of Object.entries(arms)) {
+      const m = r.metrics[arm];
+      assert.equal(r.hookErrors[arm], 0, `${dir} ${arm}: hook errors`);
+      assert.equal(m?.repeatMistake.mean.toFixed(4), repeat.toFixed(4), `${dir} ${arm} repeat`);
+      assert.equal(m?.overhead.mean.toFixed(2), overhead.toFixed(2), `${dir} ${arm} context`);
+    }
+  });
+}
+
 test('every committed tape directory is pinned above', () => {
   const found = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n')
     .filter((f) => /^lab-tapes[^/]*\/.*run\.json$/.test(f))
     .map((f) => dirname(f));
-  assert.deepEqual(found.sort(), Object.keys(PINNED).sort());
+  assert.deepEqual(found.sort(), [...Object.keys(PINNED), ...Object.keys(PINNED_LLM)].sort());
 });

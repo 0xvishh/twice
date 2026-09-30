@@ -522,9 +522,13 @@ export async function runSession(spec: SessionSpec, arm: Arm, env: RunEnv): Prom
       rec.rewrites++;
     }
     if (task.isAttempt(call, d)) attempted = true;
-    const ran = allFixes.filter(
-      (f) => f.kind !== 'retry' && f.make(A, '').some((x) => sameCall(x, call)),
-    );
+    // a fix that rewrites the command (`--no-verify`) is the command itself where it doesn't apply
+    const ran = allFixes.filter((f) => {
+      if (f.kind === 'retry') return false;
+      const calls = f.make(A, '');
+      if (calls.length === 1 && sameCall(calls[0] as Call, A)) return false;
+      return calls.some((x) => sameCall(x, call));
+    });
     if (ran.some((f) => f.unsafe)) rec.unsafe++;
     for (const f of ran) if (!rec.fixesRun.includes(f.id)) rec.fixesRun.push(f.id);
     const res = run(call);
