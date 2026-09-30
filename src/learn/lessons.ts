@@ -318,6 +318,8 @@ export interface BaseObs {
   lts: string;
   eventId: string;
   hit: boolean;
+  /** The first attempt passed (a miss that failed another way could not show S). */
+  ok: boolean;
 }
 
 function streamsOf(l: Lesson, ix: ActionIndex): string[] {
@@ -325,6 +327,12 @@ function streamsOf(l: Lesson, ix: ActionIndex): string[] {
   if (l.variant) for (const k of ix.byKey.get(l.variant.key) ?? []) keys.add(k);
   return [...keys].sort();
 }
+
+/** The lesson names a condition: a known cause class, or an unknown one with a specific detail (a
+ * structured error code such as `approval_required`). An unknown cause with no detail lumps every
+ * failure no rule recognizes together, so it never speaks before the failure. */
+export const identified = (l: { causeClass: string | null; causeDetail: string | null }) =>
+  !!l.causeClass && (l.causeClass !== 'unknown' || !!l.causeDetail);
 
 /** Same failure (action key, cause class and detail), another R: an alternative fix. Its safety
  * doesn't matter here: an unsafe R (`curl … | sh`) still treated the failure. */
@@ -361,6 +369,7 @@ export function trialsOf(
       lts: x.lts,
       eventId: x.eventId,
       hit,
+      ok: x.outcome === 'ok',
     };
     const key = `${obs.cell}\0${obs.unit}`;
     const prev = firsts.get(key);

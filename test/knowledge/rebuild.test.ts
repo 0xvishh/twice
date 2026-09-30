@@ -547,6 +547,7 @@ test('schema: the GRAPH_SCHEMA tables, columns and indexes', () => {
     'episodes',
     'events',
     'evidence',
+    'exposures',
     'facts',
     'fts',
     'fts_config',

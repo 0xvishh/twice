@@ -14,9 +14,19 @@ import {
   type PolicyRow,
   type RelationRow,
 } from './conversation.ts';
-import { type Gate, gate, PBAR, POOLED_MIN_TRIALS, PRIOR, transferredPrior } from './gate.ts';
+import { type ArgObs, type Exposure, exposureOf } from './exposure.ts';
+import {
+  BASE_RATE_UNITS,
+  type Gate,
+  gate,
+  PBAR,
+  POOLED_MIN_TRIALS,
+  PRIOR,
+  transferredPrior,
+} from './gate.ts';
 import {
   type ActionRow,
+  type BaseObs,
   type Compliance,
   cellKey,
   deliveriesOf,
@@ -123,6 +133,8 @@ export const LEARN_TABLES = {
     'state_since_lts',
   ],
   evidence: ['object_id', 'cell_key', 'dimension', 'event_id', 'unit_id', 'runtime', 'lts'],
+  /** The calls of A a lesson's condition catches here, from its first attempts' arguments. */
+  exposures: ['lesson_id', 'workspace', 'arg', 'op', 'value', 'hits', 'misses'],
   interventions: [
     'event_id',
     'object_id',
@@ -161,6 +173,8 @@ CREATE TABLE IF NOT EXISTS facts(id TEXT PRIMARY KEY, ${LEARN_TABLES.facts.slice
 CREATE INDEX IF NOT EXISTS facts_scope ON facts(workspace, state);
 CREATE TABLE IF NOT EXISTS policies(id TEXT PRIMARY KEY, ${LEARN_TABLES.policies.slice(1).join(', ')});
 CREATE INDEX IF NOT EXISTS policies_scope ON policies(workspace, state);
+CREATE TABLE IF NOT EXISTS exposures(${LEARN_TABLES.exposures.join(', ')},
+  PRIMARY KEY (lesson_id, workspace));
 CREATE TABLE IF NOT EXISTS evidence(${LEARN_TABLES.evidence.join(', ')},
   UNIQUE(object_id, cell_key, dimension, event_id));
 CREATE TABLE IF NOT EXISTS interventions(event_id TEXT PRIMARY KEY,
@@ -324,12 +338,48 @@ function targetOf(payload: unknown): Target | null {
 interface Out {
   lessons: Lesson[];
   cells: CellRow[];
+  exposures: ExposureRow[];
   evidence: EvidenceRow[];
   changes: ChangeRow[];
   interventions: Record<string, unknown>[];
   policies: PolicyRow[];
   facts: FactRow[];
   relations: RelationRow[];
+}
+
+export interface ExposureRow extends Exposure {
+  lessonId: string;
+  workspace: string;
+}
+
+/** A tool call's arguments as the ledger holds them (object inputs only: MCP, SDK, proxy). */
+function argsReader(db: DatabaseSync): (eventId: string) => Record<string, unknown> | null {
+  const q = db.prepare('SELECT payload FROM events WHERE id = ?');
+  return (id) => {
+    const input = (parse(q.get(id)?.payload) as { input?: unknown } | null)?.input;
+    return isObj(input) && !('command' in input) ? input : null;
+  };
+}
+
+/** Per workspace, over the last BASE_RATE_UNITS first attempts there (pooled over runtimes). */
+function exposuresOf(
+  l: Lesson,
+  base: BaseObs[],
+  args: (eventId: string) => Record<string, unknown> | null,
+): ExposureRow[] {
+  const out: ExposureRow[] = [];
+  for (const ws of [...new Set(base.map((b) => b.workspace))].sort()) {
+    const obs = base
+      // a first attempt that failed another way is censored: it could not show whether S holds
+      .filter((b) => b.workspace === ws && (b.hit || b.ok))
+      .sort((x, y) => (x.lts < y.lts ? -1 : x.lts > y.lts ? 1 : x.eventId < y.eventId ? -1 : 1))
+      .slice(-BASE_RATE_UNITS)
+      .map((b) => ({ hit: b.hit, args: args(b.eventId) }));
+    if (obs.some((o) => o.args === null)) continue;
+    const x = exposureOf(obs as ArgObs[]);
+    if (x) out.push({ lessonId: l.id, workspace: ws, ...x });
+  }
+  return out;
 }
 
 /** Derive every L2-L5 row from the ledger and L1. Deterministic; reads no clock. */
@@ -499,6 +549,7 @@ export function derive(db: DatabaseSync): Out {
   const out: Out = {
     lessons: [],
     cells: [],
+    exposures: [],
     evidence: [],
     changes,
     interventions: [],
@@ -507,10 +558,12 @@ export function derive(db: DatabaseSync): Out {
     relations: [],
   };
   const observed = new Map<string, { compliance: Compliance | null; outcome: Outcome | null }>();
+  const args = argsReader(db);
   for (const id of [...lessons.keys()].sort()) {
     const { l, incs } = lessons.get(id) as { l: Lesson; incs: IncidentRow[] };
     const siblings = [...lessons.values()].map((x) => x.l).filter((x) => isSibling(l, x));
     const { trials, base } = trialsOf(l, ix, liveBySession, tampered, siblings);
+    out.exposures.push(...exposuresOf(l, base, args));
     const deliveries = deliveriesOf(l, ix, byObject.get(id) ?? []);
     for (const d of deliveries) observed.set(d.v.eventId, d.o);
     const r = replayLesson(
@@ -597,6 +650,7 @@ export function fold(db: DatabaseSync, derived?: Out): void {
   const rows: Record<LearnTable, Record<string, unknown>[]> = {
     lessons: x.lessons.map((l) => ({ ...l })),
     lesson_cells: x.cells as unknown as Record<string, unknown>[],
+    exposures: x.exposures as unknown as Record<string, unknown>[],
     facts: x.facts as unknown as Record<string, unknown>[],
     policies: x.policies as unknown as Record<string, unknown>[],
     evidence: x.evidence as unknown as Record<string, unknown>[],

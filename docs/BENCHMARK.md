@@ -822,3 +822,29 @@ Held-out worlds (3 seeds × 15 days, replayed Supermemory tapes; support via the
 Seeds 1-20 × 30 days (paired vs memory): repeat mistakes **0.276** (P3-4: 0.354; memory 0.840: −0.564 [−0.632, −0.496], 3.0× fewer), tokens / successful task 6032 (−17%), retries 0.29 vs 0.48, human interventions 0.015 vs 0.042 (2.9× fewer), false denies 4.3%, false lessons 0.1%, harm 0, stale deliveries 2.15; learning latency still a loss (17.5 vs 6.3). Tapes 1-3 × 15: 0.39 (mem0-local 0.90: −0.51 [−1.15, 0.14], a tie at 3 seeds; Supermemory 1.26: win; imitation memory 0.87: win), tokens a win against all three.
 
 The support and ops instructions ("call request_approval before any refund over $500", "never scale prod below 2 replicas") are argument constraints this does not parse, so those worlds are unchanged by P3-6.
+
+### P3-7: exposure, the calls of A a condition catches (kept)
+
+**Floor first.** Before this experiment, an *informed oracle* was run on the dev seeds (a scratch analysis arm, never a baseline): it knows every learnable condition's cheapest right fix from day 0 and the session's task, but knows a condition is *present* only where a real system could (deterministic conditions, a probe), so it says the fix up front, denies before the call where presence is known, hints after a failure and steers the retry, with no learning latency and no holdouts. In the coding world it reaches **0.243** repeat mistakes per opportunity on the dev seeds (1.8% false denies) and **0.272** at seeds 1-20 × 30 days; Twice after P3-6 is at **0.242** and **0.276**. Twice is at the coding world's information floor: what remains is S5/S9/S15 (license, native binary, lint hook: 40-50% conditions nothing observable predicts, whose up-front line agents follow half the time), the 10% holdout, and first occurrences. In support and ops without declared checks the same oracle reaches about 0.5, while Twice was at 0.78-0.93 (support) and 0.65-0.73 (ops): headroom there.
+
+**Hypothesis** (HYPOTHESES H1, condition-keyed lessons). The attribution showed the support and ops gap concentrated in P6 (refunds over $500 need approval: 31% of support opportunities, 0.66-0.98 per opportunity) and O5 (scaling below 2 replicas), conditions that are *deterministic given an argument* but share an action key with calls that pass, so the record is mixed and nothing speaks before the call. Learn which argument separates a lesson's failing first attempts from its passing ones (LEARNING_MODEL §4, exposure) and record-validate calls on the failing side only. Two first versions failed and were fixed before keeping: (1) with 2 failures and 2 passes a random number separates them a third of the time, which added false denies on P1 (13 of 62) and O2 (9 of 71): the separation must now be one chance explains at most 1% of the time (Bonferroni over the arguments tried); (2) no P6 rule formed, because a large refund often fails first with P1's license conflict, which counted as a pass: a first attempt that failed another way is now censored for this purpose. A third blocker: P6 and O5 are 422s no cause rule knows (`unknown`), which record validate refused; an unknown cause with a specific detail (a structured error code: `approval_required`, `min_replicas`) now names a condition. The coding world is unchanged (dev seeds 0.242 before and after).
+
+Dev seeds 101-110, repeat mistakes / opportunity, no declared checks (the target condition):
+
+| world, path | before | after | P6 / O5 before → after | false denies after |
+|---|---|---|---|---|
+| support, proxy | 0.931 | 0.768 | P6 0.98 → 0.50 | 2.0% |
+| support, SDK | 0.775 | 0.741 | P6 0.66 → 0.43 | 1.7% |
+| ops, proxy | 0.729 | 0.615 | O5 0.97 → 0.24 | 0.0% |
+| ops, SDK | 0.645 | 0.588 | O5 0.61 → 0.24 | 0.4% |
+
+Evaluation, recorded seeds 1-3 × 15 days with the Supermemory tapes (support via the proxy, ops via the SDK; paired, twice − baseline):
+
+| world | Twice before → after | memory | Supermemory | after vs memory | after vs Supermemory |
+|---|---|---|---|---|---|
+| support, declared checks | 0.426 → **0.383** | 0.837 | 1.089 | −0.45 [−0.77, −0.14] win (2.2×) | −0.71 [−0.92, −0.49] win (2.8×) |
+| support, no declared checks | 0.859 → **0.730** | 0.837 | 1.089 | tie | −0.36 [−0.62, −0.10] win (1.5×) |
+| ops, declared checks | 0.264 → **0.170** | 0.778 | 0.795 | −0.61 [−1.00, −0.22] win (4.6×) | −0.62 [−0.87, −0.38] win (4.7×) |
+| ops, no declared checks | 0.665 → **0.538** | 0.778 | 0.795 | tie (1.4×) | −0.26 [−0.39, −0.12] win (1.5×) |
+
+False denies 1.2-3.4%; false lessons and harm unchanged (0, 0).

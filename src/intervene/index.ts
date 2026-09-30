@@ -31,6 +31,7 @@ import {
   unwrapShell,
 } from '../features.ts';
 import { sameInstruction, takes } from '../learn/conversation.ts';
+import { exposed } from '../learn/exposure.ts';
 import {
   PRE_ACTION_BASE_RATE,
   PROACTIVE_BASE_RATE,
@@ -43,6 +44,7 @@ import {
   cellsForAction,
   cellsForFailure,
   cellsForProbe,
+  type ExposureRow,
   extract,
   type FactRow,
   LEARN_SCHEMA,
@@ -51,7 +53,7 @@ import {
   type PolicyRow,
   siblingsOf,
 } from '../learn/index.ts';
-import { type ActionRow, type Matcher, matcher } from '../learn/lessons.ts';
+import { type ActionRow, identified, type Matcher, matcher } from '../learn/lessons.ts';
 import { contentTokens, redactSecrets, stem } from '../text.ts';
 
 export type HookOutput = Record<string, unknown>;
@@ -502,6 +504,27 @@ function record(c: Ctx, l: LessonView): number {
   return n >= min && Number(r?.hits ?? 0) === n ? n : 0;
 }
 
+/** The lesson's exposure here, when this call falls on its failing side. */
+function exposureFor(c: Ctx, l: LessonView, input: Json): ExposureRow | undefined {
+  const r = c.db
+    .prepare('SELECT * FROM exposures WHERE lesson_id = ? AND workspace = ?')
+    .get(l.id, c.ws);
+  if (!r) return undefined;
+  const x: ExposureRow = {
+    lessonId: str(r.lesson_id),
+    workspace: str(r.workspace),
+    arg: str(r.arg),
+    op: str(r.op) as ExposureRow['op'],
+    value: str(r.value),
+    hits: Number(r.hits),
+    misses: Number(r.misses),
+  };
+  return exposed(x, input) ? x : undefined;
+}
+
+const exposureText = (x: ExposureRow) =>
+  x.op === '=' ? `${x.arg}=${x.value}` : `${x.arg} ${x.op === '>=' ? '≥' : '≤'} ${x.value}`;
+
 // ---------------------------------------------------------------------------------------------
 // Predictive up-front context (§7): an unverified lesson (candidate or shadow, >= 2 independent
 // units of one clean, safe fix, first attempts failing >= 30% of the time: the learner marks it
@@ -546,8 +569,7 @@ function upfrontLessons(c: Ctx): (CellView & { probeOnly?: true })[] {
         !mine.has(x.lessonId) &&
         x.lesson.safety === 'safe' &&
         (x.lesson.resolutionKind === 'prerequisite' || x.lesson.resolutionKind === 'variant') &&
-        !!x.lesson.causeClass &&
-        x.lesson.causeClass !== 'unknown' &&
+        identified({ causeClass: x.lesson.causeClass, causeDetail: detailOf(x.lesson) || null }) &&
         (probeFor(x.lesson, c) !== undefined || record(c, x.lesson) > 0),
     )
     .map((x) => ({ ...x, probeOnly: true as const }));
@@ -1208,7 +1230,7 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     const l = cell.lesson;
     if (l.safety !== 'safe' || steered.has(l.id) || absent.has(l.id)) continue;
     if (l.resolutionKind !== 'prerequisite' && l.resolutionKind !== 'variant') continue;
-    if (!l.causeClass || l.causeClass === 'unknown') continue;
+    if (!identified({ causeClass: l.causeClass, causeDetail: detailOf(l) || null })) continue;
     const m = matcherOf(l);
     if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
     if (treatments(c, l, m).some((f) => done.some(f.isR))) continue;
@@ -1217,7 +1239,10 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     const key = `record:${JSON.stringify([l.actionKey, l.causeClass, l.causeDetail])}`;
     if (steered.has(key)) continue;
     const n = record(c, l);
-    if (!n) continue;
+    // Where the record is mixed, the exposure (§4): the argument that separated the first attempts
+    // that failed with S from those that passed puts this call on the failing side.
+    const x = n ? undefined : exposureFor(c, l, call.toolInput);
+    if (!n && !x) continue;
     if (holdout(c.sid, l.id)) {
       intervention(c, 'PreToolUse', ref, l.id, {
         level: 'validate',
@@ -1228,8 +1253,11 @@ function preToolUse(c: Ctx): HookOutput | undefined {
       continue;
     }
     const a = display(l.actionKey);
+    const seen = x
+      ? `with ${exposureText(x)} it failed with ${causeText(l)} on the first try in all ${sessions(x.hits)} here that ran it so, and otherwise passed (${sessions(x.misses)})`
+      : `it failed with ${causeText(l)} on the first try in ${lastSessions(n)} here that ran it`;
     const message = clip(
-      `[twice:${l.id}] Not running \`${a}\`: it failed with ${causeText(l)} on the first try in ${lastSessions(n)} here that ran it (no live check can see this). ${howTo(c, l, a)}`,
+      `[twice:${l.id}] Not running \`${a}\`: ${seen} (no live check can see this). ${howTo(c, l, a)}`,
       2 * LINE_CHARS,
     );
     spool(c, 'steer', l.id);

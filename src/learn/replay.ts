@@ -35,6 +35,7 @@ import {
   type Delivery,
   type Gov,
   type IncidentRow,
+  identified,
   isClean,
   type Lesson,
   type Level,
@@ -505,8 +506,7 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
   // this episode runs A. A retraction holds until FORMATION_UNITS fresh units support it again.
   const clean =
     (l.resolutionKind === 'prerequisite' || l.resolutionKind === 'variant') &&
-    l.causeClass !== null &&
-    l.causeClass !== 'unknown' &&
+    identified(l) &&
     l.safety === 'safe';
   const upfront = (c: Acc, s: CellStats) => {
     if (!clean || !UPFRONT_STATES.has(c.state)) return false;

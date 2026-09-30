@@ -965,6 +965,79 @@ test('in-session steer: an earlier deny of the lesson this session does not use 
   );
 });
 
+test('exposure: a mixed record denies only the calls on the side that always failed', () => {
+  // `crm/refund` fails with approval_required (a 422 no cause rule knows, named by its code) for
+  // amounts of 659 or more here, and passes below 400: the record is mixed, the exposure is not
+  const d = db();
+  lesson(d, [{ state: 'shadow', units: 3, base_rate_hits: 4, base_rate_n: 12 }], {
+    id: 'l-appr',
+    tool_class: 'mcp',
+    action_key: 'mcp:crm/refund',
+    cause_class: 'unknown',
+    cause_detail: 'approval_required',
+    resolution_key: 'mcp:crm/request_approval',
+    resolution_steps: JSON.stringify([
+      {
+        eventId: 'e-appr',
+        actionKey: 'mcp:crm/request_approval',
+        cmdNorm: 'mcp__crm__request_approval account_id=acct_<n> amount=<n>',
+      },
+    ]),
+  });
+  insert(d, 'exposures', {
+    lesson_id: 'l-appr',
+    workspace: WS,
+    arg: 'amount',
+    op: '>=',
+    value: '659',
+    hits: 4,
+    misses: 8,
+  });
+  const sid = sessionWhere('l-appr', false);
+  const refund = (amount: number) =>
+    pre(sid, '', 'mcp__crm__refund', { account_id: 'acct_1042', amount });
+  const x = run(d, refund(900));
+  assert.equal(hookOf(x).permissionDecision, 'deny');
+  assert.equal(
+    textOf(x),
+    '[twice:l-appr] Not running `mcp__crm__refund`: with amount ≥ 659 it failed with an unknown cause (approval_required) on the first try in all 4 sessions here that ran it so, and otherwise passed (8 sessions) (no live check can see this). Run `mcp__crm__request_approval account_id=acct_<n> amount=<n>` first, then retry `mcp__crm__refund`.',
+  );
+  // below the side seen, or in the gap between the sides: nothing
+  for (const amount of [120, 600]) {
+    const e = db();
+    lesson(e, [{ state: 'shadow', units: 3, base_rate_hits: 4, base_rate_n: 12 }], {
+      id: 'l-appr',
+      tool_class: 'mcp',
+      action_key: 'mcp:crm/refund',
+      cause_class: 'unknown',
+      cause_detail: 'approval_required',
+    });
+    insert(e, 'exposures', {
+      lesson_id: 'l-appr',
+      workspace: WS,
+      arg: 'amount',
+      op: '>=',
+      value: '659',
+      hits: 4,
+      misses: 8,
+    });
+    assert.equal(run(e, refund(amount)).output, undefined, `${amount}`);
+  }
+  // an unknown cause with no detail names no condition: never before the failure
+  const u = db();
+  lesson(u, [{ state: 'shadow', units: 3, base_rate_hits: 5, base_rate_n: 5 }], {
+    id: 'l-unk',
+    tool_class: 'mcp',
+    action_key: 'mcp:crm/refund',
+    cause_class: 'unknown',
+    cause_detail: null,
+  });
+  assert.equal(
+    run(u, pre(sessionWhere('l-unk', false), '', 'mcp__crm__refund', { amount: 900 })).output,
+    undefined,
+  );
+});
+
 test('realProbe env: the environment, then a key with a value in .env or .env.local', () => {
   const ws = join(tmp, 'env');
   mkdirSync(ws, { recursive: true });
