@@ -167,6 +167,34 @@ test('tapes: a recording replays to the same deliveries; a changed request is re
   assert.throws(() => taped(join(tmp, 'none.jsonl'), 'replay'), /no tape/);
 });
 
+test('tapes: an interrupted recording resumes; the taped part replays and nothing of it is sent', async () => {
+  const specs = [s1(0, true), s1(1, true), s1(2, false)];
+  const straightTape = join(tmp, 'resume', 'a', 'mem0', 'seed-1.jsonl');
+  const fa = fake();
+  const straight = await sessions(
+    mem0Arm({ tag: 't', http: () => taped(straightTape, 'record', fa.http) })(ctx()),
+    specs,
+  );
+  // the same recording, killed after two sessions (no close): the remote keeps what it got
+  const tape = join(tmp, 'resume', 'b', 'mem0', 'seed-1.jsonl');
+  const fb = fake();
+  const killed = mem0Arm({ tag: 't', http: () => taped(tape, 'record', fb.http) })(ctx());
+  const root = join(tmp, `r${n++}`);
+  for (const x of specs.slice(0, 2)) {
+    await runSession(x, killed, { root, follow: COMPLIANCE.equal, clock: { now: '' } });
+  }
+  const sent = fb.log.length;
+  const resumed = await sessions(
+    mem0Arm({ tag: 't', http: () => taped(tape, 'resume', fb.http) })(ctx()),
+    specs,
+  );
+  assert.deepEqual(resumed, straight);
+  assert.equal(readFileSync(tape, 'utf8'), readFileSync(straightTape, 'utf8'));
+  // only the third session and the final cleanup went out: the first clear was replayed
+  assert.equal(fb.log.length - sent, fa.log.length - sent);
+  assert.notEqual(fb.log[sent]?.method, 'DELETE');
+});
+
 test('bench: pass criteria against every memory baseline present', async () => {
   const fakes = new Map<string, ReturnType<typeof fake>>();
   const http = (arm: ExternalArm, seed: number) => {

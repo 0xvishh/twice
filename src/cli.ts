@@ -75,6 +75,7 @@ Options:
   --live               bench: record new tapes from the real APIs (MEM0_API_KEY,
                        SUPERMEMORY_API_KEY); without it, the tapes are replayed
   --tag <name>         bench --live: remote namespace tag (default: lab)
+  --resume             bench --live: continue an interrupted recording (same settings)
   -v, --version
   -h, --help`;
 
@@ -99,6 +100,7 @@ const { values, positionals } = parseArgs({
     arms: { type: 'string', default: 'none,memory,twice' },
     tapes: { type: 'string' },
     live: { type: 'boolean', default: false },
+    resume: { type: 'boolean', default: false },
     tag: { type: 'string', default: 'lab' },
     version: { type: 'boolean', short: 'v' },
     help: { type: 'boolean', short: 'h' },
@@ -220,26 +222,32 @@ if (values.version) {
     if (values.live) {
       for (const a of external) {
         if (!apiKey(a)) fail(`recording ${a} needs ${API[a].env} in the environment`);
-        if (existsSync(join(dir, a)))
-          fail(`${join(dir, a)} exists: record to a new --tapes directory`);
+        if (existsSync(join(dir, a)) && !values.resume)
+          fail(`${join(dir, a)} exists: record to a new --tapes directory (or --resume it)`);
       }
+    }
+    if (values.live && !(values.resume && existsSync(meta))) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(meta, `${JSON.stringify(run, null, 2)}\n`);
     } else {
+      // A replay or a resume: the recording's days, compliance and tag, any of its seeds.
       const rec = existsSync(meta) ? JSON.parse(readFileSync(meta, 'utf8')) : undefined;
       if (!rec) fail(`no recording in ${dir}: record one with --live`);
-      const { tag: t, ...want } = rec;
-      const { tag: _, ...got } = run;
-      if (JSON.stringify(want) !== JSON.stringify(got)) {
-        fail(
-          `${dir} was recorded with ${JSON.stringify(want)}; this run is ${JSON.stringify(got)}`,
-        );
+      const { tag: t, seeds: had, ...want } = rec;
+      const { tag: _, seeds: asked, ...got } = run;
+      const list = (x: number | number[]) =>
+        typeof x === 'number' ? Array.from({ length: x }, (_, i) => i + 1) : x;
+      if (
+        JSON.stringify(want) !== JSON.stringify(got) ||
+        !list(asked).every((x) => list(had).includes(x))
+      ) {
+        fail(`${dir} was recorded with ${JSON.stringify(rec)}; this run is ${JSON.stringify(run)}`);
       }
       tag = t;
     }
   }
   const http = values.tapes
-    ? tapedClients(values.tapes, values.live ? 'record' : 'replay')
+    ? tapedClients(values.tapes, values.live ? (values.resume ? 'resume' : 'record') : 'replay')
     : undefined;
   const arms = names.map((a): string | ArmFactory =>
     http && external.includes(a as ExternalArm)

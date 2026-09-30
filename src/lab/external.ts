@@ -107,14 +107,25 @@ interface TapeEntry {
  * from the recorded one throws (the simulator fails open and counts a hook error). Waits are
  * real when recording and skipped when replaying.
  */
-export function taped(file: string, mode: 'record' | 'replay', inner?: Http): Http {
-  if (mode === 'record') {
+export function taped(file: string, mode: 'record' | 'replay' | 'resume', inner?: Http): Http {
+  if (mode !== 'replay') {
     if (!inner) throw new Error('recording needs a live client');
     mkdirSync(dirname(file), { recursive: true });
-    if (existsSync(file)) throw new Error(`tape ${file} exists: record to a new --tapes directory`);
+    if (mode === 'record' && existsSync(file)) {
+      throw new Error(`tape ${file} exists: record to a new --tapes directory`);
+    }
+    // resume: an interrupted recording replays what it has (the simulator repeats itself exactly,
+    // nothing is sent, the remote namespace still holds it all) and records live from there. A
+    // request cut off mid-flight was not taped, so it is sent again.
+    const prefix = mode === 'resume' && existsSync(file) ? taped(file, 'replay') : undefined;
+    let left = prefix ? readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0;
     return {
-      sleep: (ms) => inner.sleep(ms),
+      sleep: (ms) => (left > 0 ? Promise.resolve() : inner.sleep(ms)),
       async send(req) {
+        if (prefix && left > 0) {
+          left--;
+          return prefix.send(req);
+        }
         try {
           const full = await inner.send(req);
           const res =
@@ -365,14 +376,18 @@ export function apiKey(arm: ExternalArm, env: NodeJS.ProcessEnv = process.env): 
   return (env[API[arm].env] ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF]/g, '');
 }
 
-/** Clients for a recording (live, needs the API keys) or a replay of `dir`'s tapes. */
-export function tapedClients(dir: string, mode: 'record' | 'replay'): ExternalOptions['http'] {
+/** Clients for a recording (live, needs the API keys; `resume` continues an interrupted one) or a
+ * replay of `dir`'s tapes. */
+export function tapedClients(
+  dir: string,
+  mode: 'record' | 'replay' | 'resume',
+): ExternalOptions['http'] {
   return (arm, seed) => {
     const file = join(dir, arm, `seed-${seed}.jsonl`);
     if (mode === 'replay') return taped(file, 'replay');
     const { base, env, auth } = API[arm];
     const key = apiKey(arm);
     if (!key) throw new Error(`recording ${arm} needs ${env} in the environment`);
-    return taped(file, 'record', liveHttp(base, auth(key)));
+    return taped(file, mode, liveHttp(base, auth(key)));
   };
 }
