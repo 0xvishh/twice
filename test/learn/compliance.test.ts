@@ -272,6 +272,55 @@ test('a probe that says the condition is absent makes a delivery uninformative',
   absent.close();
 });
 
+test("an intermittent condition's absent probes don't revalidate a verified lesson", () => {
+  // S1-like: Postgres is down about 1 session in 3. A probe that correctly says absent the other
+  // 2 in 3 is not evidence against the lesson; only a run of absences unlikely at the base rate
+  // is (the condition-absent rule).
+  const base = verifiedCorpus(3);
+  const id = onlyLesson(derived(base).db);
+  type Kind = 'present' | 'absent' | 'miss';
+  const s1 = (i: number, kind: Kind) => {
+    const s = session(`s1-${i}`, { workspace: 'ws-a', start: day(10 + i) });
+    s.user('run the tests');
+    if (kind === 'present') {
+      const denied = s.sh('pnpm test', 'fail', {
+        resultText: `[twice:${id}] Nothing is listening on :5432 right now (probe: TCP connect to 127.0.0.1:5432). Run \`docker compose up -d\` first, then \`pnpm test\`.`,
+      });
+      intervention(s, denied, id, { level: 'validate', at: 'pre_action', probe: 'present' });
+      s.sh('docker compose up -d');
+      s.sh('pnpm test');
+      return s.events;
+    }
+    const a = kind === 'absent' ? s.sh('pnpm test') : s.sh('pnpm test', 'fail', REFUSED);
+    const mode = 'probe-absent';
+    intervention(s, a, id, { level: 'validate', at: 'pre_action', mode, probe: 'absent' });
+    // a wrong probe (said absent, A failed with S): a base-rate hit, and R's recovery supports it
+    if (kind === 'miss') {
+      s.sh('docker compose up -d');
+      s.sh('pnpm test');
+    }
+    return s.events;
+  };
+  // alternate first, so the 5-of-5 corpus's base rate comes down gradually, then 1 in 3
+  const kinds: Kind[] = [
+    ...Array.from({ length: 8 }, (_, i): Kind => (i % 2 ? 'absent' : 'present')),
+    ...Array.from({ length: 24 }, (_, i): Kind => (i % 3 ? 'absent' : 'present')),
+  ];
+  kinds[20] = 'miss';
+  const ledger = derived([...base, ...kinds.flatMap((k, i) => s1(i, k))]);
+  const c = cell(ledger.db);
+  assert.ok(c?.state === 'verified' || c?.state === 'active', String(c?.state));
+  const states = rows(
+    ledger.db,
+    "SELECT to_state FROM changes WHERE object_id = ? AND action = 'transition'",
+    id,
+  ).map((r) => r.to_state);
+  assert.ok(!states.includes('revalidating'), states.join(' → '));
+  const rate = Number(c?.base_rate_hits) / Number(c?.base_rate_n);
+  assert.ok(rate >= 0.25 && rate <= 0.45, `base rate ${c?.base_rate_hits}/${c?.base_rate_n}`);
+  ledger.close();
+});
+
 /** A session whose first `pnpm test` just passes: the condition was absent, nothing treated it. */
 function clean(id: string, start: string) {
   const s = session(id, { workspace: 'ws-a', start });
