@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { defaultRoot, findTranscripts, parseTranscript } from './adapters/claude-code.ts';
+import {
+  defaultRoot,
+  findTranscripts,
+  parseTranscript,
+  workspaceOf,
+} from './adapters/claude-code.ts';
 import { defaultCodexRoot, findRollouts, parseRollout } from './adapters/codex.ts';
 import { type GovKind, govern, lessons, Refused, status, teach } from './commands/govern.ts';
 import { writeSnapshot } from './hook.ts';
@@ -24,6 +29,7 @@ import { COMPLIANCE } from './lab/world.ts';
 import { why } from './learn/index.ts';
 import { defaultLedgerPath, type Ledger, openLedger } from './ledger/index.ts';
 import { serve } from './mcp.ts';
+import { runProxy } from './proxy.ts';
 import { renderJson, renderText, renderWhy } from './render.ts';
 import { renderReport, report } from './report.ts';
 import { scan } from './scan.ts';
@@ -47,6 +53,7 @@ Commands:
   forget <id>          ignore its evidence up to now; it re-forms only from later evidence
   correct <id> "<text>"  replace it with your own instruction
   mcp                  MCP server on stdio: recall, teach, why, report_outcome for agents
+  proxy -- <cmd…>      run an MCP server behind Twice: its tool calls are gated and observed
   bench                Learning Lab: no memory vs conventional memory vs Twice, same seeds
   demo                 a narrated, seeded Learning Lab run through the real pipeline (~1 s)
   install              add Twice's hooks to Claude Code (~/.claude/settings.json); needs pnpm build
@@ -74,6 +81,8 @@ Options:
   --tapes <dir>        bench: recorded mem0/Supermemory answers (needed for those arms)
   --live               bench: record new tapes from the real APIs (MEM0_API_KEY,
                        SUPERMEMORY_API_KEY); without it, the tapes are replayed
+  --workspace <ns>     proxy: the workspace (namespace) lessons belong to (default: cwd's repo)
+  --name <server>      proxy: the server's name in tool keys (default: its serverInfo.name)
   --tag <name>         bench --live: remote namespace tag (default: lab)
   --resume             bench --live: continue an interrupted recording (same settings)
   -v, --version
@@ -97,6 +106,8 @@ const { values, positionals } = parseArgs({
     state: { type: 'string' },
     all: { type: 'boolean', default: false },
     yes: { type: 'boolean', default: false },
+    workspace: { type: 'string' },
+    name: { type: 'string' },
     arms: { type: 'string', default: 'none,memory,twice' },
     tapes: { type: 'string' },
     live: { type: 'boolean', default: false },
@@ -112,7 +123,7 @@ const fail = (msg: string): never => {
   process.exit(1);
 };
 const COMMANDS = [
-  ...['scan', 'ingest', 'rebuild', 'stats', 'why', 'bench', 'demo', 'mcp'],
+  ...['scan', 'ingest', 'rebuild', 'stats', 'why', 'bench', 'demo', 'mcp', 'proxy'],
   ...['install', 'uninstall', 'report'],
 ];
 const GOVERN = ['status', 'lessons', 'inspect', 'teach', 'approve', 'off', 'forget', 'correct'];
@@ -131,6 +142,12 @@ if (values.version) {
   if (!values.help && positionals.length) process.exitCode = 1;
 } else if (cmd === 'mcp') {
   await serve(process.stdin, process.stdout, { cwd: process.cwd(), version: version() });
+} else if (cmd === 'proxy') {
+  const code = await runProxy(positionals.slice(1), {
+    workspace: values.workspace ?? workspaceOf(process.cwd()),
+    ...(values.name ? { name: values.name } : {}),
+  }).catch((e: Error) => fail(e.message));
+  process.exit(code);
 } else if (GOVERN.includes(cmd)) {
   const ledger = openLedger();
   const io = {
