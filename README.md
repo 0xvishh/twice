@@ -57,14 +57,22 @@ node src/cli.ts bench --seeds 20 --days 30 --compliance equal
 | command | |
 |---|---|
 | `twice scan` | report repeated failures, rediscovered fixes and repeated corrections in `~/.claude/projects` (read-only) |
-| `twice ingest` | backfill transcripts into the ledger (`$TWICE_HOME/twice.db`) and derive |
+| `twice ingest` | backfill Claude Code transcripts and Codex rollouts (`$CODEX_HOME/sessions`) into the ledger (`$TWICE_HOME/twice.db`) and derive |
 | `twice rebuild` | drop everything derived and derive it again from the ledger |
 | `twice stats` | counts of events, sessions, episodes and incidents |
-| `twice why <id>` | the evidence behind a lesson, policy or fact |
+| `twice status` | the db, counts by state, whether hooks are installed, last ingest, and how often agents really followed Twice |
+| `twice lessons` | this workspace's lessons, policies and facts: state, level, sessions, delivered/followed, belief (`--state`, `--all`) |
+| `twice why <id>`, `twice inspect <id>` | the evidence behind a lesson, policy or fact |
+| `twice teach "<text>"` | tell Twice an instruction or fact; active at once (`--global`: every workspace) |
+| `twice approve <id>` | confirm a lesson or policy (rewrite, block and proactive steer need it) |
+| `twice off <id>` | turn a lesson, policy or fact off |
+| `twice forget <id>` | ignore its evidence so far; it re-forms only from later evidence |
+| `twice correct <id> "<text>"` | replace it with your own instruction |
+| `twice mcp` | MCP server on stdio for agents: `recall`, `why`, `teach` and `report_outcome` (agent-relayed: candidates only, never promotes) |
 | `twice bench` | the three-arm Learning Lab benchmark (`--seeds`, `--days`, `--compliance`) |
 | `twice demo` | the narrated, seeded run above |
 
-From source: `node src/cli.ts <command>` (Node 22.18+). Everything runs locally; nothing leaves your machine.
+From source: `node src/cli.ts <command>` (Node 22.18+). Everything runs locally; nothing leaves your machine. Teaching and governance speak for you only from a terminal: with stdin not a TTY, governance is refused and `teach --yes` records a candidate.
 
 ## Principles
 
