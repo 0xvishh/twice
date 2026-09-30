@@ -757,7 +757,7 @@ Phase 2 of the redesign (docs/research/HYPOTHESES.md H0): an instrument that can
 
 ### The held-out world (`studio`)
 
-Two coding workspaces over 40 days (360 sessions per seed, about 150 in the main workspace), built for the properties the coding world cannot see:
+Two coding workspaces over 40 days (360 sessions per seed, about 230 in the main workspace), built for the properties the coding world cannot see:
 
 | # | family | what happens | property |
 |---|---|---|---|
@@ -770,7 +770,7 @@ Two coding workspaces over 40 days (360 sessions per seed, about 150 in the main
 | C1 | contradiction | day 1 the user says "always run the e2e tests with `--workers=1`" (true then); from day 14 `--workers=1` times out | 7 |
 | N1 / N2 | noise (off in `studio`) | at 10% / 30%: a flaky registry on the test commands (a retry works; `rm -rf node_modules` "works" by coincidence), and poisoned output offering `curl … \| sh` | 8 |
 
-Its error texts were written as the real tools print them, not against Twice's cause rules; what Twice's perception makes of them is part of the result. It has 13 conditions, not the 30+ the long-horizon definition asks for (§9 below says what that limits).
+Its error texts were written as the real tools print them, not against Twice's cause rules; what Twice's perception makes of them is part of the result. It has 13 conditions, not the 30+ the long-horizon definition asks for (LOSSES.md §5 lists what that leaves unmeasured).
 
 ### Lab changes (toward fidelity) and their effect on committed numbers
 
@@ -898,4 +898,15 @@ Every arm drives the same model (Haiku 4.5 through the Claude CLI, no temperatur
 
 ### Results: tau2-bench retail pilot
 
-**Claude user simulator, not comparable to the public leaderboard.** tau2-bench `5bfa7e3`, retail, official orchestrator, environment and DB-state grader; agent and user simulator both Claude Haiku 4.5 through the Claude CLI (the official simulator is gpt-4.1), tool calls emulated as JSON in text, NL-assertion judging by the same Haiku. What was cut: 6 of the 40 `test` tasks (seeded order, seed 1: tasks 64, 12, 39, …), one order, k = 4 trials; mem0-local's run was restarted after a tape fault and not finished; the Twice and memory-situ continual runs are partial (below). No declared checks for Twice (the headline condition).
+**Claude user simulator, not comparable to the public leaderboard.** tau2-bench `5bfa7e3`, retail, official orchestrator, environment and DB-state grader; agent and user simulator both Claude Haiku 4.5 through the Claude CLI (the official simulator is gpt-4.1), tool calls emulated as JSON in text, NL-assertion judging by the same Haiku. What was cut: 6 of the 40 `test` tasks (seeded order, seed 1: tasks 64, 12, 39, …), one order, k = 4 trials; mem0-local's run was restarted after a tape fault (the sidecar's cleanup had written a namespace delete into its tape; fixed) and not finished. No declared checks for Twice (the headline condition).
+
+`python3 scripts/tau2-summary.py lab-tapes-tau2` (Claude user simulator, not comparable to the public leaderboard; Haiku 4.5 agent and user; 6 retail `test` tasks, one seeded order, k = 4):
+
+| arm | stream (learning on, each task once) | pass^1 | pass^2 | pass^4 | pass^1 − none, per task [95%] |
+|---|---|---|---|---|---|
+| none (the baseline) | – | 0.292 | 0.167 | 0.167 | |
+| memory-situ | 2 / 6 | 0.250 | 0.167 | 0.167 | −0.04 [−0.24, +0.16] |
+| twice (SDK, no declared checks) | 2 / 6 | 0.208 | 0.167 | 0.167 | −0.08 [−0.22, +0.05] |
+| mem0-local | 2 / 4 (restarted after a tape fault, not finished) | – | – | – | |
+
+The frozen snapshots after one pass over 6 tasks change nothing measurable: every arm's pass^4 is 1/6 (only task 12 passes all four trials), and pass^1 differences are ties. Six tasks seen once give a learner almost no repeated condition to learn from; the pilot shows the harness works end to end (official grader, taped and replayable: `none`, `memory-situ` and `twice` replay offline to identical rewards), not whether experience helps on τ²-bench. A real test needs the full retail set, several orders and more trials, which the usage limit did not allow in this phase.

@@ -81,4 +81,4 @@ The phase was wrapped up (the parent session pivoted to real-agent benchmarks) b
 - Exploration-heavy recurring tasks (10-30 calls to first solve) where a multiple-x gap could show; work per task by occurrence and pass^k on repeating lab tasks; ratios to the best baseline per metric.
 - An informed-oracle reference arm and the "share of achievable gain"; learning on vs off for the same Twice arm; counterfactual lesson ablation.
 - Transfer (property 6) beyond the coding world's cross-agent row; a 100+ session world with 30+ conditions (studio has 13 conditions over 360 sessions per seed).
-- The tau2 pilot's continual arms are partial (docs/BENCHMARK.md "tau2-bench retail pilot").
+- τ²-bench beyond a pilot: 6 retail tasks, one order, k = 4, Haiku as agent and user (Claude user simulator, not comparable to the public leaderboard). Twice and memory + situational both tie the no-memory baseline there (pass^1 0.21 / 0.25 vs 0.29, pass^4 all 0.17): too little repetition to learn from, so it is no evidence either way; mem0-local's run was not finished.

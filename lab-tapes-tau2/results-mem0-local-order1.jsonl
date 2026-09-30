@@ -1,0 +1,4 @@
+{"arm": "mem0-local", "phase": "stream", "task": "64", "trial": 0, "reward": 0.0, "messages": 20}
+{"arm": "mem0-local", "phase": "stream", "task": "12", "trial": 0, "reward": 1.0, "messages": 20}
+{"arm": "mem0-local", "phase": "stream", "task": "39", "trial": 0, "reward": 1.0, "messages": 24}
+{"arm": "mem0-local", "phase": "stream", "task": "9", "trial": 0, "reward": 0.0, "messages": 22}
