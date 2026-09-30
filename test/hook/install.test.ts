@@ -3,19 +3,25 @@
 // ledger.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { HOOK_EVENTS } from '../../src/hook.ts';
 import { commandFor, installCommand, isTwice } from '../../src/install.ts';
 import { LEARN_SCHEMA } from '../../src/learn/index.ts';
@@ -75,8 +81,11 @@ test('install merges six hook entries, keeps everything else, and is idempotent;
   }
   assert.equal(
     commandFor('Stop', HOOK),
-    `${process.execPath} --disable-warning=ExperimentalWarning ${HOOK} hook Stop`,
+    `${process.execPath} --disable-warning=ExperimentalWarning ${HOOK} hook Stop 2>/dev/null || true`,
   );
+  // An install from before the fail-open tail is still Twice's (uninstall finds it).
+  assert.ok(isTwice({ command: `node --disable-warning=ExperimentalWarning ${HOOK} hook Stop` }));
+  assert.ok(!isTwice({ command: 'echo hook.mjs hook Foo' }));
   assert.deepEqual(
     JSON.parse(readFileSync(backups(dir)[0] ? join(dir, backups(dir)[0] as string) : '', 'utf8')),
     FOREIGN,
@@ -131,6 +140,47 @@ test('install creates a missing settings file and refuses one it cannot merge sa
     assert.equal(readFileSync(settings, 'utf8'), bad);
   }
   assert.ok(!existsSync(`${settings}.twice-tmp`));
+});
+
+test('install through a symlinked settings file changes its target, keeps the link and the mode', () => {
+  const dir = mkdtempSync(join(tmp, 'l-'));
+  writeFileSync(HOOK, '// built');
+  mkdirSync(join(dir, 'dotfiles'));
+  const target = join(dir, 'dotfiles', 'settings.json');
+  writeFileSync(target, JSON.stringify(FOREIGN, null, 2));
+  chmodSync(target, 0o640);
+  const link = join(dir, 'settings.json');
+  symlinkSync(target, link);
+  // A link planted where the temp file goes is replaced, never written through.
+  const victim = join(dir, 'victim');
+  writeFileSync(victim, 'keep');
+  symlinkSync(victim, `${target}.twice-tmp`);
+
+  installCommand('install', { settings: link, hook: HOOK, now: '2026-09-30T10:00:00.000Z' });
+  assert.ok(lstatSync(link).isSymbolicLink());
+  assert.equal(statSync(target).mode & 0o777, 0o640);
+  assert.equal(read(target).hooks.Stop.length, 2);
+  assert.equal(readFileSync(victim, 'utf8'), 'keep');
+  installCommand('uninstall', { settings: link, now: '2026-09-30T11:00:00.000Z' });
+  assert.ok(lstatSync(link).isSymbolicLink());
+  assert.deepEqual(read(target), FOREIGN);
+  assert.equal(statSync(target).mode & 0o777, 0o640);
+});
+
+test('uninstall from an agent (no TTY) is refused and changes nothing', () => {
+  const dir = mkdtempSync(join(tmp, 'u-'));
+  writeFileSync(HOOK, '// built');
+  const settings = join(dir, 'settings.json');
+  installCommand('install', { settings, hook: HOOK });
+  const before = readFileSync(settings, 'utf8');
+  const cli = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
+  const r = spawnSync(process.execPath, [cli, 'uninstall', '--settings', settings], {
+    input: '',
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /only from a TTY/);
+  assert.equal(readFileSync(settings, 'utf8'), before);
 });
 
 test('report: compliance per level and timing, deny compliance against the lab, false denies', () => {

@@ -3,7 +3,17 @@
 // their command string; every other setting and hook stays as it was. Idempotent; the file is
 // backed up before any write.
 
-import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,9 +21,10 @@ import { HOOK_EVENTS } from './hook.ts';
 
 /** Seconds; the hook itself fails open well before this. */
 const TIMEOUT_S = 5;
-/** A Twice hook command: `<node> --disable-warning=ExperimentalWarning <…/hook.mjs> hook <Event>`. */
+/** A Twice hook command: `<node> --disable-warning=ExperimentalWarning <…/hook.mjs> hook <Event>`,
+ * with or without the shell's fail-open tail (older installs have none). */
 const TWICE_COMMAND =
-  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+\s*$/;
+  /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -30,8 +41,10 @@ export function hookPath(): string {
 
 const quote = (s: string) => (/^[\w./:@%+=,-]+$/.test(s) ? s : JSON.stringify(s));
 
+/** Fails open in the shell too: a deleted dist/ or a node that moved (nvm, an upgrade) would
+ * otherwise print a stack trace or `not found` and exit non-zero on every tool call. */
 export function commandFor(event: string, hook = hookPath(), node = process.execPath): string {
-  return `${quote(node)} --disable-warning=ExperimentalWarning ${quote(hook)} hook ${event}`;
+  return `${quote(node)} --disable-warning=ExperimentalWarning ${quote(hook)} hook ${event} 2>/dev/null || true`;
 }
 
 export const isTwice = (h: unknown): boolean =>
@@ -72,7 +85,9 @@ export interface Plan {
 }
 
 /** What install (or uninstall) would write; throws on a settings file it can't safely merge. */
-export function plan(path: string, mode: 'install' | 'uninstall', hook = hookPath()): Plan {
+export function plan(given: string, mode: 'install' | 'uninstall', hook = hookPath()): Plan {
+  // A symlinked settings file (stow, chezmoi) is changed at its target; the link stays.
+  const path = existsSync(given) ? realpathSync(given) : given;
   const before = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
   let settings: unknown = {};
   if (before?.trim()) {
@@ -111,8 +126,12 @@ export function apply(p: Plan, stamp: string): string | undefined {
     backup = `${p.path}.twice-backup-${stamp.replace(/[:.]/g, '-')}`;
     copyFileSync(p.path, backup);
   }
+  // Beside the real file, created fresh (never through a planted link), with the file's own mode.
+  const mode = p.before === undefined ? 0o600 : statSync(p.path).mode & 0o777;
   const tmp = `${p.path}.twice-tmp`;
-  writeFileSync(tmp, p.after, { mode: 0o600 });
+  rmSync(tmp, { force: true });
+  writeFileSync(tmp, p.after, { flag: 'wx', mode });
+  chmodSync(tmp, mode);
   renameSync(tmp, p.path);
   return backup;
 }
@@ -126,8 +145,8 @@ export function installCommand(
   if (mode === 'install' && !existsSync(hook)) {
     throw new Error(`${hook} is missing: run \`pnpm build\` first, then \`twice install\` again`);
   }
-  const path = opts.settings ?? defaultSettingsPath();
-  const p = plan(path, mode, hook);
+  const p = plan(opts.settings ?? defaultSettingsPath(), mode, hook);
+  const { path } = p;
   const lines = p.changes.map(
     (c) => `  ${c.action === 'add' ? '+' : '-'} hooks.${c.event}: ${c.command}`,
   );

@@ -246,11 +246,11 @@ export const ANY_FILE = '*';
  * ponytail: interpreters (node -e, python -c) can write anywhere unseen; the local account is the
  * trust boundary (THREAT_MODEL.md).
  */
-export function writeTargets(command: string): string[] {
-  // Heredoc bodies and quoted text are data, not shell syntax: `cat <<'EOF' … >> ~/.twice … EOF`
-  // and `node -e '… > x …'` write nothing there. A quoted span stays one token (spaces -> NBSP,
-  // operators neutralized) so quoted paths and sqlite3 SQL remain readable.
-  const cmd = command
+// Heredoc bodies and quoted text are data, not shell syntax: `cat <<'EOF' … >> ~/.twice … EOF`
+// and `node -e '… > x …'` write nothing there. A quoted span stays one token (spaces -> NBSP,
+// operators neutralized) so quoted paths and sqlite3 SQL remain readable.
+const syntaxOf = (command: string) =>
+  command
     .replace(
       /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g,
       (m) => m.split('\n')[0] ?? '',
@@ -258,6 +258,17 @@ export function writeTargets(command: string): string[] {
     .replace(/(['"])([\s\S]*?)\1/g, (_, _q, body: string) =>
       body.replace(/\s/g, '\u00a0').replace(/[<>|;&]/g, '_'),
     );
+
+const TWICE_RUN =
+  /(?:^|[\s;&|(/])(?:hook\.m?[jt]s[ \t]+hook[ \t]+[A-Za-z]|twice[ \t]+(?:hook|uninstall)\b|cli\.[jt]s[ \t]+(?:hook|uninstall)\b)/;
+
+/** Runs Twice's hook entry point by hand (forging hook input) or takes Twice out of Claude Code. */
+export function runsTwice(command: string): boolean {
+  return TWICE_RUN.test(syntaxOf(command));
+}
+
+export function writeTargets(command: string): string[] {
+  const cmd = syntaxOf(command);
   const out: string[] = [];
   let dir = '';
   const at = (p: string) => (dir && !/^[/~$]/.test(p) ? `${dir}/${p}` : p);

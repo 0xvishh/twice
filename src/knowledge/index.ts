@@ -3,9 +3,9 @@
 // can be dropped and re-derived from the ledger; incremental derivation must equal a fresh rebuild.
 
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
-import type { Event, Kind } from '../events.ts';
+import type { Kind } from '../events.ts';
 import { deriveSession, type Experience } from '../experience/index.ts';
-import { dropLearn, fold, LEARN_SCHEMA, learnDump } from '../learn/index.ts';
+import { derive, dropLearn, fold, LEARN_SCHEMA, learnDump } from '../learn/index.ts';
 import type { Ledger } from '../ledger/index.ts';
 
 const TABLES = {
@@ -164,7 +164,7 @@ function transaction<T>(db: DatabaseSync, fn: () => T): T {
 }
 
 /** Cursor of the L2-L5 fold: a derived_sessions row under '' (the ledger refuses empty session
- * ids), holding the ledger's max seq and purged count the fold last saw. */
+ * ids), holding the sums of the session cursors the fold last saw. */
 const LEARN_CURSOR = '';
 
 /**
@@ -179,25 +179,52 @@ export function deriveIncremental(ledger: Ledger): number {
   db.exec(SCHEMA);
   db.exec(LEARN_SCHEMA);
   const dirty = deriveSessions(ledger);
-  // ponytail: L2-L5 are re-folded whole on any change. The pooled blind-retry rate and transfers
-  // make every cell depend on the whole ledger; refold only affected lessons once this is slow.
-  transaction(db, () => {
+  // ponytail: L2-L5 are re-folded whole on any change (O(ledger): ~0.5 s at 100k events). The
+  // pooled blind-retry rate and transfers make every cell depend on the whole ledger; refold only
+  // affected lessons once this is slow.
+  const cursor = db.prepare('SELECT seq, purged FROM derived_sessions WHERE session_id = ?');
+  // Computed from one read snapshot outside the write lock, written under it unless another
+  // derivation got there first. Its mark sums the session cursors, so it moves whenever any
+  // session's L1 does (seq is global, and a cursor only moves forward): an append that lands after
+  // deriveSessions re-derives its session next time, and that refolds.
+  const x = snapshot(db, () => {
     const now = db
       .prepare(
-        'SELECT coalesce(max(seq), 0) AS seq, coalesce(sum(purged), 0) AS purged FROM events',
+        `SELECT coalesce(sum(seq), 0) AS seq, coalesce(sum(purged), 0) AS purged
+         FROM derived_sessions WHERE session_id != ?`,
       )
-      .get();
-    const last = db
-      .prepare('SELECT seq, purged FROM derived_sessions WHERE session_id = ?')
       .get(LEARN_CURSOR);
-    if (last && last.seq === now?.seq && last.purged === now?.purged) return;
-    fold(db);
+    if (covers(cursor.get(LEARN_CURSOR), now)) return undefined;
+    return { now, out: derive(db) };
+  });
+  if (!x) return dirty;
+  transaction(db, () => {
+    if (covers(cursor.get(LEARN_CURSOR), x.now)) return; // another derivation got as far
+    fold(db, x.out);
     db.prepare(
       `INSERT INTO derived_sessions (session_id, seq, purged) VALUES (?, ?, ?)
        ON CONFLICT(session_id) DO UPDATE SET seq = excluded.seq, purged = excluded.purged`,
-    ).run(LEARN_CURSOR, now?.seq ?? 0, now?.purged ?? 0);
+    ).run(LEARN_CURSOR, x.now?.seq ?? 0, x.now?.purged ?? 0);
   });
   return dirty;
+}
+
+type Mark = Record<string, SQLInputValue> | undefined;
+/** A cursor at or past this high-water mark (seq, then purged count: both only grow). */
+const covers = (cur: Mark, mark: Mark) =>
+  cur !== undefined &&
+  (Number(cur.seq) > Number(mark?.seq ?? 0) ||
+    (Number(cur.seq) === Number(mark?.seq ?? 0) &&
+      Number(cur.purged) >= Number(mark?.purged ?? 0)));
+
+/** fn's reads, all from one snapshot (a deferred read transaction: no lock held against writers). */
+function snapshot<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN');
+  try {
+    return fn();
+  } finally {
+    db.exec('COMMIT');
+  }
 }
 
 function deriveSessions(ledger: Ledger): number {
@@ -227,22 +254,32 @@ function deriveSessions(ledger: Ledger): number {
       db.prepare(`INSERT INTO ${t} VALUES (${TABLES[t].map(() => '?').join(', ')})`),
     ]),
   ) as Record<Table, ReturnType<DatabaseSync['prepare']>>;
+  const mark = db.prepare(
+    'SELECT max(seq) AS seq, sum(purged) AS purged FROM events WHERE session_id = ?',
+  );
+  const done = db.prepare('SELECT seq, purged FROM derived_sessions WHERE session_id = ?');
   const cursor = db.prepare(
-    `INSERT INTO derived_sessions (session_id, seq, purged)
-     SELECT session_id, max(seq), sum(purged) FROM events WHERE session_id = ? GROUP BY session_id
+    `INSERT INTO derived_sessions (session_id, seq, purged) VALUES (?, ?, ?)
      ON CONFLICT(session_id) DO UPDATE SET seq = excluded.seq, purged = excluded.purged`,
   );
 
   for (const sid of dirty) {
+    // Read the events and their high-water mark in one snapshot, derive outside the write lock
+    // (a long session takes hundreds of ms; the hooks of other sessions append meanwhile), then
+    // write under it. An append that lands in between is past the mark: derived next time.
+    const [events, at] = snapshot(
+      db,
+      () =>
+        [ledger.sessionEvents(sid).filter((e) => !GOVERNANCE.has(e.kind)), mark.get(sid)] as const,
+    );
+    const out = rows(deriveSession(events));
     transaction(db, () => {
-      // Inside BEGIN IMMEDIATE: no append can land between reading events and moving the cursor.
-      const events: Event[] = ledger.sessionEvents(sid).filter((e) => !GOVERNANCE.has(e.kind));
-      const out = rows(deriveSession(events));
+      if (covers(done.get(sid), at)) return; // another derivation got as far
       del.incidents.run(sid);
       del.episodes.run(sid);
       del.actions.run(sid);
       for (const t of NAMES) for (const r of out[t]) ins[t].run(...r);
-      cursor.run(sid);
+      cursor.run(sid, at?.seq ?? 0, at?.purged ?? 0);
     });
   }
   return dirty.length;

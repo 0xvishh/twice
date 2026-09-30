@@ -26,7 +26,7 @@ const TOOLS = [
   {
     name: 'recall',
     description:
-      'What Twice knows for this workspace that matches a task: active user instructions, current facts and verified lessons (failures and the fixes that cleared them). Smallest useful set.',
+      'What Twice knows for this workspace that matches a task: active user instructions, current facts and lessons (failures and the fixes that cleared them; unverified ones say so). Smallest useful set.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -265,31 +265,37 @@ function call(name: string, a: Json, o: ServerOptions, ledger: () => Ledger): Js
   }
 }
 
-/** Active user instructions, current facts and verified lessons of this workspace that share
- * words with the query (>= 2, or all of a one-word query), smallest useful set. */
+/** Active user instructions, current facts and safe lessons of this workspace that share words
+ * with the query (>= 2, or all of a one-word query, or a policy's subject), smallest useful set. */
 function recall(ledger: Ledger, ws: string, query: string, limit: unknown): string {
   const { db } = ledger;
   db.exec(LEARN_SCHEMA);
   const max = Number.isInteger(limit) ? Math.min(Math.max(Number(limit), 1), 10) : 3;
   const { policies, facts } = activePoliciesAndFacts(db, ws);
-  const items: { id: string; line: string; match: string }[] = [];
+  // `key`: words any one of which is enough (a policy's subject: `npm install` finds "use pnpm,
+  // not npm").
+  const items: { id: string; line: string; match: string; key?: string }[] = [];
   for (const p of policies) {
     if (p.level !== 'context') continue;
-    items.push({ id: p.id, line: `Your instruction: ${p.text}`, match: p.text });
+    items.push({ id: p.id, line: `Your instruction: ${p.text}`, match: p.text, key: p.subjectKey });
   }
   for (const f of facts) {
     const t = `${f.subjectText}: ${f.value}`;
     items.push({ id: f.id, line: `Fact: ${t}`, match: t });
   }
-  // Verified or active in any runtime of this workspace; never unsafe (never delivered).
+  // Any runtime of this workspace; not yet verified ones labelled so, as the post-failure hint
+  // does; never unsafe (never delivered), never retired or degraded.
   for (const r of db
     .prepare(
-      `SELECT DISTINCT l.id, l.text FROM lessons l JOIN lesson_cells c ON c.lesson_id = l.id
-       WHERE c.workspace = ? AND c.state IN ('verified', 'active') AND l.safety != 'unsafe'
-       ORDER BY l.id`,
+      `SELECT l.id, l.text, max(c.state IN ('verified', 'active')) AS firm FROM lessons l
+       JOIN lesson_cells c ON c.lesson_id = l.id
+       WHERE c.workspace = ? AND l.safety != 'unsafe'
+         AND c.state IN ('tentative', 'candidate', 'shadow', 'verified', 'active')
+       GROUP BY l.id ORDER BY l.id`,
     )
-    .all(ws) as Pick<LessonView, 'id' | 'text'>[]) {
-    items.push({ id: r.id, line: `Known issue: ${r.text}`, match: r.text });
+    .all(ws) as (Pick<LessonView, 'id' | 'text'> & { firm: number })[]) {
+    const head = r.firm ? 'Known issue' : 'Known issue (not yet verified)';
+    items.push({ id: r.id, line: `${head}: ${r.text}`, match: r.text });
   }
   const q = termsOf(query);
   const floor = Math.min(2, q.size);
@@ -297,7 +303,9 @@ function recall(ledger: Ledger, ws: string, query: string, limit: unknown): stri
   const out: string[] = [];
   const ranked = items
     .map((it) => ({ it, m: [...termsOf(it.match)].filter((t) => q.has(t)).length }))
-    .filter((x) => floor > 0 && x.m >= floor)
+    .filter(
+      (x) => floor > 0 && (x.m >= floor || [...termsOf(x.it.key ?? '')].some((t) => q.has(t))),
+    )
     .sort(
       (x, y) => y.m - x.m || x.it.line.length - y.it.line.length || (x.it.id < y.it.id ? -1 : 1),
     );

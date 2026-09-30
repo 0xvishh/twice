@@ -10,6 +10,8 @@ Twice is an experience layer for AI agents: it learns from what agents did (fail
 - `node src/cli.ts bench`: the three-arm Learning Lab benchmark (~4 min at the defaults; never in unit tests).
 - `node src/cli.ts why <id>`: the evidence behind a lesson, policy or fact.
 - `node src/cli.ts scan --min-sessions 1`: run from source against local transcripts.
+- `pnpm build && node dist/cli.js install --settings <file>`: install the hooks (default `~/.claude/settings.json`); `report` shows real compliance. To try it without touching your own setup, point `CLAUDE_CONFIG_DIR` and `TWICE_HOME` at scratch dirs. `uninstall` needs a TTY.
+- Hooks by hand: `echo '<hook json>' | node src/hook.ts hook <Event>` (test/hook/hook.test.ts shows the inputs). Stop reads only `$CLAUDE_CONFIG_DIR/projects/*/<session_id>.jsonl`, and a session whose shell runs the hook is flagged tampered.
 
 ## Architecture rules
 

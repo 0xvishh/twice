@@ -137,6 +137,11 @@ if (values.version) {
     ledger.close();
   }
 } else if (cmd === 'install' || cmd === 'uninstall') {
+  // Uninstalling turns off every approved block and steer at once: governance, so a person's
+  // terminal only, never an agent's tool call (THREAT_MODEL.md).
+  if (cmd === 'uninstall' && !values['dry-run'] && process.stdin.isTTY !== true) {
+    fail('uninstall is accepted only from a TTY; run `twice uninstall` in your terminal');
+  }
   try {
     console.log(
       installCommand(cmd, {

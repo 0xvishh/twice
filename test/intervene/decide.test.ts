@@ -212,7 +212,7 @@ test('post-failure hint: exact hook JSON, one intervention event, honest wording
   const tail =
     '`pnpm test` fails with service-unavailable (:5432 postgresql). Resolved in 3 sessions by: `docker compose up -d`. Then retry `pnpm test`.';
   const heads: Record<string, string> = {
-    tentative: 'Seen once here, unverified',
+    tentative: 'Seen here, not yet verified',
     candidate: 'Known issue here (not yet verified)',
     shadow: 'Known issue here (not yet verified)',
     verified: 'Known issue here',
@@ -543,6 +543,31 @@ test('pre-action validate: probe present denies with R; absent records; a proact
     held.events.map((e) => e.payload.mode),
     ['holdout'],
   );
+});
+
+test("another session's Stop holding the write lock: the deny and the hint still go out", () => {
+  const file = join(tmp, 'locked.db');
+  const d = new DatabaseSync(file);
+  d.exec('PRAGMA journal_mode = WAL');
+  d.exec(LEARN_SCHEMA);
+  lesson(d, [{ state: 'verified' }]);
+  decide(d, start('warm'), { now: NOW }); // the spool table exists, as after any earlier hook
+  d.exec('PRAGMA busy_timeout = 250');
+  const holder = new DatabaseSync(file);
+  holder.exec("BEGIN IMMEDIATE; INSERT INTO spool (session_id, ts, kind) VALUES ('x', 'x', 'x')");
+  try {
+    const sid = sessionWhere('l-pg', false);
+    const x = run(d, pre(sid), () => 'present');
+    assert.equal(hookOf(x).permissionDecision, 'deny');
+    assert.equal(x.events.length, 1, 'its record is for the caller to append (or lose)');
+    const other = Array.from({ length: 50 }, (_, i) => `h-${i}`).find((s) => !holdout(s, 'l-pg'));
+    const hint = run(d, fail(other ?? ''));
+    assert.match(textOf(hint), /^\[twice:l-pg\] /);
+  } finally {
+    holder.exec('ROLLBACK');
+    holder.close();
+    d.close();
+  }
 });
 
 test('validate decision matrix: probe result x lesson state x safety x cause', () => {
@@ -1128,9 +1153,16 @@ test('prompt: the attested prompt event, "noted" echo with the id src/learn give
   assert.equal(run(d, prompt(sid, 'the auth tests and the orders api again')).events.length, 1);
   assert.equal(run(d, prompt('sess-2', 'auth')).output, undefined);
 
-  // src/learn turns the attested event into the active policy the echo named
+  // src/learn turns the attested event into the active policy the echo named, once the session's
+  // transcript has the same user line (the hook's stdin alone is no proof: see src/learn)
   d.exec('DELETE FROM policies; DELETE FROM facts; DELETE FROM fts');
   ledger.append(x.events, { now: NOW });
+  deriveIncremental(ledger);
+  const unconfirmed = d.prepare('SELECT state, authority FROM policies WHERE id = ?').get(id);
+  assert.deepEqual({ ...unconfirmed }, { state: 'candidate', authority: 'user-unattested' });
+  assert.ok(msg);
+  const typed = { ...msg, id: 'cc:sess-1:user:u1:0', channel: 'transcript-backfill' as const };
+  ledger.append([{ ...typed, provenance: 'user-said-unattested' }], { now: NOW });
   deriveIncremental(ledger);
   const row = d.prepare('SELECT state, authority FROM policies WHERE id = ?').get(id);
   assert.deepEqual({ ...row }, { state: 'active', authority: 'user' });
@@ -1138,6 +1170,17 @@ test('prompt: the attested prompt event, "noted" echo with the id src/learn give
   const again = run(d, prompt('sess-3', 'Never use npm in this repo'));
   assert.ok(textOf(again).startsWith(`[twice:${id}] Twice: noted`));
   ledger.close();
+});
+
+test('prompt: the "noted" echo never repeats a secret the ledger redacts', () => {
+  const d = db();
+  const key = `sk-ant-api03-${'AbCdEf0123'.repeat(8)}`;
+  const x = run(
+    d,
+    prompt('sess-secret', `From now on use the API key ${key} when calling the api`),
+  );
+  assert.match(textOf(x), /Twice: noted — From now on use the API key <secret> when calling/);
+  assert.ok(!textOf(x).includes(key));
 });
 
 test('fail open: a corrupt db, a wrong schema, garbage input: no output, no throw', () => {

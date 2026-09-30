@@ -73,6 +73,23 @@ test('mcp: handshake, recall, why, teach (relayed), report_outcome, and governan
         featVer: FEAT_VER,
         payload: { text: 'from now on use pnpm, not npm' },
       },
+      // the session's transcript has the same user line: the hook's copy is attested
+      {
+        id: 'cc:s-live:user:u1:0',
+        ts: day(7),
+        sessionId: 's-live',
+        stream: 'main',
+        runtime: 'claude-code',
+        channel: 'transcript-backfill',
+        workspace: ws,
+        actor: 'user',
+        kind: 'user_message',
+        provenance: 'user-said-unattested',
+        sidechain: false,
+        features: {},
+        featVer: FEAT_VER,
+        payload: { text: 'from now on use pnpm, not npm' },
+      },
     ],
     { now: NOW },
   );
@@ -106,6 +123,7 @@ test('mcp: handshake, recall, why, teach (relayed), report_outcome, and governan
     tool(15, 'nope', {}),
     tool(16, 'why', { id: '../etc' }),
     { id: 17, method: 'resources/list' },
+    tool(18, 'recall', { query: 'npm install' }),
   ]);
 
   assert.equal(res.get(1)?.result?.protocolVersion, '2025-03-26');
@@ -117,7 +135,7 @@ test('mcp: handshake, recall, why, teach (relayed), report_outcome, and governan
     ['recall', 'teach', 'why', 'forget', 'correct', 'report_outcome'],
   );
   assert.equal(res.get(-1)?.error?.code, -32700, 'the garbage line');
-  assert.equal(res.size, 18, '17 requests and the garbage line; the notification got no answer');
+  assert.equal(res.size, 19, '18 requests and the garbage line; the notification got no answer');
 
   // recall: the smallest matching set, each line marked so ingest censors it
   const r5 = textOf(res.get(5));
@@ -125,6 +143,8 @@ test('mcp: handshake, recall, why, teach (relayed), report_outcome, and governan
   assert.doesNotMatch(r5, /runInBand/);
   assert.match(textOf(res.get(6)), /^\[twice:p-\S+\] Your instruction: always run the auth tests/);
   assert.match(textOf(res.get(7)), /^\[twice:mcp\] Nothing/);
+  // one shared word is enough when it is a policy's subject
+  assert.match(textOf(res.get(18)), /^\[twice:p-\S+\] Your instruction: from now on use pnpm/);
   assert.match(textOf(res.get(8)), new RegExp(`^\\[twice:${lesson}\\] lesson ${lesson}`));
 
   // teach: the user's own words in the attested session add nothing; anything else is a candidate

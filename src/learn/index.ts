@@ -363,7 +363,10 @@ export function derive(db: DatabaseSync): Out {
     .all(UNPLACED_LTS);
 
   const interventions: Intervention[] = [];
-  const messages: Message[] = [];
+  let messages: Message[] = [];
+  /** Live-hook prompts, and the user lines of untampered transcripts (session\0text). */
+  const hooked = new Set<string>();
+  const typed = new Set<string>();
   const convGovs: ConvGov[] = [];
   const lessonGovs = new Map<string, Gov[]>();
   const changes: ChangeRow[] = [];
@@ -413,6 +416,10 @@ export function derive(db: DatabaseSync): Out {
       const relayed = prov === 'agent-relayed' || (kind === 'teach' && prov !== 'user-said');
       if (!relayed && prov !== 'user-said' && prov !== 'user-said-unattested') continue;
       if (prov !== 'user-said' && tampered.has(s(r.session_id))) continue;
+      if (kind === 'user_message' && s(r.channel) === 'hook-user-prompt') hooked.add(s(r.id));
+      if (kind === 'user_message' && s(r.channel) === 'transcript-backfill') {
+        typed.add(`${s(r.session_id)}\0${text}`);
+      }
       messages.push({
         eventId: s(r.id),
         lts: s(r.lts),
@@ -458,6 +465,14 @@ export function derive(db: DatabaseSync): Out {
     }
   }
 
+  // The prompt hook's stdin alone proves nothing: an agent can pipe JSON into the hook from its
+  // shell, under any session id. Its copy speaks for the user only when that session's own
+  // transcript, untampered, has the same user line; otherwise it is unattested (dropped when the
+  // session is tampered).
+  messages = messages.flatMap((m) => {
+    if (!hooked.has(m.eventId) || typed.has(`${m.sessionId}\0${m.text}`)) return [m];
+    return tampered.has(m.sessionId) ? [] : [{ ...m, provenance: 'user-said-unattested' }];
+  });
   // One prompt seen by the live hook (attested) and by the transcript (unattested) is one message:
   // the attested copy speaks for it, whatever order they arrived in.
   const attested = new Set(
@@ -576,9 +591,9 @@ const val = (v: unknown): SQLInputValue => {
 };
 
 /** Replace every L2-L5 row with a fresh derivation. Call inside a transaction. */
-export function fold(db: DatabaseSync): void {
+export function fold(db: DatabaseSync, derived?: Out): void {
   db.exec(LEARN_SCHEMA);
-  const x = derive(db);
+  const x = derived ?? derive(db);
   const rows: Record<LearnTable, Record<string, unknown>[]> = {
     lessons: x.lessons.map((l) => ({ ...l })),
     lesson_cells: x.cells as unknown as Record<string, unknown>[],

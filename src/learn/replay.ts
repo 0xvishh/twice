@@ -56,9 +56,18 @@ const RANK: Record<State, number> = {
 /** Only these carry across runtimes and workspaces (ARCHITECTURE: harness tools stay scoped). */
 export const TRANSFERS: ReadonlySet<string> = new Set(['shell', 'mcp']);
 
+// A fold compares the same few thousand timestamps millions of times: parse each once.
+// ponytail: cleared wholesale at 100k entries, which only a long-lived process (mcp, bench) reaches.
+const parsed = new Map<string, number>();
 const ms = (lts: string) => {
-  const t = Date.parse(lts);
-  return Number.isFinite(t) ? t : 0;
+  let t = parsed.get(lts);
+  if (t === undefined) {
+    if (parsed.size >= 100_000) parsed.clear();
+    const x = Date.parse(lts);
+    t = Number.isFinite(x) ? x : 0;
+    parsed.set(lts, t);
+  }
+  return t;
 };
 const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
 const lastN = <T>(xs: T[], n: number) => xs.slice(Math.max(0, xs.length - n));

@@ -1,7 +1,7 @@
 // The Claude Code hook (docs/ARCHITECTURE.md "Hooks"): hook JSON on stdin, decide() on the ledger,
 // hook output JSON on stdout, decide()'s intervention (and attested prompt) events appended to the
-// ledger. At Stop the session's transcript tail goes through the real adapter into the ledger and
-// is derived: learning happens here. The Learning Lab's Twice arm (src/lab/arms.ts) is this same
+// ledger. At Stop the session's own transcript tail goes through the real adapter into the ledger,
+// and a detached process derives it: learning happens there. The Learning Lab's Twice arm (src/lab/arms.ts) is this same
 // flow with a simulated clock.
 //
 // Fail open, always: exit 0, nothing on stderr, no output on any error, a self-timeout.
@@ -14,17 +14,19 @@
 
 import {
   closeSync,
+  constants,
   existsSync,
   fstatSync,
   openSync,
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   renameSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Ledger } from './ledger/index.ts';
 
@@ -40,12 +42,16 @@ export const HOOK_EVENTS = [
 
 /** A hook never waits long for a lock another session holds: it fails open instead. */
 const BUSY_MS = 250;
+/** The detached derivation waits longer: nothing waits on it. */
+const DERIVE_BUSY_MS = 10_000;
 /** Self-timeout for reading stdin (Claude Code's own timeout is 5 s). */
 const STDIN_MS = 1500;
 /** A tool call still waiting for its result holds the Stop cursor back at most this far. */
 const HOLD_BYTES = 1 << 20;
-/** Most of one transcript tail read per Stop; the rest waits for the next Stop. */
-const TAIL_BYTES = 64 << 20;
+/** Most of one transcript tail read per Stop; the rest waits for the next Stop. ponytail: sized
+ * for the Stop budget (~4k tool calls); a long backlog, e.g. the first Stop after install in a
+ * big resumed session, catches up over several Stops. */
+const TAIL_BYTES = 4 << 20;
 export const SNAPSHOT = 'hook-index.json';
 
 type Json = Record<string, unknown>;
@@ -58,7 +64,7 @@ const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && 
 export async function runHook(
   event: string,
   stdin: string,
-  opts: { now?: string; ledgerPath?: string } = {},
+  opts: { now?: string; ledgerPath?: string; projects?: string; detach?: boolean } = {},
 ): Promise<string> {
   let ledger: Ledger | undefined;
   try {
@@ -78,10 +84,21 @@ export async function runHook(
     ledger = openLedger(path);
     ledger.db.exec(`PRAGMA busy_timeout = ${BUSY_MS}`);
     if (name === 'Stop') {
-      const { deriveIncremental } = await import('./knowledge/index.ts');
-      await ingestSession(ledger, String(input.transcript_path ?? ''), now);
-      deriveIncremental(ledger);
-      writeSnapshot(ledger.db, dirname(path));
+      const projects =
+        opts.projects ??
+        join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
+      const file = transcriptOf(projects, String(input.transcript_path ?? ''), input.session_id);
+      if (file) await ingestSession(ledger, file, now);
+      // Deriving is O(session) for L1 and O(ledger) for the fold: past a few thousand calls or
+      // ~50k events it outgrows the Stop budget. The installed hook hands it to a detached process
+      // and returns; in process (tests, the lab's flow) it runs inline.
+      if (opts.detach) {
+        const { spawn } = await import('node:child_process');
+        spawn(process.execPath, [...process.execArgv, process.argv[1] ?? '', 'derive', path], {
+          detached: true,
+          stdio: 'ignore',
+        }).unref();
+      } else await deriveNow(ledger, path);
       return '';
     }
     const { decide } = await import('./intervene/index.ts');
@@ -89,7 +106,11 @@ export async function runHook(
     try {
       if (events.length) ledger.append(events, { now });
     } catch {
-      // locked or refused: the decision stands, its record is lost (fail open)
+      // Locked past BUSY_MS (another session's Stop) or refused: the decision stands, its record
+      // is lost (fail open). ponytail: a lost delivery is missing from `twice report`; spool it to
+      // a side file for the next Stop if that undercount shows. A prompt is the exception: "noted"
+      // would be a promise the lost attested event can't keep, so it says nothing.
+      if (name === 'UserPromptSubmit') return '';
     }
     return output ? JSON.stringify(output) : '';
   } catch {
@@ -170,7 +191,24 @@ export function mayMatter(snap: Snapshot | undefined, input: Json): boolean {
 
 const CURSORS = `CREATE TABLE IF NOT EXISTS hook_cursors(file TEXT PRIMARY KEY, offset INTEGER NOT NULL)`;
 
-/** The main transcript and its subagents' (`<session>/subagents/*.jsonl`). */
+/** Claude Code's own transcript for this session, resolved, or undefined: Stop's input is not
+ * trusted (an agent can run the hook by hand), so only `<projects>/<dir>/<session_id>.jsonl` is
+ * read. A file anywhere else (an agent's forged, backdated sessions) is never ingested. */
+export function transcriptOf(projects: string, path: string, sid: unknown): string | undefined {
+  try {
+    const file = realpathSync(path);
+    return typeof sid === 'string' &&
+      basename(file) === `${sid}.jsonl` &&
+      file.startsWith(realpathSync(projects) + sep)
+      ? file
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The main transcript and its subagents' (`<session>/subagents/*.jsonl`, regular files under the
+ * same projects dir only). */
 export async function ingestSession(
   ledger: Ledger,
   transcript: string,
@@ -178,13 +216,16 @@ export async function ingestSession(
 ): Promise<number> {
   if (!transcript.endsWith('.jsonl')) return 0;
   const sub = join(dirname(transcript), basename(transcript, '.jsonl'), 'subagents');
+  const root = dirname(transcript) + sep;
   let files = [transcript];
   try {
     files = files.concat(
-      readdirSync(sub)
-        .filter((f) => f.endsWith('.jsonl'))
+      readdirSync(sub, { withFileTypes: true })
+        .filter((d) => d.isFile() && d.name.endsWith('.jsonl'))
+        .map((d) => d.name)
         .sort()
-        .map((f) => join(sub, f)),
+        .map((f) => join(sub, f))
+        .filter((f) => realpathSync(f).startsWith(root)),
     );
   } catch {
     // no subagents
@@ -210,8 +251,11 @@ export async function ingestTail(ledger: Ledger, file: string, now: string): Pro
   let fd: number | undefined;
   let buf: Buffer;
   try {
-    fd = openSync(file, 'r');
-    const size = fstatSync(fd).size;
+    // Non-blocking and regular files only: opening a FIFO planted there would hang the hook.
+    fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    const st = fstatSync(fd);
+    if (!st.isFile()) return 0;
+    const size = st.size;
     if (size < start) start = 0; // rewritten
     buf = Buffer.alloc(Math.min(size - start, TAIL_BYTES));
     buf = buf.subarray(0, readSync(fd, buf, 0, buf.length, start));
@@ -220,7 +264,10 @@ export async function ingestTail(ledger: Ledger, file: string, now: string): Pro
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
-  const end = buf.lastIndexOf(0x0a) + 1;
+  let end = buf.lastIndexOf(0x0a) + 1;
+  // One line longer than a whole tail (a huge tool result): skip past it rather than stall on it
+  // forever; its rest parses as a bad line and is dropped.
+  if (!end && buf.length === TAIL_BYTES) end = buf.length;
   if (!end) return 0;
   const text = buf.toString('utf8', 0, end);
   const { events } = parseTranscript(file, text, new Set());
@@ -257,17 +304,33 @@ async function readStdin(ms: number): Promise<string> {
   });
 }
 
+/** Derive whatever changed, then the PreToolUse snapshot. */
+async function deriveNow(ledger: Ledger, path: string): Promise<void> {
+  const { deriveIncremental } = await import('./knowledge/index.ts');
+  deriveIncremental(ledger);
+  writeSnapshot(ledger.db, dirname(path));
+}
+
 export async function main(argv: string[]): Promise<void> {
   // Nothing reaches stderr: Claude Code would show it, and a hook must never get in the way.
   process.stderr.write = () => true;
   const quit = () => process.exit(0);
   process.on('uncaughtException', quit).on('unhandledRejection', quit);
-  const out = await runHook(argv[1] ?? '', await readStdin(STDIN_MS));
+  if (argv[0] === 'derive') {
+    // The detached derivation after a Stop: no one waits on it, so it may wait for the lock.
+    // ponytail: Stops of busy parallel sessions each start one; the later ones find little left.
+    const { openLedger } = await import('./ledger/index.ts');
+    const ledger = openLedger(argv[1] ?? '');
+    ledger.db.exec(`PRAGMA busy_timeout = ${DERIVE_BUSY_MS}`);
+    await deriveNow(ledger, argv[1] ?? '').finally(() => ledger.close());
+    return quit();
+  }
+  const out = await runHook(argv[1] ?? '', await readStdin(STDIN_MS), { detach: true });
   if (out) process.stdout.write(out, quit);
   else quit();
 }
 
 const self = process.argv[1] ?? '';
-if (/[/\\]hook\.(?:mjs|js|ts)$/.test(self) && process.argv[2] === 'hook') {
+if (/[/\\]hook\.(?:mjs|js|ts)$/.test(self) && /^(?:hook|derive)$/.test(process.argv[2] ?? '')) {
   main(process.argv.slice(2)).catch(() => process.exit(0));
 }

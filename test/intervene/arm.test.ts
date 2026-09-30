@@ -88,7 +88,7 @@ test('arm: a session teaches, the next session gets a post-failure hint through 
   assert.equal(hint.length, 1);
   assert.match(
     hint[0],
-    /^\[twice:l-[0-9a-f]{16}\] Seen once here, unverified: `pnpm test` fails with service-unavailable \(:5432 postgresql\)\. Resolved in 1 session by: `docker compose up -d`\. Then retry `pnpm test`\.$/,
+    /^\[twice:l-[0-9a-f]{16}\] Seen here, not yet verified: `pnpm test` fails with service-unavailable \(:5432 postgresql\)\. Resolved in 1 session by: `docker compose up -d`\. Then retry `pnpm test`\.$/,
   );
 
   // Twice never learns from itself: the hinted chain is excluded, the hint is on the ledger.

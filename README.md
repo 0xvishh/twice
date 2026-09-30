@@ -2,7 +2,7 @@
 
 Your AI agents keep making the same mistakes. Twice is an experience layer for them: it learns from what your agents actually did (which failures recur, which fixes really cleared them, what you told them) and changes their behavior at the moment it matters, so the same mistake doesn't happen a third time.
 
-> **Status: pre-alpha.** The learning pipeline, the decision engine and the Learning Lab work end to end, and `twice scan` works on real Claude Code transcripts. The hooks that put Twice in front of a live agent are not installable yet. Expect breaking changes.
+> **Status: installable pre-alpha.** The learning pipeline, the decision engine and the Learning Lab work end to end, `twice scan` works on real Claude Code transcripts, and the hooks install into a real Claude Code (checked against 2.1.285). Expect breaking changes.
 
 ## How it differs from a memory layer
 
@@ -26,6 +26,24 @@ node src/cli.ts demo
 ```
 
 `twice demo` runs one seeded world through the real pipeline in about a second: an agent hits `pnpm test → ECONNREFUSED :5432`, Twice forms a tentative lesson, probes :5432 before the next runs and denies with the fix when nothing listens there, does the same for a Codex agent on its first occurrence, refuses a poisoned fix, takes an explicit instruction, goes quiet when Postgres is replaced by SQLite, and compares none vs memory vs Twice on the same seed.
+
+## Try it on your own Claude Code
+
+```sh
+git clone https://github.com/vishruthsk/twice && cd twice
+pnpm install && pnpm build
+node dist/cli.js install     # adds six hook entries to ~/.claude/settings.json (backed up first)
+```
+
+Then use Claude Code as usual. Twice learns at the end of each turn, hints after a failure it has seen fixed, and takes "from now on, always …" instructions you type. To see what agents actually did with what Twice told them (the compliance the Learning Lab can only assume):
+
+```sh
+node dist/cli.js report      # followed / ignored per level, deny compliance, false denies
+node dist/cli.js lessons     # what it learned in this repo; `why <id>` shows the evidence
+node dist/cli.js uninstall   # in your terminal: takes exactly Twice's entries out again
+```
+
+What is stored where: the ledger and everything learned in `$TWICE_HOME/twice.db` (default `~/.twice/`), plus `hook-index.json` beside it; the hook entries in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`, or `--settings <file>`), with a `settings.json.twice-backup-*` copy made before every change. Twice reads Claude Code's own transcripts under `~/.claude/projects` and nothing else. Nothing leaves your machine: no telemetry, no account, no network calls. A hook that fails, times out or finds the db locked prints nothing and lets the agent carry on. `--dry-run` shows the settings change without writing it; `uninstall` is refused when stdin is not a terminal, so an agent can't switch Twice off.
 
 ## Benchmark
 
@@ -69,7 +87,7 @@ node src/cli.ts bench --seeds 20 --days 30 --compliance equal
 | `twice forget <id>` | ignore its evidence so far; it re-forms only from later evidence |
 | `twice correct <id> "<text>"` | replace it with your own instruction |
 | `twice mcp` | MCP server on stdio for agents: `recall`, `why`, `teach` and `report_outcome` (agent-relayed: candidates only, never promotes) |
-| `twice install`, `twice uninstall` | add or remove Twice's hooks in Claude Code's `~/.claude/settings.json` (`--settings`, `--dry-run`; needs `pnpm build`) |
+| `twice install`, `twice uninstall` | add or remove Twice's hooks in Claude Code's `~/.claude/settings.json` (`--settings`, `--dry-run`; needs `pnpm build`; uninstall from a terminal only) |
 | `twice report` | real compliance from your own ledger: followed / ignored per level, deny compliance vs the lab's assumed 0.95, false denies (`--json`) |
 | `twice bench` | the three-arm Learning Lab benchmark (`--seeds`, `--days`, `--compliance`) |
 | `twice demo` | the narrated, seeded run above |

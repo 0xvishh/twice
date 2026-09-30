@@ -508,6 +508,12 @@ function deriveIncidents(
   const retried = new Set<string>();
   // A session that wrote to its own transcript or the Twice db is not evidence (THREAT_MODEL.md).
   const tampered = acts.some((x) => x.tampered);
+  // Twice's delivered interventions, once: treatedByTwice runs per incident.
+  const ivs = evs.flatMap((e, p) =>
+    e.kind === 'intervention' && !(isObj(e.payload) && QUIET.has(String(e.payload.mode)))
+      ? [{ p, ref: str(e.refCallId) ?? '' }]
+      : [],
+  );
 
   acts.forEach((a, i) => {
     const o = a.action.outcome;
@@ -562,7 +568,12 @@ function deriveIncidents(
       if (
         b.action.outcome === 'ok' &&
         !same(a, b) &&
-        acts.slice(k + 1).some((x) => inReach(x) && x.action.outcome === 'ok' && same(a, x))
+        laterSame(
+          acts,
+          k + 1,
+          a.episode + 1,
+          (x) => inReach(x) && x.action.outcome === 'ok' && same(a, x),
+        )
       ) {
         continue;
       }
@@ -591,7 +602,7 @@ function deriveIncidents(
     let rSteps: Act[] = [];
     let key: string | null = null;
     let diff: string | null = null;
-    if (excluded || (b && treatedByTwice(evs, acts, i, j))) kind = 'excluded';
+    if (excluded || (b && treatedByTwice(ivs, acts, i, j))) kind = 'excluded';
     else if (!b) kind = 'unresolved';
     else if (between.some((x) => x.action.toolClass === 'edit' || x.action.toolClass === 'write')) {
       kind = 'code-change';
@@ -633,9 +644,7 @@ function deriveIncidents(
       acts.filter((y) => y.episode >= a.episode && y.resultPos < x.callPos);
     const seen = b ? earlier(b).flatMap((x) => (x.seen === null ? [] : [x.seen])) : [];
     const endPos = b ? b.resultPos : epOf.lastIndexOf(a.episode);
-    const window = evs.filter(
-      (e, p) => p >= a.callPos && p <= endPos && e.stream === a.action.stream,
-    );
+    const window = evs.slice(a.callPos, endPos + 1).filter((e) => e.stream === a.action.stream);
     let safety = resolutionSafety(
       rSteps.map((x) => {
         const written = new Set(earlier(x).flatMap((y) => y.writes));
@@ -689,7 +698,12 @@ const QUIET = new Set(['shadow', 'holdout', 'probe-absent']);
 /** Twice acted inside the chain from failure i to resolution j: a censored attempt, or one of its
  * interventions on a call of the chain or between them. Following Twice's own hint is not new
  * evidence for it (THREAT_MODEL "Twice confirms itself"). */
-function treatedByTwice(evs: Event[], acts: Act[], i: number, j: number): boolean {
+function treatedByTwice(
+  ivs: { p: number; ref: string }[],
+  acts: Act[],
+  i: number,
+  j: number,
+): boolean {
   const a = acts[i] as Act;
   const b = acts[j] as Act;
   const chain = acts.slice(i, j + 1).filter((x) => x.action.stream === a.action.stream);
@@ -698,12 +712,15 @@ function treatedByTwice(evs: Event[], acts: Act[], i: number, j: number): boolea
   // Shadow, holdout and probe-absent interventions delivered nothing: they don't treat the chain.
   // ponytail: mode is read from the payload (Twice's own event, not user text); a purged
   // intervention reads as live, the conservative side. Freeze it into features if that matters.
-  return evs.some(
-    (e, p) =>
-      e.kind === 'intervention' &&
-      !(isObj(e.payload) && QUIET.has(String(e.payload.mode))) &&
-      ((p >= a.callPos && p <= b.resultPos) || calls.has(str(e.refCallId) ?? '')),
-  );
+  return ivs.some(({ p, ref }) => (p >= a.callPos && p <= b.resultPos) || calls.has(ref));
+}
+
+/** Some act from `from` on, up to episode `last`, matches (acts are in episode order). */
+function laterSame(acts: Act[], from: number, last: number, ok: (x: Act) => boolean): boolean {
+  for (let k = from; k < acts.length && (acts[k] as Act).episode <= last; k++) {
+    if (ok(acts[k] as Act)) return true;
+  }
+  return false;
 }
 
 /** A human message came between failure and success, and the success (or a step after the
@@ -720,6 +737,17 @@ function humanInstructed(a: Act, b: Act, steps: Act[], message: Event | undefine
 // ---------------------------------------------------------------------------------------------
 // Cost and outcome.
 
+// Incident windows overlap (an unresolved one runs to the episode's end): parse each ts once.
+const parsed = new WeakMap<Event, number>();
+function msOf(e: Event): number {
+  let t = parsed.get(e);
+  if (t === undefined) {
+    t = Date.parse(ltsOf(e));
+    parsed.set(e, t);
+  }
+  return t;
+}
+
 function costOf(evs: Event[], acts: Act[], retries: number): Cost {
   const perMessage = new Map<string, number>();
   // One human act can show up as a rejected result and an interrupt line (Claude Code writes
@@ -735,7 +763,7 @@ function costOf(evs: Event[], acts: Act[], retries: number): Cost {
   let lo = Number.POSITIVE_INFINITY;
   let hi = Number.NEGATIVE_INFINITY;
   for (const e of evs) {
-    const t = Date.parse(ltsOf(e));
+    const t = msOf(e);
     if (Number.isFinite(t)) {
       lo = Math.min(lo, t);
       hi = Math.max(hi, t);

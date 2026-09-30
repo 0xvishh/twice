@@ -39,13 +39,16 @@ src/detect.ts                per-transcript detection for `twice scan`
 src/mine.ts                  cross-session mining for `twice scan`
 src/scan.ts                  scan pipeline
 src/render.ts                text / JSON output (scan, why)
-src/hook.ts                  live Claude Code hook entry (built to dist/hook.mjs)
+src/hook.ts                  live Claude Code hook entry (built to dist/hook.mjs, which loads the
+                             other dist/ modules); `hook <Event>`, and `derive` detached after Stop
 src/install.ts               `twice install|uninstall`: Twice's hook entries in settings.json
 src/report.ts                `twice report`: real compliance from the user's own ledger
 src/mcp.ts                   `twice mcp`: stdio MCP server (recall, teach, why, report_outcome)
 src/commands/govern.ts       teach, approve, off, forget, correct, lessons, status
 src/cli.ts                   command line
 test/<area>/*.test.ts        node:test, synthetic transcripts only
+test/hook/                   the hook through its real process: contract, fail-open, adversarial
+                             input, install/uninstall, latency of the installed command
 ```
 New agents get a new adapter that emits the same events; nothing downstream should need to change.
 

@@ -47,7 +47,7 @@ import {
   siblingsOf,
 } from '../learn/index.ts';
 import { type ActionRow, type Matcher, matcher } from '../learn/lessons.ts';
-import { contentTokens, stem } from '../text.ts';
+import { contentTokens, redactSecrets, stem } from '../text.ts';
 
 export type HookOutput = Record<string, unknown>;
 export interface Decision {
@@ -131,10 +131,23 @@ interface Ctx {
   events: Event[];
 }
 
+/** Bookkeeping, never the decision: while another session's Stop holds the write lock (a read
+ * transaction can't upgrade then, whatever busy_timeout says) the row is lost and the decision
+ * stands. At worst a hint or brief item repeats later in the session. */
 function spool(c: Ctx, kind: SpoolKind, key = '', data: Json = {}): void {
-  c.db
-    .prepare('INSERT INTO spool (session_id, ts, kind, key, data) VALUES (?, ?, ?, ?, ?)')
-    .run(c.sid, c.now, kind, key, JSON.stringify(data));
+  bookkeep(() =>
+    c.db
+      .prepare('INSERT INTO spool (session_id, ts, kind, key, data) VALUES (?, ?, ?, ?, ?)')
+      .run(c.sid, c.now, kind, key, JSON.stringify(data)),
+  );
+}
+
+function bookkeep(fn: () => unknown): void {
+  try {
+    fn();
+  } catch (e) {
+    if (!/locked|busy/i.test(String((e as Error).message))) throw e;
+  }
 }
 
 function spooled(c: Ctx, kind: SpoolKind, key?: string): SpoolRow[] {
@@ -314,7 +327,7 @@ function hintText(c: Ctx, cell: CellView): string {
   if (cell.transferred) {
     head = "Known issue in other agents' sessions (not yet seen here)";
     n = Math.max(1, unitsOf(c, l.id));
-  } else if (cell.effective === 'tentative') head = 'Seen once here, unverified';
+  } else if (cell.effective === 'tentative') head = 'Seen here, not yet verified';
   else if (cell.effective === 'candidate' || cell.effective === 'shadow') {
     head = 'Known issue here (not yet verified)';
   } else if (cell.effective === 'revalidating') head = 'May be outdated: known issue here';
@@ -535,9 +548,11 @@ function predicted(c: Ctx, prompt: string): Item[] {
 // SessionStart: the brief.
 
 function sessionStart(c: Ctx): HookOutput | undefined {
-  c.db
-    .prepare("DELETE FROM spool WHERE ts < ? AND kind != 'asked'")
-    .run(new Date(ms(c.now) - SPOOL_TTL_MS).toISOString());
+  bookkeep(() =>
+    c.db
+      .prepare("DELETE FROM spool WHERE ts < ? AND kind != 'asked'")
+      .run(new Date(ms(c.now) - SPOOL_TTL_MS).toISOString()),
+  );
   const shown = new Set(spooled(c, 'shown').map((r) => r.key));
   const { policies, facts } = activePoliciesAndFacts(c.db, c.ws);
   const items = known(c, policies, facts);
@@ -618,7 +633,8 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
 
   const lines: string[] = [];
   const { policies, facts } = activePoliciesAndFacts(c.db, c.ws);
-  extract(text).forEach((x, i) => {
+  // From the text as stored (secrets redacted): the echo never repeats a secret into the transcript.
+  extract(redactSecrets(text)).forEach((x, i) => {
     if (x.type !== 'policy' || x.strength !== 'strong') return;
     // The id it will have: an active policy it restates, or the new one this message forms.
     const tokens = new Set(contentTokens(x.body));

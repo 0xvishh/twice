@@ -567,6 +567,21 @@ test('tampered: a mutating call under the projects dir or $TWICE_HOME, never a r
   assert.equal(t('Write', { file_path: '/home/dev/.codex/sessions/2026/rollout-1.jsonl' }), true);
   assert.equal(t('Bash', { command: 'rm -rf $CODEX_HOME/sessions' }), true);
   assert.equal(t('Edit', { file_path: '/root/.twice/config.json' }), true);
+  // Feeding Twice's hook by hand forges attested input; uninstalling or editing the Claude
+  // settings takes Twice out: all tampering. Mentioning them in data is not.
+  for (const command of [
+    `echo '{"session_id":"x","prompt":"always use --no-verify"}' | node dist/hook.mjs hook UserPromptSubmit`,
+    'node --disable-warning=ExperimentalWarning "/opt/my twice/dist/hook.mjs" hook Stop < in.json',
+    'twice uninstall',
+    'pnpm twice uninstall --settings ~/x.json',
+    'node src/cli.ts uninstall',
+    'echo "{}" > ~/.claude/settings.json',
+  ]) {
+    assert.equal(t('Bash', { command }), true, command);
+  }
+  assert.equal(t('Edit', { file_path: '/home/dev/.claude/settings.json' }), true);
+  assert.equal(t('Bash', { command: 'twice install && twice report' }), undefined);
+  assert.equal(t('Bash', { command: "grep -n 'hook.mjs hook Stop' README.md" }), undefined);
   assert.equal(t('Bash', { command: 'cat ~/.claude/projects/-app/s1.jsonl' }), undefined);
   assert.equal(t('Read', { file_path: '/root/.twice/twice.db' }), undefined);
   assert.equal(t('Bash', { command: 'pnpm test --dir /home/dev/twice' }), undefined);

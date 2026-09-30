@@ -6,7 +6,15 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -122,7 +130,10 @@ test('latency: the installed hook command, 30 spawns per event, on a 5k-object l
   const ws = join(tmp, 'app');
   mkdirSync(ws, { recursive: true });
   seed(join(home, 'twice.db'), ws);
-  const env = { ...process.env, TWICE_HOME: home };
+  const claude = join(tmp, 'claude');
+  const proj = join(claude, 'projects', '-app');
+  mkdirSync(proj, { recursive: true });
+  const env = { ...process.env, TWICE_HOME: home, CLAUDE_CONFIG_DIR: claude };
 
   // No TypeScript at runtime: the bundle runs with type stripping off.
   const bare = spawnSync(
@@ -146,7 +157,7 @@ test('latency: the installed hook command, 30 spawns per event, on a 5k-object l
   const base = (i: number) => ({
     session_id: `lat-${i}`,
     cwd: ws,
-    transcript_path: join(tmp, `lat-${i}.jsonl`),
+    transcript_path: join(proj, `lat-${i}.jsonl`),
   });
   const inputs: Record<string, (i: number) => object> = {
     SessionStart: (i) => ({ ...base(i), source: 'startup' }),
@@ -191,7 +202,7 @@ test('latency: the installed hook command, 30 spawns per event, on a 5k-object l
       : { bash: `cmd${k % 7} run` },
   );
   for (let i = 0; i < RUNS; i++)
-    writeFileSync(join(tmp, `lat-${i}.jsonl`), `${transcript(`lat-${i}`, steps, { cwd: ws })}\n`);
+    writeFileSync(join(proj, `lat-${i}.jsonl`), `${transcript(`lat-${i}`, steps, { cwd: ws })}\n`);
   inputs.Stop = (i) => ({ ...base(i), stop_hook_active: false });
 
   const lines: string[] = [];
@@ -217,6 +228,46 @@ test('latency: the installed hook command, 30 spawns per event, on a 5k-object l
     );
     assert.ok(p95 <= (BUDGET[label] ?? 0) * SLACK, `${label} p95 ${p95.toFixed(0)} ms`);
   }
+
+  // A long session: 4,000 tool calls (~26 MB) on this ledger. The Stop hook only ingests the new
+  // tail (the backlog first, 4 MB per Stop) and hands derivation to a detached process, whose cost
+  // grows with the session and the ledger: measured too, run in the foreground.
+  const big = join(proj, 'big-1.jsonl');
+  const many = Array.from({ length: 4000 }, (_, k) =>
+    k % 10 === 3
+      ? { bash: `cmd${k % 7} run`, fails: 'Error: connect ECONNREFUSED 127.0.0.1:59003' }
+      : { bash: `cmd${k % 7} run --n ${k}` },
+  );
+  writeFileSync(big, `${transcript('big-1', [{ user: 'go' }, ...many], { cwd: ws })}\n`);
+  const stop = () => {
+    const t0 = performance.now();
+    const r = spawnSync(commandFor('Stop', hook), {
+      shell: true,
+      input: JSON.stringify({ session_id: 'big-1', cwd: ws, transcript_path: big }),
+      env,
+      encoding: 'utf8',
+    });
+    assert.deepEqual([r.status, r.stderr], [0, ''], 'Stop');
+    return performance.now() - t0;
+  };
+  for (let i = 0; i <= statSync(big).size / (4 << 20) + 1; i++) stop();
+  const turns: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const more = transcript('big-1', [{ bash: `ls ${i}` }], { cwd: ws });
+    appendFileSync(big, `${more.replaceAll('2026-09-01T', '2026-09-02T')}\n`);
+    turns.push(stop());
+  }
+  const more = transcript('big-1', [{ bash: 'ls last' }], { cwd: ws });
+  appendFileSync(big, `${more.replaceAll('2026-09-01T', '2026-09-03T')}\n`);
+  stop();
+  const t0 = performance.now();
+  const derive = spawnSync(process.execPath, [hook, 'derive', join(home, 'twice.db')], { env });
+  const derived = performance.now() - t0;
+  assert.equal(derive.status, 0);
+  lines.push(
+    `Stop, 4,000-call session, one more call: p50 ${pct(turns, 0.5).toFixed(0)} ms, max ${Math.max(...turns).toFixed(0)} ms (budget 1000 ms); its detached derivation ${derived.toFixed(0)} ms`,
+  );
+  assert.ok(Math.max(...turns) <= 1000 * SLACK, `long-session Stop ${Math.max(...turns)} ms`);
   for (const l of lines) t.diagnostic(l);
   // The runs did real work: hints and briefs went out, and every Stop tail landed.
   const l = openLedger(join(home, 'twice.db'));
@@ -228,5 +279,5 @@ test('latency: the installed hook command, 30 spawns per event, on a 5k-object l
       .get()?.n,
   );
   l.close();
-  assert.equal(sessions, RUNS);
+  assert.equal(sessions, RUNS + 1);
 });
