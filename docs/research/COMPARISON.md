@@ -142,3 +142,15 @@ The first two are **recall systems**: they learn what was said. RELAI is an **op
 3. **The memory systems are better at "say it early".** Supermemory's per-prompt recall and profile, and mem0's once-per-session search, put a fix in context from its first resolved occurrence. Twice's latency loss and its S4/S5/S9/S15 losses come from refusing to do that without a probe or record.
 4. **RELAI is the only one with a real counterfactual and regression discipline** — offline, global, and needing a replayable environment. Twice has a counterfactual design (untreated vs treated trials, holdout) online but no portfolio regression gate and no notion of *changing the agent program*; RELAI has no per-workspace runtime memory. The two are complementary; the idea to take is the portfolio gate and the cost ladder, applied to Twice's own learned policies.
 5. **Evaluation is the field's weak point.** Mem0's and Supermemory's benchmarks measure QA recall with LLM judges; RELAI's measure task pass rate on a small task set, vendor-run. Twice's lab is the only behavioral benchmark among the four, and its own weakness (a regex agent, failure-only scenarios, tuned in place: AUDIT §8) is the next thing to fix. Whoever owns a credible, open "experience 101" benchmark (LEARNING_DEFINITION) owns the argument.
+
+## 7. Addendum: Supermemory's company-brain (read at ef8a45e, 2026-09-27)
+
+[supermemoryai/company-brain](https://github.com/supermemoryai/company-brain) (Apache-2.0, recently open-sourced, TypeScript on Cloudflare Workers with Durable Objects and D1) is a Slack-resident agent with Supermemory as its memory. It answers from the team's channels and acts through GitHub, Linear, Notion, Google Workspace and MCP servers, with a code sandbox (QuickJS, or a container on paid Workers).
+
+- **It doesn't learn from its own outcomes.** Skills are SKILL.md-style playbooks drafted "only when someone explicitly asks to create or save a repeatable procedure", and are persisted only after a human approves a Slack card (`src/brain/skills/tools.ts`, `store.ts`, `operations.ts`). Its own line is "Memories hold facts; skills hold how." The facts come from Supermemory's extraction; the how comes from people.
+- **Its memory and tool access are permission-scoped.** Shared, private-channel and DM memory are kept apart, and the agent reads "with the asker's own access". Write access to someone else's connection needs that owner's approval on a thread-scoped lease (`src/brain/lease/`).
+- **What it means for Twice:**
+  - Supermemory is moving from memory toward agents that act, Twice's ground. A company-brain agent that learned from its own tool outcomes would be a direct competitor.
+  - Today the contrast is sharp: it hand-writes and hand-approves procedures, while Twice's claim is to learn and verify them from outcomes (Phase 3, procedure learning).
+  - It is an acting agent with MCP tools, so `twice proxy` could wrap its tool layer as a demo: its failed calls taught once, then avoided.
+  - Its permission model (per-scope memory, asker's access, owner-approved leases) is a reference for Twice's out-of-scope team trust domains (THREAT_MODEL).
