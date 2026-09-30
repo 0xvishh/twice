@@ -314,3 +314,7 @@ The cross-agent target sessions (the codex agent's first S1) were denied pre-act
 | False lesson rate | 0.1% | 0.1% | 26.9% |
 
 Stale deliveries rise because the first session after the day-12 change now gets a stale prompt line as well as the stale deny (the probe sees :5432 closed); the false alarm pauses both, so the time to stop is unchanged. Of the 13 seeds with a cross-agent target, the remaining misses are two injected probe errors (the 3% of wrong answers: the probe said Postgres was up, so nothing was said), one seed with no clean lesson yet, and sessions where the lesson named the expensive sibling fix (`docker compose down && up --build`, 3× the cost; E8).
+
+### E8: choosing between sibling fixes by expected cost (dropped)
+
+LEARNING_MODEL §5 says a lesson's value picks between siblings (the same failure, another R), so the cheaper of two working fixes wins. It was not implemented: siblings were ranked by state and belief. E8 ranked them by R's measured time (from its call to the next call in its stream) plus (1 − belief) × 60 s. Numbers identical to E7: in the sessions that named `docker compose down && up --build` (3× the cost), the cheap sibling never existed. Once Twice delivers a fix, agents follow it, the chain is Twice's own doing and never evidence, so a cheaper fix is not discovered there (memory systems lock in the same way, delivering what they stored). Choosing needs exploration, not ranking. Reverted.
