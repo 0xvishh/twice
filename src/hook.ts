@@ -88,16 +88,27 @@ export async function runHook(
         opts.projects ??
         join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
       const file = transcriptOf(projects, String(input.transcript_path ?? ''), input.session_id);
-      if (file) await ingestSession(ledger, file, now);
+      // Locked past BUSY_MS (another session's derivation is writing): the detached process below,
+      // which may wait for the lock, ingests the tail instead. Otherwise a session's last Stop
+      // would lose its last turn for good (no later Stop comes to catch up).
+      let later = false;
+      try {
+        if (file) await ingestSession(ledger, file, now);
+      } catch (e) {
+        if (!opts.detach || !/locked|busy/i.test(String((e as Error).message))) throw e;
+        later = true;
+      }
       // Deriving is O(session) for L1 and O(ledger) for the fold: past a few thousand calls or
       // ~50k events it outgrows the Stop budget. The installed hook hands it to a detached process
       // and returns; in process (tests, the lab's flow) it runs inline.
       if (opts.detach) {
         const { spawn } = await import('node:child_process');
-        spawn(process.execPath, [...process.execArgv, process.argv[1] ?? '', 'derive', path], {
-          detached: true,
-          stdio: 'ignore',
-        }).unref();
+        const tail = later && file ? [String(input.transcript_path), String(input.session_id)] : [];
+        spawn(
+          process.execPath,
+          [...process.execArgv, process.argv[1] ?? '', 'derive', path, ...tail],
+          { detached: true, stdio: 'ignore' },
+        ).unref();
       } else await deriveNow(ledger, path);
       return '';
     }
@@ -322,7 +333,12 @@ export async function main(argv: string[]): Promise<void> {
     const { openLedger } = await import('./ledger/index.ts');
     const ledger = openLedger(argv[1] ?? '');
     ledger.db.exec(`PRAGMA busy_timeout = ${DERIVE_BUSY_MS}`);
-    await deriveNow(ledger, argv[1] ?? '').finally(() => ledger.close());
+    // A Stop that found the db locked left its tail here. Checked again: anyone can run this.
+    const projects = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects');
+    const file = argv[2] ? transcriptOf(projects, argv[2], argv[3]) : undefined;
+    await (file ? ingestSession(ledger, file, new Date().toISOString()) : Promise.resolve(0))
+      .then(() => deriveNow(ledger, argv[1] ?? ''))
+      .finally(() => ledger.close());
     return quit();
   }
   const out = await runHook(argv[1] ?? '', await readStdin(STDIN_MS), { detach: true });
