@@ -479,6 +479,44 @@ test('transfer: a verified lesson gives a new (workspace, runtime) a capped prio
   two.close();
 });
 
+test('transfer within a workspace: an unverified cell of another runtime starts a tentative cell', () => {
+  const first = pgFix('a', day(0)).s.events; // tentative in runtime 'lab', ws-a
+  const id = onlyLesson(derived(first).db);
+  // a codex agent in the same workspace fails, gets the hint, follows it, and it works
+  const codexIn = (ws: string) => {
+    const b = pgFix('b', day(3), { ws }).s;
+    const fail = b.events.find((e) => e.kind === 'tool_call')?.id as string;
+    const v = intervention(b, fail, id);
+    const ve = b.events.find((e) => e.id === v) as Event;
+    ve.ts = new Date(Date.parse(b.events[2]?.ts ?? '') + 100).toISOString();
+    // as the codex adapter and its hooks would write them
+    return b.events.map(
+      (e): Event => ({
+        ...e,
+        runtime: 'codex',
+        channel: e.kind === 'intervention' ? 'hook-tool' : 'transcript-backfill',
+        ...(e.kind === 'user_message' ? { provenance: 'user-said-unattested' } : {}),
+      }),
+    );
+  };
+  const x = derived([...first, ...codexIn('ws-a')]);
+  const c = rows(
+    x.db,
+    "SELECT state, alpha, beta, followed_success, units FROM lesson_cells WHERE runtime = 'codex'",
+  )[0];
+  // the observed prior (not the transferred one: nothing is verified), and its own outcomes:
+  // the treated trial (a) and the followed post-failure hint (w_f 2, a unit of support)
+  assert.deepEqual(
+    [c?.state, c?.alpha, c?.beta, c?.followed_success, c?.units],
+    ['tentative', 1 + 1 + 2, 1, 1, 1],
+  );
+  x.close();
+  // another workspace: an unverified cell elsewhere is no source
+  const y = derived([...first, ...codexIn('ws-b')]);
+  assert.equal(rows(y.db, "SELECT 1 FROM lesson_cells WHERE runtime = 'codex'").length, 0);
+  y.close();
+});
+
 test('transfer: harness-tool lessons stay in their cell', () => {
   const read = (id: string, d: number, ws = 'ws-a') => {
     const s = session(id, { start: day(d), workspace: ws });

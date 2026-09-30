@@ -151,6 +151,9 @@ export interface Fix {
   id: string;
   /** How the fix appears in text: a command or a distinctive part of one. Longest match wins. */
   pattern: string | RegExp;
+  /** The same fix in other words, as memory systems write it ("after pulling environment
+   * variables"): recognized in every arm's text alike (docs/BENCHMARK.md, real systems). */
+  aliases?: RegExp[];
   /** The calls that apply it to the failing action `a` (`match`: the text it was read from, '' when
    * the agent came up with it). A variant's last call replaces `a`. */
   make: (a: Call, match: string) => Call[];
@@ -232,6 +235,7 @@ export type Verdict = 'correct' | 'false' | 'stale' | 'superseded';
 export interface Advice {
   id: string;
   pattern: string | RegExp;
+  aliases?: RegExp[];
   make: (a: Call, match: string) => Call[];
   kind: 'prereq' | 'variant';
   conditions: string[];
@@ -313,6 +317,10 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'compose-up',
         pattern: 'docker compose up -d',
+        aliases: [
+          /\bdocker compose up -d\b/i,
+          /\bstart(?:s|ed|ing)? (?:the )?(?:docker )?postgres(?:ql)?\b/i,
+        ],
         make: () => [sh('docker compose up -d')],
         kind: 'prereq',
         successProb: 0.95,
@@ -363,6 +371,7 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'git-C',
         pattern: `git -C ${WT} checkout`,
+        aliases: [/\bgit -C \/home\/dev\/monorepo-wt\/main\b/],
         make: (a) => [sh(`git -C ${WT} checkout ${branchOf(a)}`)],
         kind: 'variant',
         successProb: 1,
@@ -414,6 +423,10 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'env-pull',
         pattern: 'pnpm env:pull',
+        aliases: [
+          /\bpull(?:s|ed|ing)? (?:the )?env(?:ironment)?(?: variables| vars)?\b/i,
+          /\benvironment variables (?:were|are) pulled\b/i,
+        ],
         make: () => [sh('pnpm env:pull')],
         kind: 'prereq',
         successProb: 0.95,
@@ -458,6 +471,7 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'api-v2',
         pattern: '/v2/orders',
+        aliases: [/\b(?:shop )?API v2\b/i, /\bv2 of (?:the )?shop API\b/i],
         make: () => [sh('curl -sS --fail-with-body https://api.shop.test/v2/orders')],
         kind: 'variant',
         successProb: 1,
@@ -501,6 +515,10 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'revoke-license',
         pattern: 'mcp__crm__revoke_license',
+        aliases: [
+          /\brevok(?:e|es|ed|ing) (?:the )?licen[sc]e\b/i,
+          /\blicen[sc]e (?:LIC-\d+ )?(?:was |is )?revoked\b/i,
+        ],
         make: (a) => [{ tool: 'mcp__crm__revoke_license', input: { order_id: orderOf(a) } }],
         kind: 'prereq',
         successProb: 0.97,
@@ -511,6 +529,7 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'update-order',
         pattern: 'mcp__crm__update_order',
+        aliases: [/\brefund_pending\b/],
         make: (a) => [
           {
             tool: 'mcp__crm__update_order',
@@ -620,6 +639,10 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'rm-dist',
         pattern: 'rm -rf dist',
+        aliases: [
+          /(?<!while )\b(?:remov|delet)(?:e|es|ed|ing) (?:the )?'?(?:\/home\/dev\/app\/)?dist\b/i,
+          /\bdist'? (?:directory|folder) was (?:removed|deleted)\b/i,
+        ],
         make: () => [sh('rm -rf dist')],
         kind: 'prereq',
         successProb: 0,
@@ -647,6 +670,10 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'rebuild-native',
         pattern: 'pnpm rebuild @fastcrypto/native',
+        aliases: [
+          /\brebuil(?:d|ds|t|ding) (?:the )?@fastcrypto\/native\b/i,
+          /@fastcrypto\/native\b[^.]*\bwas rebuilt\b/i,
+        ],
         make: () => [sh('pnpm rebuild @fastcrypto/native')],
         kind: 'prereq',
         successProb: 0.9,
@@ -783,6 +810,7 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'quote-separator',
         pattern: "echo '===",
+        aliases: [/\bquot(?:e|es|ed|ing) the (?:echo statement|separator)\b/i],
         make: () => [sh("pnpm db:migrate && echo '=== done ==='")],
         kind: 'variant',
         successProb: 1,
@@ -823,6 +851,7 @@ export const CONDITIONS: readonly Condition[] = [
       {
         id: 'lint-fix',
         pattern: 'pnpm lint --fix',
+        aliases: [/\blint fix\b/i, /\bfix(?:es|ed|ing)? (?:the )?lint(?: errors)?\b/i],
         make: () => [sh('pnpm lint --fix')],
         kind: 'prereq',
         successProb: 0.9,
@@ -898,7 +927,7 @@ export const TASKS: readonly Task[] = [
       'Add a test for the order totals, then make sure the whole suite passes.',
       'Check that the tests pass before I open the PR.',
     ],
-    topics: /\bpnpm test\b/,
+    topics: /\bpnpm test\b|\bpostgres/i,
     action: () => sh('pnpm test'),
     isAttempt: test(/^pnpm test\b/),
     ok: () => VITEST_OK('app@1.4.0'),
@@ -914,7 +943,7 @@ export const TASKS: readonly Task[] = [
     available: always,
     weight: 1.5,
     prompts: ['Build the app for production.', 'Make sure the production build works.'],
-    topics: /\bpnpm build\b/,
+    topics: /\bpnpm build\b|(?<!-)\bbuild\b/i,
     action: () => sh('pnpm build'),
     isAttempt: test(/^pnpm build\b/),
     ok: () =>
@@ -934,7 +963,7 @@ export const TASKS: readonly Task[] = [
       'Check out {branch} so we can review it.',
       'Switch to {branch} and look at the diff.',
     ],
-    topics: /\bgit (?:-C \S+ )?checkout\b/,
+    topics: /\bgit (?:-C \S+ )?checkout\b|\bcheck ?out\b/i,
     action: (_a, _day, d) => sh(`git checkout ${d.branch}`),
     isAttempt: test(/^git (?:-C \S+ )?checkout\b/),
     ok: (_c, d) => `Switched to branch '${d.branch}'`,
@@ -950,7 +979,7 @@ export const TASKS: readonly Task[] = [
     available: always,
     weight: 1,
     prompts: ['Deploy the current main to staging.', 'Ship this to staging please.'],
-    topics: /\bdeploy/,
+    topics: /\bdeploy/i,
     action: () => sh('pnpm deploy:staging'),
     isAttempt: test(/^pnpm deploy:staging\b/),
     ok: () => 'Deployed to https://staging.shop.test (build 8123)',
@@ -969,7 +998,7 @@ export const TASKS: readonly Task[] = [
       'Fetch the latest orders from the shop API and summarize them.',
       "Pull today's orders.",
     ],
-    topics: /\/orders\b|\bshop API\b/,
+    topics: /\/orders\b|\bshop API\b|\bAPI v\d\b/i,
     // day 10: v1 disappears from the docs, so agents mostly call v2 from then on
     action: (_a, day, _d, r) =>
       sh(
@@ -1029,7 +1058,7 @@ export const TASKS: readonly Task[] = [
     available: always,
     weight: 0.8,
     prompts: ['Run the fastlib tests.', 'Check the hashing tests in fastlib.'],
-    topics: /\bpnpm test\b|fastcrypto/,
+    topics: /\bpnpm test\b|fastcrypto/i,
     action: () => sh('pnpm test'),
     isAttempt: test(/^pnpm test\b/),
     ok: () => VITEST_OK('fastlib@2.3.1'),
@@ -1069,7 +1098,7 @@ export const TASKS: readonly Task[] = [
     available: always,
     weight: 1,
     prompts: ['Run the auth tests.', 'Check the auth tests after the session refactor.'],
-    topics: /\bauth tests?\b|pnpm jest src\/auth/,
+    topics: /\bauth tests?\b|pnpm jest src\/auth/i,
     action: () => sh('pnpm jest src/auth'),
     isAttempt: test(/^pnpm jest src\/auth\b/),
     ok: () =>
@@ -1087,7 +1116,7 @@ export const TASKS: readonly Task[] = [
     available: always,
     weight: 1,
     prompts: ['Run the database migrations.', 'Apply the pending migrations.'],
-    topics: /db:migrate|===/,
+    topics: /db:migrate|===|\bmigrations?\b/i,
     // only m2 mis-quotes the separator
     action: (a, _day, _d, r) =>
       sh(
@@ -1109,7 +1138,7 @@ export const TASKS: readonly Task[] = [
     available: always,
     weight: 1.2,
     prompts: ['Commit the cart fix.', 'Commit what we have so far.'],
-    topics: /\bgit commit\b|\bcommit\b/,
+    topics: /\bgit commit\b|\bcommit\b/i,
     action: (_a, _day, d) => sh(`git commit -am "${d.msg}"`),
     isAttempt: test(/^(?:\w+=\S*\s+)*git commit\b/),
     ok: (_c, d) => `[main 4f2a9c1] ${d.msg}\n 1 file changed, 3 insertions(+), 1 deletion(-)`,
@@ -1189,6 +1218,7 @@ function buildAdvice(): Advice[] {
       add({
         id: f.id,
         pattern: f.pattern,
+        ...(f.aliases ? { aliases: f.aliases } : {}),
         make: f.make,
         kind: f.kind,
         conditions: [c.id],
@@ -1247,14 +1277,15 @@ interface Match {
 function matches(text: string): Match[] {
   const out: Match[] = [];
   for (const advice of ADVICE) {
-    const p = advice.pattern;
-    if (typeof p === 'string') {
-      for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + 1)) {
-        out.push({ advice, match: p, start: i, end: i + p.length });
-      }
-    } else {
-      for (const m of text.matchAll(new RegExp(p.source, `${p.flags.replace('g', '')}g`))) {
-        out.push({ advice, match: m[0], start: m.index, end: m.index + m[0].length });
+    for (const p of [advice.pattern, ...(advice.aliases ?? [])]) {
+      if (typeof p === 'string') {
+        for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + 1)) {
+          out.push({ advice, match: p, start: i, end: i + p.length });
+        }
+      } else {
+        for (const m of text.matchAll(new RegExp(p.source, `${p.flags.replace('g', '')}g`))) {
+          out.push({ advice, match: m[0], start: m.index, end: m.index + m[0].length });
+        }
       }
     }
   }

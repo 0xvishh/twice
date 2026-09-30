@@ -701,6 +701,8 @@ export function lessonCell(
   return r ? toCamel<CellRow>(r) : null;
 }
 
+const RANK_OF: Record<string, number> = { tentative: 1, candidate: 2, revalidating: 3, shadow: 3 };
+
 /** States that may deliver something (LEARNING_MODEL §6). */
 export const DELIVERABLE: ReadonlySet<string> = new Set([
   'tentative',
@@ -736,15 +738,18 @@ function cellsWhere(
       if (DELIVERABLE.has(effective)) out.push({ ...own, lesson, effective, transferred: false });
       continue;
     }
-    // Another agent's verified experience: a capped prior and a post-failure hint, no more. For a
-    // probe-gated validate (`probed`) the probe is the evidence and the lesson only names which
-    // probe and which fix, so any deliverable cell of this workspace in another runtime will do;
-    // never another workspace, where the same action key may mean another project entirely.
+    // Another agent's experience: a capped prior and a post-failure hint, no more. From another
+    // workspace only once verified there; from another runtime of this workspace (the same
+    // environment, another agent) from any deliverable cell, worded as unverified unless it is.
+    // For a validate (`probed`) the probe or the record is the evidence and the lesson only names
+    // which check and which fix: this workspace only, never another, where the same action key may
+    // mean another project entirely.
     if (!TRANSFERS.has(lesson.toolClass)) continue;
+    const firmSrc = (e: string) => e === 'verified' || e === 'active';
     const src = all.filter((c) => {
       const e = effectiveState(c, now);
-      if (probed) return c.workspace === workspace && DELIVERABLE.has(e);
-      return e === 'verified' || e === 'active';
+      if (c.workspace === workspace) return DELIVERABLE.has(e);
+      return !probed && firmSrc(e);
     });
     if (!src.length) continue;
     const [alpha, beta] = transferredPrior(Math.max(...src.map((c) => c.alpha)));
@@ -753,7 +758,12 @@ function cellsWhere(
       alpha,
       beta,
       lesson,
-      effective: 'shadow',
+      // shadow when a source is verified; else the strongest unverified state it has here
+      effective: src.some((c) => firmSrc(effectiveState(c, now)))
+        ? 'shadow'
+        : (src
+            .map((c) => effectiveState(c, now))
+            .sort((x, y) => (RANK_OF[y] ?? 0) - (RANK_OF[x] ?? 0))[0] ?? 'tentative'),
       transferred: true,
     });
   }

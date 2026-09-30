@@ -474,15 +474,23 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
   };
   const firm = (c: Acc) => c.state === 'verified' || c.state === 'active';
   // Another agent's experience is a capped prior in a new cell, never authority (§5).
+  // From another runtime of the same workspace (the same environment, another agent) an
+  // unverified cell is enough for a tentative cell with the observed prior: decide() hints from it,
+  // and the outcomes of those hints are this cell's own evidence from then on.
   const transfer = (c: Acc, it: Item, unit: string): boolean => {
     if (c.formed || lv.off || !TRANSFERS.has(l.toolClass)) return false;
     let best = -1;
+    let near = false;
     for (const o of cells.values()) {
-      if (o !== c && o.formed && firm(o)) best = Math.max(best, stats(o).alpha);
+      if (o === c || !o.formed) continue;
+      if (firm(o)) best = Math.max(best, stats(o).alpha);
+      else if (o.workspace === c.workspace && RANK[o.state] >= RANK.tentative) near = true;
     }
-    if (best < 0) return false;
-    c.prior = transferredPrior(best);
-    form(c, it, 'shadow', 'transferred prior from a verified cell');
+    if (best >= 0) {
+      c.prior = transferredPrior(best);
+      form(c, it, 'shadow', 'transferred prior from a verified cell');
+    } else if (near) form(c, it, 'tentative', 'another runtime of this workspace (unverified)');
+    else return false;
     evid(c, 'cross_agent', it.id, unit, it.lts);
     return true;
   };
@@ -765,8 +773,9 @@ export function replayLesson(l: Lesson, input: ReplayInput, pbar: number): Lesso
         sig.gone = a.chance < GONE_P ? `condition gone: ${why}` : '';
       }
     } else {
-      // A delivery forms a transferred cell only when it observed something (§5 invariants).
-      if (!c.formed && (!informative(it.d) || !transfer(c, it, it.d.unit))) {
+      // A delivery forms a transferred cell only when it observed something about R (§5
+      // invariants): not a false alarm, which says nothing about R either way.
+      if (!c.formed && (!informative(it.d) || falseAlarm(it.d) || !transfer(c, it, it.d.unit))) {
         // A false alarm in a cell that has no state of its own (a transferred validate) is still
         // what decide() must see to pause validation here: kept, with no cell.
         if (falseAlarm(it.d) && it.d.o.attemptId) {

@@ -325,7 +325,10 @@ function hintText(c: Ctx, cell: CellView): string {
   let head = 'Known issue here';
   let n = Math.max(1, cell.units);
   if (cell.transferred) {
-    head = "Known issue in other agents' sessions (not yet seen here)";
+    head =
+      cell.effective === 'shadow'
+        ? "Known issue in other agents' sessions (not yet seen here)"
+        : "Seen in another agent's sessions here, not yet verified";
     n = Math.max(1, unitsOf(c, l.id));
   } else if (cell.effective === 'tentative') head = 'Seen here, not yet verified';
   else if (cell.effective === 'candidate' || cell.effective === 'shadow') {
@@ -391,6 +394,8 @@ interface Item {
   lesson?: CellView;
   /** An unverified lesson, up front on a prediction: P(A in this episode). */
   predicted?: number;
+  /** A probe saw its condition at prompt time. */
+  probe?: 'present';
 }
 
 const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
@@ -535,13 +540,31 @@ function predicted(c: Ctx, prompt: string): Item[] {
       (x, y) =>
         y.p * rateOf(y.cell) - x.p * rateOf(x.cell) || cmp(x.cell.lessonId, y.cell.lessonId),
     )
-    .map(({ cell, p: pa }) => ({
-      id: cell.lessonId,
-      line: upfrontLine(c, cell),
-      match: cell.lesson.text,
-      lesson: cell,
-      predicted: pa,
-    }));
+    .flatMap(({ cell, p: pa }) => {
+      // A condition a probe can check is checked now: said only while it holds, with the probe's
+      // words; quiet when absent or after a false alarm here. Unknown: the prediction alone.
+      const l = cell.lesson;
+      const pr = probeFor(l, c);
+      const seen = !pr ? undefined : falseAlarm(c, l) ? 'absent' : probeOnce(c, pr.probe);
+      if (seen === 'absent') return [];
+      const line =
+        pr && seen === 'present'
+          ? clip(
+              `[twice:${l.id}] ${pr.what[0]?.toUpperCase()}${pr.what.slice(1)} right now (probe: ${pr.how}), and this task will likely run \`${display(l.actionKey)}\`: ${l.resolutionKind === 'variant' ? `use \`${fixText(c, l)}\` instead` : `run \`${fixText(c, l)}\` first`}.`,
+              2 * LINE_CHARS,
+            )
+          : upfrontLine(c, cell);
+      return [
+        {
+          id: cell.lessonId,
+          line,
+          match: l.text,
+          lesson: cell,
+          predicted: pa,
+          ...(seen === 'present' ? { probe: 'present' as const } : {}),
+        },
+      ];
+    });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -687,6 +710,7 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
       mode: 'live',
       message: it.line,
       ...(it.predicted === undefined ? {} : { predicted: it.predicted }),
+      ...(it.probe ? { probe: it.probe } : {}),
     });
     lines.push(it.line);
   }
@@ -931,7 +955,7 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     const m = matcherOf(l);
     if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
     if (treatments(c, l, m).some((f) => done.some(f.isR))) continue;
-    const p = probeFor(l, call, c);
+    const p = probeFor(l, c, str(call.toolInput.file_path));
     if (!p || falseAlarm(c, l)) continue;
     // one deny per probed condition per session: a sibling's fix is not a second chance to deny
     if (steered.has(`probe:${JSON.stringify(p.probe)}`)) continue;
@@ -988,7 +1012,7 @@ function preToolUse(c: Ctx): HookOutput | undefined {
     if (!m?.isAttempt(call.row) || m.rShape(call.row)) continue;
     if (treatments(c, l, m).some((f) => done.some(f.isR))) continue;
     // a condition a live probe can check is the probe's to call (step 2)
-    if (probeFor(l, call, c) || falseAlarm(c, l)) continue;
+    if (probeFor(l, c, str(call.toolInput.file_path)) || falseAlarm(c, l)) continue;
     const key = `record:${JSON.stringify([l.actionKey, l.causeClass, l.causeDetail])}`;
     if (steered.has(key)) continue;
     const r = c.db
@@ -1119,8 +1143,9 @@ function uniqueFile(root: string, name: string): string | undefined {
 
 function probeFor(
   l: LessonView,
-  call: Call,
   c: Ctx,
+  /** The file the call names (a wrong-location lesson probes it). */
+  path = '',
 ): { probe: Probe; what: string; how: string } | undefined {
   const d = detailOf(l);
   const cwd = str(c.input.cwd);
@@ -1157,7 +1182,6 @@ function probeFor(
       how: `looked for ${d} in the environment and .env files`,
     };
   }
-  const path = str(call.toolInput.file_path);
   if (l.causeClass === 'wrong-location' && path) {
     return {
       probe: { kind: 'path', path },

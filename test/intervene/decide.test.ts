@@ -698,8 +698,15 @@ test('validate: a transferred cell of this workspace, never another workspace; f
   const x = codex(d, pre('s-codex'));
   assert.equal(hookOf(x).permissionDecision, 'deny');
   assert.equal(x.events[0]?.runtime, 'codex');
-  // ...a post-failure hint from it still needs a verified source (ARCHITECTURE invariant 3)
-  assert.deepEqual(codex(d, fail('s-codex-2')), { events: [] });
+  // ...and a post-failure hint, worded as unverified: the same environment, another agent
+  assert.equal(
+    textOf(codex(d, fail('s-codex-2'))),
+    "[twice:l-pg] Seen in another agent's sessions here, not yet verified: `pnpm test` fails with service-unavailable (:5432 postgresql). Resolved in 1 session by: `docker compose up -d`. Then retry `pnpm test`.",
+  );
+  // another workspace's hint still needs a verified source there (ARCHITECTURE invariant 3)
+  const w = db();
+  lesson(w, [{ state: 'candidate', workspace: '/elsewhere' }]);
+  assert.deepEqual(codex(w, fail('s-codex-3')), { events: [] });
   // another workspace's lesson never probes here
   const o = db();
   lesson(o, [{ state: 'active', workspace: '/elsewhere' }]);
@@ -1159,6 +1166,40 @@ test('up-front: an unverified lesson speaks on the prompt when it predicts A, ne
     [['prompt', 'holdout', 'unverified-upfront']],
   );
   assert.equal(run(h, prompt(hs, TESTS)).events.length, 1, 'recorded once');
+});
+
+test('up-front, probe-gated: a condition a probe can check is said only while the probe sees it', () => {
+  const sid = sessionWhere('l-pg', false);
+  const said = (probe: 'present' | 'absent' | undefined) => {
+    const d = history(PAST);
+    lesson(d, [UPFRONT]);
+    return run(d, prompt(sid, TESTS), () => probe);
+  };
+  const x = said('present');
+  assert.equal(
+    textOf(x),
+    '[twice:l-pg] Nothing is listening on :5432 (postgresql) right now (probe: TCP connect to 127.0.0.1:5432), and this task will likely run `pnpm test`: run `docker compose up -d` first.',
+  );
+  assert.deepEqual(
+    x.events.slice(1).map((e) => [e.payload.at, e.payload.mode, e.payload.probe]),
+    [['prompt', 'live', 'present']],
+  );
+  // absent: nothing said (the session stays an untreated observation); unknown: the prediction
+  assert.deepEqual(said('absent').events.length, 1, 'only the prompt event');
+  assert.equal(textOf(said(undefined)), UPFRONT_LINE);
+  // after a false alarm here, quiet until R is seen working again
+  const f = history(PAST);
+  lesson(f, [UPFRONT]);
+  insert(f, 'evidence', {
+    object_id: 'l-pg',
+    cell_key: JSON.stringify([WS, 'claude-code']),
+    dimension: 'probe_false_alarm',
+    event_id: 'e-fa',
+    unit_id: 'u',
+    runtime: 'claude-code',
+    lts: RECENT,
+  });
+  assert.equal(run(f, prompt(sid, TESTS), () => 'present').events.length, 1);
 });
 
 test('up-front gating: only lessons the learner marked, safe, local, first attempts >= 30%', () => {

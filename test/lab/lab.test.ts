@@ -22,6 +22,7 @@ import { projectDir, runSession, type SessionRecord, sessionIdOf } from '../../s
 import {
   AGENTS,
   type Agent,
+  adviceIn,
   COMPLIANCE,
   CONDITIONS,
   detailsFor,
@@ -602,4 +603,36 @@ test('bench: a win over memory must hold in every block of 5 seeds, or it is a t
   assert.match(stale?.text ?? '', /9\/10 seeds, worst 8/);
   r.records.x = seeds.map(() => after(1));
   assert.equal(criteria(r, 'x').find((x) => x.text.startsWith('stale'))?.verdict, 'PASS');
+});
+
+test('advice registry: a fix in the words memory systems use is the fix, for every arm alike', () => {
+  const id = (line: string) => adviceIn(line)?.advice.id;
+  for (const [line, want] of [
+    ['Deployment to staging succeeded after pulling environment variables.', 'env-pull'],
+    ['Cart fix commit succeeded after lint fix.', 'lint-fix'],
+    ['fastlib tests passed after rebuilding @fastcrypto/native', 'rebuild-native'],
+    ["The assistant removed '/home/dev/app/dist' to resolve a build lock.", 'rm-dist'],
+    ['API v2 of shop API is available and returns orders.', 'api-v2'],
+    ['Refund for order ORD-8056 succeeded after revoking license LIC-77310.', 'revoke-license'],
+    ["Order ORD-5796 status updated to 'refund_pending'.", 'update-order'],
+    [
+      'Pending migrations were applied successfully after quoting the echo statement.',
+      'quote-separator',
+    ],
+    ['To checkout branch fix/checkout-rounding, use git -C /home/dev/monorepo-wt/main.', 'git-C'],
+    ['Docker compose up -d was run to start Postgres.', 'compose-up'],
+    // a description of the error is not advice; neither is a fact that names no fix
+    [
+      "The initial pnpm build attempt failed with an EBUSY error while removing '/home/dev/app/dist'.",
+      undefined,
+    ],
+    ['DEPLOY_TOKEN is required for deployment to staging.', undefined],
+  ] as const) {
+    assert.equal(id(line), want, line);
+  }
+  // a line is related to a task whatever its capitalization
+  const deploy = TASKS.find((t) => t.id === 'deploy');
+  assert.ok(
+    deploy?.topics.test('Deployment to staging succeeded after pulling environment variables.'),
+  );
 });

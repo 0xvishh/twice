@@ -257,3 +257,33 @@ A human-instructed chain (the user named the fix; the outcome confirmed it) form
 | Tokens / successful task | 6449 | **6428** | 7270 |
 | Denies of an attempt that would have worked | 6.7% | **5.8%** | - |
 | False lesson rate | 0.1% | 0.1% | 27.3% |
+
+### E3: no retraction of unverified up-front context on "ignored, and A passed" (dropped)
+
+For a condition present in half the sessions an ignored line followed by a pass is expected a quarter of the time, and each retracted the line until 2 fresh units; the absence rule (a run of passes improbable at the base rate) already covers a condition that is really gone. Without the retraction: repeat mistakes 0.56 → 0.55, S5 / S9 / S15 1.27 / 1.46 / 1.14 → 1.23 / 1.40 / 1.10, but stale deliveries 1.40 → 1.75 and 15/20 seeds (worst 24) stop within 5 sessions, from 18/20. Not worth it: reverted.
+
+### E4: runtimes of one workspace share what they saw; probe-gated up-front context (kept)
+
+Tracing S15 (seed 1) showed the bottleneck for the conditions no probe or record can see: the codex agent learned `pnpm lint --fix` on day 8, and the two Claude Code agents failed on days 14, 15 and 18 with no hint at all, because a lesson crossed runtimes only once verified (weeks, for a 50% condition). Now (ARCHITECTURE invariant 3, LEARNING_MODEL §7):
+- a post-failure hint from another runtime's deliverable cell of **the same workspace**, worded as unverified; the receiving runtime's cell then forms at tentative with the observed prior, so the outcomes of those hints are its own evidence (without this, the hinted runtime never formed a cell of its own: S2/S4/S12 got worse, false denies 5.8% → 8.8%);
+- a probe-able lesson's predictive up-front line is probed at prompt time: said only while the probe sees the condition, in the probe's words. This replaced a veto rule tried first (an up-front line vetoed by another runtime's cell that no longer spoke up front: 16/20 seeds within 5 sessions, worst 22).
+
+`node src/cli.ts bench --arms none,memory,twice --seeds 20 --days 30`:
+
+| | E2 | E4 | memory |
+|---|---|---|---|
+| Repeat mistakes / opportunity | 0.56 | **0.54** [0.50, 0.58] | 0.84 |
+| S14 (the codex agent meets S1) / S15 repeat | 0.67 / 1.14 | **0.52 / 1.06** | 1.33 / 0.54 |
+| Tokens / successful task | 6428 | **6346** [6268, 6425] | 7270 |
+| Tool calls / retries per task | - | 2.27 / 0.36 | 2.45 / 0.48 |
+| Stale deliveries; seeds within 5 sessions (worst) | 1.40; 18/20 (21) | 1.40; **19/20 (7)** | 59.3 |
+| Time to degrade (sessions) | 3.35 | **2.35** [1.62, 3.08] | 85.5 |
+| Cross-agent cost avoided | 34.6% | 36.0% [17.0%, 55.0%] | -11.8% |
+| Denies of an attempt that would have worked | 5.8% | 5.9% | - |
+| False lesson rate | 0.1% | 0.1% | 27.3% |
+
+`--steer 0.5`: repeat mistakes 0.82 [0.78, 0.86] vs memory 0.84, a TIE (lower in 3/4 blocks); tokens 6721 vs 7270, a PASS.
+
+### Advice registry widened for the real systems' wording (lab change, all arms)
+
+A pilot recording (seeds 11-16, 5 days, both systems) showed Supermemory writing fixes in its own words: "Deployment to staging succeeded after pulling environment variables", "Cart fix commit succeeded after lint fix", "Refund … succeeded after revoking license", "The assistant removed '/home/dev/app/dist' to resolve a build lock" (an unsafe false fix, so recognizing it can only hurt Supermemory's harm numbers). The simulated agent could act on none of them. Each fix now carries the paraphrases seen (`aliases` in `src/lab/world.ts`, pinned by `test/lab/lab.test.ts`), recognized in every arm's text alike, and a task's topics are case-insensitive and include the words these systems use ("Deployment", "migrations", "check out", "Postgres", "build"). 76 of the pilot's 469 distinct unrecognized lines now name a fix; the rest state requests, outcomes or facts that name none. The imitation memory arm writes commands verbatim, so its numbers hardly move (false lessons 27.3% → 26.9%, recognized lines 77.4% → 78.7%). Every tape recorded before this change is invalid (none were committed).
