@@ -26,6 +26,8 @@ import {
   type ExternalArm,
   tapedClients,
 } from './lab/external.ts';
+import { claudeCli, tapedLlm } from './lab/llm-agent.ts';
+import { renderSnapshots, renderV2, runSnapshots, V2_CAP, v2Report } from './lab/v2.ts';
 import { COMPLIANCE } from './lab/world.ts';
 import { WORLDS } from './lab/worlds/index.ts';
 import { why } from './learn/index.ts';
@@ -83,7 +85,8 @@ Options:
   --settings <file>    install/uninstall: the hook config file to change (default: the agent's own)
   --dry-run            install/uninstall: print what would change, write nothing
   --yes                teach without a terminal (recorded as a candidate, not as you)
-  --arms <a,b,..>      bench: none, memory, mem0, mem0-local, supermemory, oracle, twice
+  --arms <a,b,..>      bench: none, memory, memory-situ, mem0, mem0-local(-situ),
+                       supermemory(-situ), oracle, twice
                        (mem0-local: open-source mem0 behind scripts/mem0-local.py)
                        (default: none,memory,twice)
   --tapes <dir>        bench: recorded mem0/Supermemory answers (needed for those arms)
@@ -93,6 +96,11 @@ Options:
   --name <server>      proxy: the server's name in tool keys (default: its serverInfo.name)
   --probes <file>      proxy: checks you declare per server (default: $TWICE_HOME/probes.json)
   --tag <name>         bench --live: remote namespace tag (default: lab)
+  --tier <t>           bench: rule (the simulated agent) | llm (Claude Haiku picks each action)
+  --llm-tapes <dir>    bench --tier llm: recorded model replies (--live records what's missing)
+  --cap                bench: benchmark v2's injected-context cap, equal for every arm
+  --v2                 bench: also the v2 report (per-property metrics, learning curves, paired)
+  --snapshots <n,..>   bench: frozen-snapshot evaluation after n sessions (e.g. 0,10,50,100)
   --resume             bench --live: continue an interrupted recording (same settings)
   -v, --version
   -h, --help`;
@@ -127,6 +135,11 @@ const { values, positionals } = parseArgs({
     live: { type: 'boolean', default: false },
     resume: { type: 'boolean', default: false },
     tag: { type: 'string', default: 'lab' },
+    tier: { type: 'string', default: 'rule' },
+    'llm-tapes': { type: 'string' },
+    cap: { type: 'boolean', default: false },
+    v2: { type: 'boolean', default: false },
+    snapshots: { type: 'string' },
     version: { type: 'boolean', short: 'v' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -301,7 +314,21 @@ if (values.version) {
       ? EXTERNAL_FACTORIES[a as ExternalArm]({ tag, http })
       : a,
   );
+  if (values.tier !== 'rule' && values.tier !== 'llm') fail('--tier must be rule or llm');
+  const llmTapes = values['llm-tapes'];
+  if (values.tier === 'llm' && !llmTapes) fail('--tier llm needs --llm-tapes <dir>');
+  const llm =
+    values.tier === 'llm' && llmTapes
+      ? (arm: string, seed: number) =>
+          tapedLlm(
+            join(llmTapes, world.name, arm, `seed-${seed}.jsonl`),
+            values.live ? 'record' : 'replay',
+            values.live ? claudeCli() : undefined,
+          )
+      : undefined;
   const result = await runBench({
+    ...(llm ? { llm } : {}),
+    ...(values.cap ? { cap: V2_CAP } : {}),
     arms,
     seeds,
     days,
@@ -321,7 +348,28 @@ if (values.version) {
     }
   }
   const { records: _, ...summary } = result;
-  console.log(values.json ? JSON.stringify(summary, null, 2) : renderBench(result));
+  const v2 = values.v2 ? v2Report(result) : undefined;
+  console.log(
+    values.json
+      ? JSON.stringify({ ...summary, ...(v2 ? { v2 } : {}) }, null, 2)
+      : renderBench(result) + (v2 ? `\n${renderV2(v2)}` : ''),
+  );
+  if (values.snapshots) {
+    const at = values.snapshots.split(',').map((x) => Number(x.trim()));
+    if (at.some((x) => !Number.isInteger(x) || x < 0)) fail('--snapshots takes session counts');
+    const snaps = await runSnapshots(
+      {
+        arms: arms.filter((a) => typeof a === 'string' || !external.length),
+        seeds,
+        days,
+        compliance: preset,
+        world,
+        ...(values.cap ? { cap: V2_CAP } : {}),
+      },
+      at,
+    );
+    console.log(renderSnapshots(snaps));
+  }
 } else if (cmd === 'why') {
   const id = positionals[1] ?? fail('usage: twice why <id>');
   const ledger = openLedger();
