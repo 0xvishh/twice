@@ -56,7 +56,7 @@ const PINNED_LLM: Record<string, Record<string, [number, number]>> = {
     none: [1.0881, 0],
     memory: [0.5161, 146.72],
     'memory-situ': [0.5323, 243.22],
-    twice: [0.3224, 27.48],
+    twice: [0.2368, 30.79],
   },
 };
 

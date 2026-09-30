@@ -856,3 +856,31 @@ False denies 1.2-3.4%; false lessons and harm unchanged (0, 0).
 ### P3-9: first attempts that failed another way are censored in the base rate too (dropped)
 
 P3-7 censors a first attempt that failed for another cause when learning an exposure. The same holds in principle for the base rate (a release that failed on the flag first could not show whether the dependency was down, so O1's rate is diluted by O2's failures). Dev seeds 101-110 × 30 days, via the proxy, no declared checks, paired against P3-7: support 0.675 → 0.657, −0.018 [−0.042, 0.006]; ops 0.611 → 0.599, −0.012 [−0.025, 0.002] (ties), with context tokens per task +6-8 and, in ops, tokens per successful task +57 [9, 105]. Coding world unchanged. No measurable gain: reverted, the exposure-only censoring kept.
+
+### Benchmark v2 merged: the LLM tier, memory + situational, the held-out studio world
+
+Phase 2's benchmark v2 (branch `claude/twice-bench-v2`) is merged. Its LLM-tier recording of the Twice arm (Claude Haiku picks each action; coding world, seeds 1-2 × 10 days, the v2 context cap) was made with pre-Phase-3 Twice, so after P3-1..7 the model sees different Twice output and the tape no longer replays. It was re-recorded incrementally (`--tier llm --llm-tapes lab-tapes-llm --arms twice --seeds 1,2 --days 10 --cap --live`: 24 new model replies; the tape was then pruned to the 236 replies a replay uses) and re-pinned in `test/lab/tapes.test.ts`. The other arms' tapes are unchanged.
+
+| LLM tier (Haiku), coding, seeds 1-2 × 10 days | none | memory | memory + situational | Twice before Phase 3 | **Twice now** |
+|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.088 | 0.516 | 0.532 | 0.322 | **0.237** |
+| Context tokens / task ↓ | 0 | 147 | 243 | 27.5 | 30.8 |
+
+With a real model choosing actions, Twice makes 2.2× fewer repeat mistakes than memory and than memory with situational delivery (the H0 control: the same memory, also retrieved by the pending action and by the error text), at an eighth of their context. Two seeds of one recording: indicative, not a verdict.
+
+**Held-out studio world** (rule tier, 3 seeds × 40 days, `--cap --v2`; no rule in Twice was written or tuned against it): Twice 0.82 repeat mistakes vs memory 1.05 and memory + situational 1.01 (paired win vs memory, 3/3 seeds); held-out variant failures 0.90 vs 1.28 / 1.21 (win); tokens per successful task 7003 vs 7648 / 7718 (win); context 56 vs 162 / 307. Losses: the A → B → A reversion (R1: 1.64 vs 0.77), and nothing moves the strategy families (every arm stays at the agents' own 23% cheap-strategy share): Twice learns from failures, and those tasks never fail.
+
+### P3-10: dormant instead of degraded when a condition goes away (dropped)
+
+**Hypothesis** (HYPOTHESES H5/H6): a lesson degraded because its condition looked gone (the absence rule), not because R failed, should stay *dormant*: silent up front, but its exact failure, if it comes back, still gets R and the in-session steer, and one recurrence cleared by R makes it the lesson it was (A → B → A in one session instead of a re-learning). Built and unit-tested on synthetic transcripts (the absence run, then the failure again: dormant → revalidating → active in one session; no retirement after 30 days). **Result:** identical numbers in every world measured (coding dev seeds; support and ops via the SDK at 30 days: every metric equal to the digit), and on the held-out studio world 0.824 → 0.820 overall with R1 unchanged at 1.64. Only verified lessons are degraded by absence (unverified ones just retract their up-front line and keep hinting), and none goes absent and comes back in these runs; R1's loss comes from somewhere else, which was not traced (the world is held out). Reverted: a mechanism no measurement needs is complexity.
+
+### Learning latency: sessions anywhere vs occurrences
+
+The latency metric counts sessions of the whole population from a condition's first occurrence to the first correct delivery *anywhere*. Memory's brief names a fix in every session of the workspace, whatever its task, and that counts; Twice speaks where the failure can occur. Measured both ways on the recorded seeds (1-3 × 15, replayed):
+
+| | memory | mem0-local | Supermemory | Twice |
+|---|---|---|---|---|
+| Sessions to the first correct delivery anywhere | 3.59 | 5.52 | 12.70 | 14.22 |
+| Occurrences until first help (mean; 1 = the next time it happens) | 1.04 | 1.07 | 1.45 | 1.22 |
+
+By occurrences Twice is within about a fifth of an occurrence of the memory systems (and ahead of Supermemory); on the dev seeds it helps at the next occurrence in 88 of 96 cases. The session count mostly measures how widely a system repeats a fix. **For the benchmark (Phase 2):** a relevance-aware latency (sessions or occurrences until the first help *in a session that meets the condition*) would measure learning speed without rewarding a brief sent to every session.
