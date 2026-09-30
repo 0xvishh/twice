@@ -1,0 +1,7 @@
+{
+  "world": "ops",
+  "seeds": [1, 2, 3],
+  "days": 15,
+  "compliance": "equal",
+  "tag": "ops"
+}

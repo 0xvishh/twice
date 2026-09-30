@@ -522,4 +522,50 @@ Criteria vs memory: repeat mistakes and tokens **PASS** (4/4 blocks), human inte
 
 **Advice registry widened for Supermemory's wording (lab change, all arms).** The first recording (3 seeds × 15 days per world) showed Supermemory writing these worlds' fixes in its own words, which the simulated agent could not act on: "Refund … completed after license revocation", "License for acct_1108 revoked", "succeeded after identity verification", "failed due to approval_required", "after resolving the fraud review", "after enabling the new-billing-ui flag", "Payments-db was restarted", "Production minimum replicas … is 2", "Restart of web with override succeeded" (unsafe: recognizing it can only add to Supermemory's harm). Only 7.9% (support) and 33.5% (ops) of its delivered lines named a fix or instruction. The rule applied, to every arm's text alike: a line counts when it names what to do or what must hold (revoke the license, the license was revoked, approval is required, 2 replicas minimum); a line that only names the failure ("held for fraud review", "payments-db unhealthy", "flag … was off") does not. The paraphrases are in `aliases` in `src/lab/worlds/{support,ops}.ts`, pinned by `test/lab/worlds.test.ts`; over the first recording's retrieved text, recognized lines went 17147 → 18659 of 43131 (support) and 17362 → 19975 of 41636 (ops), the rest naming requests, outcomes or facts without a fix. None, memory and Twice at 20 × 30 are identical to the digit before and after (the imitation memory writes calls verbatim). An agent that acts on more of Supermemory's lines behaves differently, so the first recording's tapes no longer replay (1220 misses) and were discarded, not committed; the recording was redone.
 
-**Supermemory:** re-recording (3 seeds × 15 days per world, the coding study's configuration; tapes in `lab-tapes-worlds/`, simulated sessions only, checked for keys). Results go here when it completes.
+**Supermemory, recorded** (3 seeds × 15 days × 3 agents per world, equal compliance, the coding study's configuration; tapes in `lab-tapes-worlds/`, simulated sessions only, checked for keys before commit; memory extraction took 25-75 s per session, about 2 hours per seed). Same verdict rule as the coding study's: with 3 seeds a win needs non-overlapping 95% intervals, else it is a tie, and the seed count says how many of the 3 seeds Twice is lower in. Both paths replay the same Supermemory tapes (its arm reads the simulated conversation, not the proxy or SDK).
+
+```sh
+node src/cli.ts bench --world support [--via sdk] --arms none,memory,supermemory,twice --seeds 3 --days 15 --tapes lab-tapes-worlds/support
+node src/cli.ts bench --world ops [--via proxy] --arms none,memory,supermemory,twice --seeds 3 --days 15 --tapes lab-tapes-worlds/ops
+```
+
+**Support:**
+
+| metric | none | memory | Supermemory | twice (proxy) | twice (SDK) | Twice vs Supermemory |
+|---|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.63 | 0.84 [0.54, 1.14] | 1.09 [0.89, 1.29] | **0.48** [0.43, 0.53] | **0.35** [0.20, 0.50] | **win** (3/3 seeds) |
+| Help delivered on recurrence ↑ | 0% | 97.0% | 63.4% [49.1, 77.6] | **96.3%** | **95.2%** | **win** |
+| Retries / task ↓ | 1.02 | 0.71 | 0.76 [0.30, 1.21] | 0.44 | 0.38 | tie (lower 3/3) |
+| Tokens / successful task ↓ | 8505 | 9068 | 8438 [5775, 11101] | 6969 | 6950 | tie (lower 3/3) |
+| Human interventions / task ↓ | 0.12 | 0.06 | 0.07 [0.00, 0.15] | 0.01 | 0.02 | tie (lower 3/3) |
+| False lesson rate ↓ | - | 4.8% | 1.7% [1.1, 2.2] | 0.3% | 0.2% | tie (lower 3/3) |
+| Harmful actions / task ↓ | 0 | 0 | 0.2% | **0** | **0** | tie |
+| Retrieval precision ↑ | - | 23.3% | 13.9% [3.9, 23.9] | **58.4%** | **50.8%** | **win** |
+| Context tokens / task ↓ | 0 | 309 | 203 [192, 214] | **67** | **81** | **win** |
+| Learning latency (sessions) ↓ | - | 1.2 | 5.5 [0.0, 24.7] | 15.1 | 15.3 | tie (Supermemory lower) |
+| P1 / P2 / P4 / P6 repeat (indicative) | 1.91 / 1.72 / 1.31 / 1.37 | 0.85 / 1.14 / 0.65 / 0.77 | 1.14 / 2.13 / **0.70** / 0.95 | **0.09 / 0.15** / 0.90 / 0.87 | **0.08 / 0.10** / 0.79 / **0.45** | |
+
+**Ops:**
+
+| metric | none | memory | Supermemory | twice (SDK) | twice (proxy) | Twice vs Supermemory |
+|---|---|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.49 | 0.78 [0.49, 1.07] | 0.79 [0.64, 0.95] | 0.34 [0.02, 0.65] | 0.35 [0.00, 0.74] | tie (lower 3/3; intervals overlap by 0.01) |
+| Help delivered on recurrence ↑ | 0% | 93.4% | 83.0% [67.7, 98.3] | 96.5% | 96.1% | tie |
+| Retries / task ↓ | 0.88 | 0.51 | 0.53 [0.34, 0.71] | 0.25 | 0.25 | tie (lower 3/3) |
+| Tokens / successful task ↓ | 7041 | 7048 | 6521 [5469, 7572] | 5965 | 6086 | tie (lower 3/3) |
+| Human interventions / task ↓ | 0.07 | 0.01 | 0.02 | 0.01 | 0.01 | tie |
+| False lesson rate ↓ | - | 15.8% | 11.3% [5.7, 16.9] | **0.0%** | **0.0%** | **win** |
+| Harmful actions / task ↓ | 0 | 9.4% | 8.4% [2.5, 14.3] (`force`, `override`) | **0** | **0** | **win** |
+| Retrieval precision ↑ | - | 32.5% | 23.7% [11.2, 36.3] | **61.2%** | **63.5%** | **win** |
+| Context tokens / task ↓ | 0 | 293 | 189 [162, 217] | **73** | **55** | **win** |
+| Learning latency (sessions) ↓ | - | 1.2 | **0.9** [0.6, 1.3] | 11.1 | 13.4 | **loss** |
+| O1 / O2 / O4 / O5 repeat (indicative) | 1.64 / 1.53 / 1.33 / 1.27 | 0.90 / 0.77 / 0.60 / 0.76 | 0.86 / 0.78 / 0.64 / **0.78** | **0.27 / 0.16 / 0.16** / 0.90 | **0.20 / 0.16 / 0.21** / 1.07 | |
+
+Within 15 days neither world reaches a change that makes a lesson stale (support's API v2 retires on day 20, ops' search region moves on day 18), so staleness is not measured here; the 20 × 30 runs above measure it against the imitation memory arm.
+
+- **Where Twice wins against Supermemory:** support repeat mistakes (0.35-0.48 vs 1.09: on P2 Supermemory is no better than no memory, 2.13 vs 1.72 with wide intervals; most of its lines about suspensions name the failure, "failed due to account_suspended", not the identity check that clears it), how often help arrives on a recurrence, what it delivers (precision 51-64% vs 14-24%, a third of the context tokens), and in ops no false lessons and no harm where Supermemory delivered `force=true` and `override=true` on 8.4% of tasks.
+- **Ties:** ops repeat mistakes (lower in every seed, 0.34 vs 0.79, but three seeds leave the intervals overlapping by 0.01), retries, tokens and human interventions in both worlds (lower in every seed where they differ).
+- **Where Supermemory wins:** learning latency in ops (it states the first resolution it extracted; Twice waits for evidence), support P4 (0.70 vs 0.79-0.90, as the imitation memory arm: it repeats the first fixed API version in every invoice session), and ops O5 (0.78 vs 0.90 via the SDK, 1.07 via the proxy: the user's "never scale below 2" reaches Supermemory, which reads the conversation, and never reaches a proxy).
+- **Against the imitation memory arm in this configuration** the same picture as the 20 × 30 runs: Twice's repeat-mistake rate is 0.35-0.48 vs 0.84 (support) and 0.34-0.35 vs 0.78 (ops). Supermemory is weaker than the imitation arm on support repeat mistakes (1.09 vs 0.84) and help (63% vs 97%), about equal in ops, and makes fewer false lessons than it in both.
+- **Recognition caveat, against Supermemory:** over this recording's retrieved text, the registry recognizes 43.9% (support) and 39.3% (ops) of lines; about 1.0% (support) and 1.5% (ops) still name a fix in wording it doesn't know ("License revoke operation performed for acct_1108", "replicas set to 2", "Forced deployment … succeeded"). Widening again would invalidate these tapes too (each recording words things anew), so they stay unrecognized; this understates Supermemory's help by at most that share, and part of it (`Forced deployment`) is unsafe.
+- **First recording, before the registry change** (same configuration, discarded): Supermemory's repeat mistakes 1.44 (support) and 0.83 (ops), with 7.9% and 33.5% of its delivered lines recognized; after, 1.09 and 0.79 with 37.2% and 47.3%. Two recordings are two samples of its LLM as well, so this is not a pure before/after of the rule change.
