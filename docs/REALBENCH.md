@@ -178,3 +178,17 @@ Nothing about the SWE-bench issue itself is shown.
 - **Cost is confounded here, so use tokens.** Concurrent arms share Anthropic's prompt cache, and whichever arm reaches a prompt first pays for cache creation. That is why `twice-off` shows as cheaper than `none` with the same tokens.
 
 **Reading.** Sonnet 5.5 goes almost straight to the fix on these issues: about 2 tool calls before the first edit. The easy Verified streams are saturated, and probably memorized, so they cannot show learning for any arm. Hence the harder stream `swe-django-hard`: django's Verified tasks annotated "1-4 hours", every version, in filing order.
+
+### `swe-django-hard` (Sonnet 5.5, chronological, `none` and `twice` run two at a time)
+
+A first run of this stream hit Claude Code's session limit mid-stream: 6-9 tasks per arm returned "You've hit your session limit" and were recorded as unresolved. That run is discarded (kept under `$RB_DATA/invalid/`). The harness now stops on a limit and never records the task.
+
+| run | n | resolved | tool calls | explore before edit | tokens (M) | wall s | repeated failures |
+|---|---|---|---|---|---|---|---|
+| none | 15 | 73.3% | 4.9 | 4.1 | 0.11 | 27 | 0.13 |
+| twice | 15 | 73.3% | 5.0 | 4.1 | 0.11 | 28 | 0.07 |
+
+- **Learning curve:** `none` resolves 2/5, 4/5 and 5/5 across the three windows; `twice` resolves 3/5, 4/5 and 4/5.
+- **Paired:** twice − none, resolved +0 [−0.2, +0.2], with every interval including 0.
+- **Twice delivered nothing again** (0 hook characters). "1-4 hours" for a human is still about 5 tool calls for Sonnet 5.5, with almost no failed calls to learn from.
+- The memory arms on this stream follow Terminal-Bench, under the one-or-two-arms-at-a-time rule.
