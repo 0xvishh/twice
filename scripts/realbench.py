@@ -803,7 +803,11 @@ def cmd_tb(o):
         if o.arm in ("none", "twice-off"):
             evaluate("eval1", None)
         else:
-            evaluate("eval1", learn("learn1", T1))
+            snap = learn("learn1", T1)
+            if o.learn_only:  # look at what the arm learned before paying for the evaluation; rerun to continue
+                log(f"learned on T1; store {snap}")
+                return
+            evaluate("eval1", snap)
             arm.thaw()
             evaluate("eval2", learn("learn2", T2))
     finally:
@@ -913,6 +917,7 @@ def main():
     t.add_argument("--model", choices=MODELS, default="sonnet")
     t.add_argument("--twice")
     t.add_argument("--core", choices=("v1", "v2"), help="the learning core the hooks use (a build that has `install --core`)")
+    t.add_argument("--learn-only", action="store_true", help="stop after the first learning phase")
     t.add_argument("--trials", type=int, default=2)
     t.add_argument("--parallel", type=int, default=3)
     t.add_argument("--max-turns", type=int, default=150)
