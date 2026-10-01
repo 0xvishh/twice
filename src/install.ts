@@ -28,6 +28,7 @@ const TWICE_COMMAND =
   /--disable-warning=ExperimentalWarning\s+(?:"[^"]*|\S*)hook\.mjs"?\s+hook\s+[A-Za-z]+(?:\s+(?:codex|gemini))?(?:\s+2>\/dev\/null\s+\|\|\s+true)?\s*$/;
 
 type Json = Record<string, unknown>;
+export type Core = 'v1' | 'v2';
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 export function defaultSettingsPath(agent: HookRuntime = 'claude-code'): string {
@@ -69,9 +70,12 @@ export function commandFor(
   hook = hookPath(),
   node = stableNode(),
   agent: HookRuntime = 'claude-code',
+  core: Core = 'v1',
 ): string {
   const rt = agent === 'claude-code' ? '' : ` ${agent}`;
-  return `${quote(node)} --disable-warning=ExperimentalWarning ${quote(hook)} hook ${event}${rt} 2>/dev/null || true`;
+  // the learning core rides in the command, so it holds wherever the settings file goes
+  const env = core === 'v2' ? 'TWICE_CORE=v2 ' : '';
+  return `${env}${quote(node)} --disable-warning=ExperimentalWarning ${quote(hook)} hook ${event}${rt} 2>/dev/null || true`;
 }
 
 /** One hook group in the agent's own shape (timeouts: seconds, Gemini milliseconds). */
@@ -128,6 +132,7 @@ export function plan(
   mode: 'install' | 'uninstall',
   hook = hookPath(),
   agent: HookRuntime = 'claude-code',
+  core: Core = 'v1',
 ): Plan {
   // A symlinked settings file (stow, chezmoi) is changed at its target; the link stays.
   const path = existsSync(given) ? realpathSync(given) : given;
@@ -146,7 +151,7 @@ export function plan(
   if (mode === 'install') {
     const hooks: Json = isObj(next.hooks) ? { ...next.hooks } : {};
     for (const event of NATIVE_EVENTS[agent]) {
-      const command = commandFor(event, hook, process.execPath, agent);
+      const command = commandFor(event, hook, process.execPath, agent, core);
       const groups = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
       hooks[event] = [...groups, groupFor(agent, event, command)];
       changes.push({ event, action: 'add', command });
@@ -182,14 +187,22 @@ export function apply(p: Plan, stamp: string): string | undefined {
 /** The CLI's install / uninstall: prints exactly what changed and how to undo it. */
 export function installCommand(
   mode: 'install' | 'uninstall',
-  opts: { settings?: string; dryRun?: boolean; now?: string; hook?: string; agent?: HookRuntime },
+  opts: {
+    settings?: string;
+    dryRun?: boolean;
+    now?: string;
+    hook?: string;
+    agent?: HookRuntime;
+    /** The learning core the hooks speak with (docs/research/V2_CORE.md); default v1. */
+    core?: Core;
+  },
 ): string {
   const hook = opts.hook ?? hookPath();
   const agent = opts.agent ?? 'claude-code';
   if (mode === 'install' && !existsSync(hook)) {
     throw new Error(`${hook} is missing: run \`pnpm build\` first, then \`twice install\` again`);
   }
-  const p = plan(opts.settings ?? defaultSettingsPath(agent), mode, hook, agent);
+  const p = plan(opts.settings ?? defaultSettingsPath(agent), mode, hook, agent, opts.core);
   const { path } = p;
   const lines = p.changes.map(
     (c) => `  ${c.action === 'add' ? '+' : '-'} hooks.${c.event}: ${c.command}`,

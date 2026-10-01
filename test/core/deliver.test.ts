@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { stepOf } from '../../src/core/compile.ts';
+import { stepsOf } from '../../src/core/compile.ts';
 import {
   type Card,
   cardsOf,
@@ -32,7 +32,7 @@ const explore = (mod: string): Act[] => [
   { sh: `cd tests && python runtests.py ${mod} --settings=test_sqlite`, out: 'Ran 12 tests OK' },
 ];
 const live = (tool: string, input: Record<string, unknown>) =>
-  stepOf(tool, callFeatures(tool, input), input);
+  stepsOf(tool, callFeatures(tool, input), input).at(-1) as ReturnType<typeof stepsOf>[number];
 
 test('L3: after one exploring session, the next session starts with the procedure', () => {
   const { shown } = indexCards(cardsOf(sess('s1', explore('admin_views'))));

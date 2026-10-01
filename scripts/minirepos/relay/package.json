@@ -1,0 +1,9 @@
+{
+  "name": "relay",
+  "version": "0.3.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "stub": "node scripts/stub.js"
+  }
+}

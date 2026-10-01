@@ -112,6 +112,9 @@ export interface Features {
   /** tool_result, failed: the numbers of the raw error line (`>=20`, `:5432`), which normalized
    * text masks; they tell apart two regimes of one error (V2_CORE §5.4). */
   errNums?: string[];
+  /** tool_result: the output shows a test run's summary (`Ran 12 tests`, `# pass 10`, `3 passed`):
+   * a runner's goal is reached when the tests ran, whatever they reported. */
+  testsRan?: boolean;
   /** tool_result: digest stream of the output (text.tokenStream); for read-suggested checks. */
   textTokens?: string;
   /** user_message: digested content tokens (text.contentTokens); for human-instructed checks. */

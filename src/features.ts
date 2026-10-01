@@ -423,6 +423,9 @@ function shellCause(
 export const TEST_RUNNER =
   /\b(?:(?:pnpm|npm|yarn|bun)(?: run)? test|vitest|jest|pytest|go test|cargo test|node --test)\b/;
 const TEST_FAILED = /\d+ (?:failed|failing)|\bFAIL\b|failures?:/i;
+/** A test runner's summary line (unittest, node:test/TAP, pytest, jest/vitest, go, cargo). */
+const TESTS_RAN =
+  /^Ran [1-9]\d* tests? in |^# tests [1-9]\d*|\b\d+ (?:passed|failed)\b.* in [\d.]+m?s|^Tests?:? +\d+ (?:passed|failed)|^(?:ok|FAIL)\s+\S+\s+[\d.]+s$|^test result: (?:ok|FAILED)\./m;
 /**
  * Features of a tool result. `call` is the matching call's features (undefined when the call was
  * never seen); they are copied onto the result so derivation can read one row.
@@ -448,6 +451,7 @@ export function resultFeatures(
       f.testFailed = TEST_FAILED.test(redacted);
     }
   }
+  if (outcome !== 'censored' && TESTS_RAN.test(redacted)) f.testsRan = true;
   if (outcome !== 'censored') {
     const stream = tokenStream(redacted);
     if (stream) f.textTokens = stream;

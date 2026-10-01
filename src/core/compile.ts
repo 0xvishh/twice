@@ -7,11 +7,12 @@ import { h } from '../experience/index.ts';
 import { TEST_RUNNER } from '../features.ts';
 import { SKIPS_CHECK } from '../learn/strategy.ts';
 import { tokenDiff } from '../text.ts';
-import { goalOf, readOnlyOf, rendered, type Step, type Trace } from './trace.ts';
+import { goalOf, type Step, type Trace, tracesOf } from './trace.ts';
 
 /** A goal by kind: a check that verifies work (tests, build, lint, typecheck). Generic tool
  * vocabulary, not per benchmark; any other call is a goal only once it failed and then passed. */
-const VERIFIER = /\b(?:test|tests|runtests|spec|check|lint|build|typecheck|tsc|compile|tox|nox)\b/;
+const VERIFIER =
+  /\b(?:test|tests|runtests|unittest|spec|check|lint|build|typecheck|tsc|compile|tox|nox)\b/;
 export const isVerifier = (goal: string): boolean => VERIFIER.test(goal) || TEST_RUNNER.test(goal);
 
 const API = /:\/\//;
@@ -85,22 +86,36 @@ export const keyOf = (s: Pick<Step, 'goal' | 'cmdNorm'>): string => {
     .sort();
   return [s.goal, ...new Set(flags)].join(' ');
 };
-/** A live call (a hook's tool input) as the core sees a step. */
-export function stepOf(
+/** A live call (a hook's tool input) as the core sees it: its steps, as a transcript would give
+ * them (a shell call is the parts it chains). */
+export function stepsOf(
   tool: string,
   f: Features,
   input: unknown,
-): { goal: string; key: string; cmdNorm: string; readOnly: boolean } {
-  const toolClass = f.toolClass ?? '';
-  const cmdNorm = f.cmdNorm ?? '';
-  const goal = goalOf(toolClass, f.actionKey ?? '', cmdNorm);
-  const cmd = rendered(tool, toolClass, input);
-  return {
-    goal,
-    key: keyOf({ goal, cmdNorm }),
-    cmdNorm,
-    readOnly: readOnlyOf(toolClass, tool, cmd),
-  };
+): { goal: string; key: string; cmdNorm: string; readOnly: boolean }[] {
+  const [t] = tracesOf([
+    {
+      id: 'live:call',
+      ts: '1970-01-01T00:00:00.000Z',
+      sessionId: 'live',
+      stream: 'main',
+      runtime: 'cli',
+      channel: 'cli-tty',
+      actor: 'agent',
+      kind: 'tool_call',
+      provenance: 'agent-action',
+      sidechain: false,
+      features: { ...f, tool },
+      featVer: 0,
+      payload: { input },
+    },
+  ]);
+  return (t?.steps ?? []).map((s) => ({
+    goal: s.goal,
+    key: keyOf(s),
+    cmdNorm: s.cmdNorm,
+    readOnly: s.readOnly,
+  }));
 }
 
 const form = (s: Step): StepForm => ({ cmd: s.cmd, cmdNorm: s.cmdNorm, key: keyOf(s) });
@@ -123,10 +138,12 @@ const safetyBar = (s: Step) => s.unsafe || s.cmdNorm.split(/\s+/).some((t) => SK
 
 /**
  * The backward slice (V2_CORE §4.2) of window [from, to] where `to` passed. Kept: a mutating step
- * after a failure of the goal (repair), or one whose effect or output a kept step used (a file it
- * wrote that a kept step runs or names; a token that first appeared in its output). Read-only
- * steps are never kept (their answer is already in the later step's text); those that fed a kept
- * step are the episode's sources.
+ * after a failure of the goal (repair); one whose effect or output a kept step used (a file it
+ * wrote that a kept step runs or names; a token that first appeared in its output); or one the
+ * agent learned from a read in an earlier call (a token that first appeared in that read's output:
+ * a documented prerequisite, `python tools/build_grammar.py` from CONTRIBUTING). Read-only steps
+ * are never kept (their answer is already in the later step's text); those that fed or taught a
+ * kept step are the episode's sources.
  */
 export function slice(
   steps: Step[],
@@ -151,6 +168,19 @@ export function slice(
   const kept: Step[] = [goal];
   const sources: Step[] = [];
   const uses = new Set<string>([...goal.flowIn, ...goal.runs]);
+  const callOf = (s: Step) => s.id.replace(/#\d+$/, '');
+  // what each earlier read taught: output tokens no input before it had
+  const taught = (i: number): Map<string, Step> => {
+    const m = new Map<string, Step>();
+    const call = callOf(steps[i] as Step);
+    for (let j = from; j < i; j++) {
+      const r = steps[j] as Step;
+      if (!r.readOnly || r.outcome !== 'ok' || callOf(r) === call) continue;
+      const prior = seenBefore(j);
+      for (const t of r.flowOut) if (!prior.has(t) && !m.has(t)) m.set(t, r);
+    }
+    return m;
+  };
   for (let i = to - 1; i >= from; i--) {
     const s = steps[i] as Step;
     if (s.goal === target || s.goal === goal.goal || safetyBar(s)) continue;
@@ -158,11 +188,14 @@ export function slice(
     const fed =
       s.writes.some((w) => uses.has(w)) || s.flowOut.some((t) => uses.has(t) && !prior.has(t));
     if (s.readOnly) {
-      if (fed && s.outcome === 'ok') sources.unshift(s);
+      if (fed && s.outcome === 'ok' && !sources.includes(s)) sources.unshift(s);
       continue;
     }
     if (!usable(s)) continue;
-    if ((firstFail >= 0 && i > firstFail) || fed) {
+    const from_ = taught(i);
+    const teacher = s.flowIn.map((t) => from_.get(t)).find(Boolean);
+    if ((firstFail >= 0 && i > firstFail) || fed || teacher) {
+      if (teacher && !sources.includes(teacher)) sources.unshift(teacher);
       if (keyOf(s) !== keyOf(kept[0] as Step)) kept.unshift(s); // a repeat counts once
       for (const t of [...s.flowIn, ...s.runs]) uses.add(t);
     }

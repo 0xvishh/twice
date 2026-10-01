@@ -82,6 +82,7 @@ Options:
   --compliance <c>     bench: equal | realistic (default: equal)
   --steer <p>          bench: override how often agents follow a deny (preset: 0.95)
   --agent <a>          install/uninstall: claude-code (default), codex or gemini
+  --core <c>           install: the learning core the hooks use: v1 (default) or v2 (playbooks)
   --settings <file>    install/uninstall: the hook config file to change (default: the agent's own)
   --dry-run            install/uninstall: print what would change, write nothing
   --yes                teach without a terminal (recorded as a candidate, not as you)
@@ -121,6 +122,7 @@ const { values, positionals } = parseArgs({
     steer: { type: 'string' },
     settings: { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
+    core: { type: 'string', default: 'v1' },
     global: { type: 'boolean', default: false },
     state: { type: 'string' },
     all: { type: 'boolean', default: false },
@@ -219,6 +221,10 @@ if (values.version) {
     console.log(
       installCommand(cmd, {
         dryRun: values['dry-run'],
+        core:
+          values.core === 'v1' || values.core === 'v2'
+            ? values.core
+            : fail('--core must be v1 or v2'),
         agent: ['claude-code', 'codex', 'gemini'].includes(values.agent)
           ? (values.agent as 'claude-code' | 'codex' | 'gemini')
           : fail('--agent must be claude-code, codex or gemini'),

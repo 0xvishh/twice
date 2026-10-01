@@ -1,0 +1,3 @@
+VAR \{\{\s*(\w+)\s*\}\}
+IF \{%\s*if\s+(\w+)\s*%\}
+ENDIF \{%\s*endif\s*%\}

@@ -21,7 +21,7 @@ import {
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { workspaceOf } from '../adapters/claude-code.ts';
-import { sigOf, stepOf } from '../core/compile.ts';
+import { sigOf, stepsOf } from '../core/compile.ts';
 import {
   type Card,
   cardLine,
@@ -393,11 +393,16 @@ function handleV2(c: Ctx, event: string): HookOutput | undefined {
     case 'PreToolUse': {
       const call = callOf(c);
       if (!call) return undefined;
-      const s = stepOf(call.tool, call.features, call.toolInput);
-      // validate (as v1, LEARNING_MODEL §7): a verified recovery of this goal whose cause a probe
-      // sees right now denies the call and names its fix; never read-suggested, never twice
-      for (const card of validateCards(cards, s.goal)) {
-        if (said.has(card.id)) continue;
+      const parts = stepsOf(call.tool, call.features, call.toolInput);
+      // validate (as v1, LEARNING_MODEL §7): a verified recovery of a goal this call runs whose
+      // cause a probe sees right now denies the call and names its fix; never read-suggested,
+      // never twice
+      // once per goal and session: the best card, and none once any of them has acted (its probe
+      // answer is kept for the session, so a second deny would come after the fix)
+      for (const s of parts) {
+        const pool = validateCards(cards, s.goal);
+        const card = pool[0];
+        if (!card || pool.some((x) => said.has(x.id))) continue;
         const [causeClass = '', causeDetail = ''] = (card.sig ?? '').split('|');
         const p = probeFor(
           { actionKey: call.features.actionKey ?? '', causeClass, causeDetail },
@@ -416,7 +421,8 @@ function handleV2(c: Ctx, event: string): HookOutput | undefined {
         });
         if (!held) return deny(line);
       }
-      return context('PreToolUse', say('pre_action', playbooks(preActionCards(cards, s))));
+      const pre = parts.flatMap((s) => preActionCards(cards, s));
+      return context('PreToolUse', say('pre_action', playbooks([...new Set(pre)])));
     }
     case 'PostToolUseFailure': {
       if (c.input.is_interrupt === true) return undefined;
@@ -424,7 +430,9 @@ function handleV2(c: Ctx, event: string): HookOutput | undefined {
       if (!call) return undefined;
       const f = resultFeatures(call.features, str(c.input.error), true, str(c.input.cwd));
       if (f.outcome !== 'fail') return undefined;
-      const s = stepOf(call.tool, call.features, call.toolInput);
+      // the failure is the call's last part (which part failed is unknown)
+      const s = stepsOf(call.tool, call.features, call.toolInput).at(-1);
+      if (!s) return undefined;
       const failure = {
         goal: s.goal,
         sig: sigOf({

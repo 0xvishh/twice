@@ -3,10 +3,17 @@
 // render a playbook's steps. Deterministic: derivation order is (lts, event id).
 
 import type { Event } from '../events.ts';
-import { shellKind } from '../experience/shell.ts';
-import { unwrapShell } from '../features.ts';
+import { fileEffects, isUnsafeCommand, shellKind } from '../experience/shell.ts';
+import { TEST_RUNNER, unwrapShell } from '../features.ts';
 import { READS } from '../learn/checks.ts';
-import { commandTokens, normalize, redactSecrets } from '../text.ts';
+import {
+  commandKey,
+  commandTokens,
+  digest,
+  flowTokens,
+  normalize,
+  redactSecrets,
+} from '../text.ts';
 
 export interface Step {
   /** The call's event id. */
@@ -73,18 +80,85 @@ const URL_TOKEN = /^[a-z][a-z\d+.-]*:\/\//i;
 /** A first positional that dispatches to the real target (`npm run build`, `docker compose up`). */
 const DISPATCH = new Set(['run', 'exec', 'run-script', 'x', 'compose', 'workspace']);
 
+/** A test file or directory a runner is pointed at: the run's target, not its identity. */
+const TEST_PATH =
+  /(?:^|\/)(?:tests?|specs?|checks?|__tests__)\/|[._-](?:test|spec)\.[a-z]+$|(?:^|\/)(?:test_|t_|check_)\w*\.py$|::/;
+
 /** Goal identity of a call (V2_CORE §3): program plus its first positional (two for a
  * dispatcher), or program plus the URL. Finer than the action key, so `curl …/v1/orders` and
- * `curl …/v1/rates` are different goals (LOSSES T2). */
+ * `curl …/v1/users` are different goals (LOSSES T2); a test file a runner is given is a slot, so
+ * `node --test test/a.test.js` and `… test/b.test.js` are one goal. */
 export function goalOf(toolClass: string, actionKey: string, cmdNorm: string): string {
   if (toolClass !== 'shell') return actionKey;
   const toks = commandTokens(cmdNorm);
   const prog = (toks[0] ?? '').split('/').pop() ?? '';
   const url = toks.find((t) => URL_TOKEN.test(t));
   if (url) return `${prog} ${url.replace(/[?#].*$/, '')}`;
-  const pos = toks.slice(1).filter((t) => !t.startsWith('-'));
+  const pos = toks.slice(1).filter((t) => !t.startsWith('-') && !TEST_PATH.test(t));
   const head = pos[0] && DISPATCH.has(pos[0]) ? pos.slice(0, 2) : pos.slice(0, 1);
-  return [prog, ...head].join(' ');
+  // a runner given only test paths is the runner and its mode flag (`node --test`)
+  const mode = !head.length
+    ? toks
+        .slice(1)
+        .filter((t) => /^--?[a-z]/.test(t))
+        .slice(0, 1)
+    : [];
+  return [prog, ...head, ...mode].join(' ');
+}
+
+/** Top-level parts of a shell command: split on `;`, `&&`, `||` and newlines outside quotes and
+ * parentheses; a pipeline stays one part. */
+export function splitShell(cmd: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let quote = '';
+  let depth = 0;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i] as string;
+    const two = cmd.slice(i, i + 2);
+    if (quote) {
+      if (c === quote) quote = '';
+      else if (c === '\\' && quote === '"') cur += cmd[i++] ?? '';
+      cur += c;
+      continue;
+    }
+    if (c === "'" || c === '"') quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    if (!depth && (two === '&&' || two === '||')) {
+      out.push(cur);
+      cur = '';
+      i++;
+      continue;
+    }
+    if (!depth && (c === ';' || c === '\n')) {
+      out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
+/** Pipe stages that only filter what a command printed: dropped from the step a playbook says. */
+const FILTER = /^(?:tail|head|grep|egrep|rg|sort|uniq|wc|cat|less|more|tee|cut|awk|sed|jq)\b/;
+
+/** One part as a playbook would say it: outer parentheses and a trailing `&` off (background is
+ * kept as `&`), output filters and redirects to /dev/null dropped. */
+export function shapePart(part: string): { cmd: string; background: boolean } {
+  let p = part.trim();
+  while (p.startsWith('(') && p.endsWith(')')) p = p.slice(1, -1).trim();
+  const background = /(?<!&)&$/.test(p);
+  if (background) p = p.slice(0, -1).trim();
+  const stages = p.split(/(?<!\|)\|(?!\|)/).map((x) => x.trim());
+  while (stages.length > 1 && FILTER.test(stages.at(-1) ?? '')) stages.pop();
+  const cmd = stages
+    .join(' | ')
+    .replace(/\s*\d?>\s*\/dev\/null|\s*2>&1/g, '')
+    .trim();
+  return { cmd, background };
 }
 
 export function readOnlyOf(toolClass: string, tool: string, cmd: string): boolean {
@@ -99,6 +173,79 @@ export function rendered(tool: string, toolClass: string, input: unknown): strin
   if (!isObj(input)) return tool;
   if (toolClass === 'shell') return unwrapShell(redactSecrets(String(input.command ?? '')));
   return redactSecrets(`${tool} ${JSON.stringify(input)}`).slice(0, 400);
+}
+
+type CallPart = Omit<
+  Step,
+  | 'id'
+  | 'ord'
+  | 'actionKey'
+  | 'cmd'
+  | 'cmdNorm'
+  | 'goal'
+  | 'outcome'
+  | 'readOnly'
+  | 'unsafe'
+  | 'flowIn'
+  | 'writes'
+  | 'runs'
+>;
+const digests = (xs: string[]) => [...new Set(xs)].map((x) => digest(x));
+
+/**
+ * A shell call as the steps it chains (`cd x; cat README; make; make test | tail`): real agents
+ * put a whole exploration and its run in one call. A relative `cd` goes with the step after it;
+ * the call's outcome is every part's when it passed, only the last part's when it failed (which
+ * part failed is unknown); a test runner whose output shows the tests ran reached its goal,
+ * whatever they reported. A call that is unsafe as a whole makes every part that does something
+ * unsafe (a part alone can hide it: `echo … > a.sh; bash a.sh`).
+ */
+function partsOf(
+  id: string,
+  cmd: string,
+  outcome: string | null,
+  testsRan: boolean,
+  unsafe: boolean,
+  call: CallPart,
+  ord: number,
+): Step[] {
+  const out: Step[] = [];
+  let cd = '';
+  const parts = splitShell(cmd);
+  for (const [i, part] of parts.entries()) {
+    const { cmd: shaped, background } = shapePart(part);
+    if (!shaped) continue;
+    if (/^cd\s+\S+$/.test(shaped)) {
+      const dir = shaped.slice(3).trim();
+      cd = dir.startsWith('/') ? '' : `cd ${dir} && `; // ponytail: an absolute cd is the workspace
+      continue;
+    }
+    const text = `${cd}${shaped}${background ? ' &' : ''}`;
+    const cmdNorm = normalize(text, 200);
+    const actionKey = `shell:${commandKey(shaped)}`;
+    const goal = goalOf('shell', actionKey, cmdNorm);
+    const readOnly = shellKind(shaped) !== 'mutating';
+    const last = i === parts.length - 1;
+    const runner = TEST_RUNNER.test(shaped) || /\b(?:runtests|unittest)\b/.test(shaped);
+    const effects = fileEffects(shaped);
+    out.push({
+      ...call,
+      id: `${id}#${i}`,
+      ord: ord + out.length,
+      actionKey,
+      cmd: text,
+      cmdNorm,
+      goal,
+      outcome:
+        runner && testsRan ? 'ok' : outcome === 'ok' ? 'ok' : outcome && last ? outcome : null,
+      readOnly,
+      unsafe: isUnsafeCommand(shaped) || (unsafe && !readOnly),
+      flowIn: flowTokens(text, 60),
+      writes: digests(effects.writes),
+      runs: digests(effects.runs),
+    });
+  }
+  return out;
 }
 
 /** Traces of every session in `events` (any order, any workspaces). */
@@ -161,32 +308,50 @@ export function tracesOf(events: Event[]): Trace[] {
         const tool = str(f.tool) ?? actionKey;
         const cmd = rendered(tool, toolClass, isObj(e.payload) ? e.payload.input : null);
         const cmdNorm = str(f.cmdNorm) ?? normalize(cmd, 200);
-        steps.push({
-          id: e.id,
+        const call = {
           session,
           lts: ltsOf(e),
           end: r ? ltsOf(r) : ltsOf(e),
-          ord: steps.length,
           tool,
           toolClass,
-          actionKey,
-          cmd,
-          cmdNorm,
-          goal: goalOf(toolClass, actionKey, cmdNorm),
-          outcome: str(rf.outcome),
           causeClass: str(rf.causeClass),
           causeDetail: str(rf.causeDetail),
           errNorm: str(rf.errNorm),
           errNums: strs(rf.errNums),
-          readOnly: readOnlyOf(toolClass, tool, cmd),
           edit: toolClass === 'edit' || toolClass === 'write',
-          unsafe: f.unsafe === true,
           testFailed: rf.testFailed === true,
-          flowIn: strs(f.flowIn),
           flowOut: strs(rf.flowOut),
-          writes: strs(f.writes),
-          runs: strs(f.runs),
-        });
+        };
+        const outcome = str(rf.outcome);
+        if (toolClass !== 'shell') {
+          steps.push({
+            ...call,
+            id: e.id,
+            ord: steps.length,
+            actionKey,
+            cmd,
+            cmdNorm,
+            goal: goalOf(toolClass, actionKey, cmdNorm),
+            outcome,
+            readOnly: readOnlyOf(toolClass, tool, cmd),
+            unsafe: f.unsafe === true,
+            flowIn: strs(f.flowIn),
+            writes: strs(f.writes),
+            runs: strs(f.runs),
+          });
+          continue;
+        }
+        steps.push(
+          ...partsOf(
+            e.id,
+            cmd,
+            outcome,
+            rf.testsRan === true,
+            f.unsafe === true,
+            call,
+            steps.length,
+          ),
+        );
       }
     }
     let tokens = 0;

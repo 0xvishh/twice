@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { episodesOf, playbooksOf } from '../../src/core/compile.ts';
-import { goalOf, tracesOf } from '../../src/core/trace.ts';
+import { goalOf, shapePart, splitShell, tracesOf } from '../../src/core/trace.ts';
 import { saves, verify } from '../../src/core/verify.ts';
 import type { Event } from '../../src/events.ts';
 import { type Act, sess } from './build.ts';
@@ -184,4 +184,68 @@ test('verify: two followed failures in a row degrade; the next pass brings it ba
     )?.state;
   assert.equal(stateAfter([ok, ok, bad, bad]), 'degraded');
   assert.equal(stateAfter([ok, ok, bad, bad, ok]), 'candidate');
+});
+
+// Real agents chain a whole exploration and its run in one call (minirepos traces, Sonnet).
+test('parts: a compound call is the steps it chains', () => {
+  assert.deepEqual(splitShell(`cd /r; cat A.md && python x.py 'a;b' || echo "c && d"\nls`), [
+    'cd /r',
+    'cat A.md',
+    "python x.py 'a;b'",
+    'echo "c && d"',
+    'ls',
+  ]);
+  assert.deepEqual(shapePart('python tools/runtests.py t/a.py 2>&1 | tail -30'), {
+    cmd: 'python tools/runtests.py t/a.py',
+    background: false,
+  });
+  assert.deepEqual(shapePart('(npm run stub >/dev/null 2>&1 &)'), {
+    cmd: 'npm run stub',
+    background: true,
+  });
+});
+
+test('parts: what the agent learned from a read is the procedure; the read and the report are not', () => {
+  const run = (files: string) => [
+    { sh: 'ls', out: 'CONTRIBUTING.md quill tests tools' },
+    {
+      sh: 'cat CONTRIBUTING.md',
+      out: 'Run `python tools/build_grammar.py` after a checkout, then\n    python tools/runtests.py tests/t_a.py',
+    },
+    {
+      sh: `cd /repo; python tools/build_grammar.py; python tools/runtests.py ${files} 2>&1 | tail -30`,
+      out: 'wrote quill/_grammar.py\nRan 14 tests in 0.003s\n\nFAILED (failures=4)',
+    },
+    { sh: `echo '{"passed": 10, "failed": 4}' > result.json`, out: '' },
+  ];
+  const vs = learn([
+    ...sess('q1', run('tests/t_lexer.py tests/t_if.py')),
+    ...sess('q2', run('tests/t_vars.py tests/t_edge.py')),
+  ]);
+  const v = vs.find((x) => x.playbook.trigger === 'start');
+  assert.ok(v);
+  assert.equal(v.playbook.goal, 'python tools/runtests.py');
+  assert.deepEqual(cmds(v), [
+    'python tools/build_grammar.py',
+    'python tools/runtests.py <arg> <arg>',
+  ]);
+  assert.deepEqual(v.playbook.sources, ['cat CONTRIBUTING.md']);
+  assert.equal(v.state, 'verified');
+  assert.ok(saves(v));
+});
+
+test('parts: a runner that ran the tests reached its goal, whatever they reported', () => {
+  const vs = learn(
+    sess('n1', [
+      {
+        sh: 'node --test test/a.test.js',
+        fail: 'Error: RELAY_TOKEN is not set\n# tests 6\n# pass 0\n# fail 6',
+      },
+    ]),
+  );
+  // a failing run with a summary still ran; there is no recovery to learn, the goal was reached
+  assert.deepEqual(
+    vs.map((v) => [v.playbook.goal, v.playbook.trigger]),
+    [['node --test', 'start']],
+  );
 });

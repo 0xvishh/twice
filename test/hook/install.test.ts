@@ -326,3 +326,19 @@ test('install --agent codex / gemini: their own files and shapes; idempotent; un
     security: { auth: { selectedType: 'gemini-api-key' } },
   });
 });
+
+test('install --core v2: the hooks carry the core, and are still Twice entries', () => {
+  const cmd = commandFor(
+    'PreToolUse',
+    '/opt/twice/dist/hook.mjs',
+    '/usr/bin/node',
+    'claude-code',
+    'v2',
+  );
+  assert.match(cmd, /^TWICE_CORE=v2 \/usr\/bin\/node /);
+  assert.ok(isTwice({ command: cmd }));
+  assert.doesNotMatch(
+    commandFor('PreToolUse', '/opt/twice/dist/hook.mjs', '/usr/bin/node'),
+    /TWICE_CORE/,
+  );
+});
