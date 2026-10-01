@@ -273,6 +273,30 @@
    "api_ms": 52819,
    "hook_chars": 0,
    "result_error": ""
+  },
+  {
+   "task": "dna-assembly",
+   "key": "eval1-t0-dna-assembly",
+   "reward": 0.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 95.5,
+   "error": "",
+   "tool_calls": 4,
+   "explore_before_edit": 3,
+   "edited": true,
+   "failures": [
+    "Bash|cd /app;|<path>: line #: python#: command not found",
+    "Bash|cd /app;|<path>"
+   ],
+   "tokens": 111187,
+   "output_tokens": 6746,
+   "cost_usd": 0.1502,
+   "turns": 5,
+   "stop": "success",
+   "api_ms": 57242,
+   "hook_chars": 0,
+   "result_error": ""
   }
  ],
  "meta": {

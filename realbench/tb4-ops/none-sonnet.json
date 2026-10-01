@@ -20,6 +20,27 @@
    "api_ms": 174530,
    "hook_chars": 0,
    "result_error": ""
+  },
+  {
+   "task": "cargo-flight-dispatch",
+   "key": "eval1-t0-cargo-flight-dispatch",
+   "reward": 0.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 92.4,
+   "error": "",
+   "tool_calls": 4,
+   "explore_before_edit": 4,
+   "edited": false,
+   "failures": [],
+   "tokens": 138453,
+   "output_tokens": 6133,
+   "cost_usd": 0.1715,
+   "turns": 5,
+   "stop": "success",
+   "api_ms": 49114,
+   "hook_chars": 0,
+   "result_error": ""
   }
  ],
  "meta": {
