@@ -674,7 +674,8 @@ def tb_task_dir(task):
     repo = DATA / "terminal-bench-2"
     if not repo.exists():
         sh("git", "clone", "--filter=blob:none", TB_REPO[0], str(repo))
-    sh("git", "-C", str(repo), "checkout", "-q", TB_REPO[1])
+    if sh("git", "-C", str(repo), "rev-parse", "HEAD").stdout.strip() != TB_REPO[1]:
+        sh("git", "-C", str(repo), "checkout", "-q", TB_REPO[1])  # once, before trials run in parallel
     return repo / task
 
 
@@ -736,6 +737,7 @@ def cmd_tb(o):
     out.parent.mkdir(parents=True, exist_ok=True)
     state = json.loads(out.read_text()) if out.exists() else {"trials": []}
     done = {t["key"] for t in state["trials"]}
+    tb_task_dir(TB_T1[0])
     arm = Arm(o.arm, run_dir, "tb-relai", o.twice)
     state["meta"] = {**arm.meta, "protocol": "RELAI arXiv 2607.14004", "tb2": TB_REPO[1], "model": MODELS[o.model],
                      "trials": o.trials, "max_turns": o.max_turns, "max_usd": o.max_usd,
