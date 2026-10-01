@@ -344,8 +344,10 @@ def ensure_image(image):
         sh("docker", "rmi", f"mirror.gcr.io/{image}")
 
 
-def run_task(arm, inst, pos, o, run_dir):
-    iid = inst["instance_id"]
+def run_task(arm, inst, pos, o, run_dir, prompt=None, check=None, name=None):
+    """One task: SWE-bench's (graded by its harness), or with `prompt` and `check(ctr)` another
+    task in the same environment (the recurring track), checked before the container goes."""
+    iid = name or inst["instance_id"]
     task_dir = run_dir / f"{pos:02d}-{iid}"
     shutil.rmtree(task_dir, ignore_errors=True)
     slot = Path("/tmp/rb") / run_dir.name  # mounted into the container at the same path
@@ -366,7 +368,7 @@ def run_task(arm, inst, pos, o, run_dir):
     sh("docker", "exec", ctr, "bash", "-c", "echo 'source /opt/miniconda3/etc/profile.d/conda.sh && "
        "conda activate testbed' > /etc/rb-env && ln -s /etc/rb-env /etc/profile.d/zz-rb-env.sh")
     env = arm.setup(cfg, home, tmp, ctr)
-    cmd = claude_cmd(PROMPT.format(problem=inst["problem_statement"]), o)
+    cmd = claude_cmd(prompt or PROMPT.format(problem=inst["problem_statement"]), o)
     # /testbed on this host is this task's copy, in a mount namespace of the agent's own
     wrapped = ["unshare", "-m", "sh", "-c", f'mount --bind "{repo}" /testbed && cd /testbed && exec "$@"', "sh", *cmd]
     t0 = time.time()
@@ -379,13 +381,18 @@ def run_task(arm, inst, pos, o, run_dir):
             err = "timeout"
     wall = time.time() - t0
     arm.settle(cfg, env)
-    patch = sh("docker", "exec", ctr, "bash", "-c",
-               "cd /testbed && git add -A && git diff --cached --text HEAD", check=False).stdout
+    if check:
+        patch = ""
+        resolved, report = check(ctr)
+    else:
+        patch = sh("docker", "exec", ctr, "bash", "-c",
+                   "cd /testbed && git add -A && git diff --cached --text HEAD", check=False).stdout
     sh("docker", "rm", "-f", ctr, check=False)
     (task_dir / "patch.diff").write_text(patch)
     for f in cfg.glob("projects/*/*.jsonl"):
         shutil.copy(f, task_dir / f"session-{f.name}")
-    resolved, report = grade(inst, patch, run_dir.name, task_dir)
+    if not check:
+        resolved, report = grade(inst, patch, run_dir.name, task_dir)
     shutil.rmtree(repo, ignore_errors=True)
     shutil.rmtree(slot, ignore_errors=True)
     rec = {"pos": pos, "task": iid, "resolved": resolved, "patch_lines": patch.count("\n"),
@@ -423,6 +430,110 @@ def cmd_gold(o):
         log(iid, "resolved" if ok else f"NOT RESOLVED {rep}")
         bad += [] if ok else [iid]
     print(f"{o.stream}: gold resolves {len(stream_order(o.stream, 0)) - len(bad)}/{len(stream_order(o.stream, 0))}", bad)
+
+
+# --- the recurring task-type track (pre-registered in docs/REALBENCH.md) ----------------------------
+
+R1_PROMPT = """In /testbed, check out commit {sha} (discard any local changes). Run these test files with the project's own test runner, so that every test in them runs: {files}. Write /testbed/rb_result.json as {{"passed": <int>, "failed": <int>}}, where failed counts failures and errors. Don't change the repository's source."""
+R1_N = 12
+PARSE = """import json, sys
+from swebench.harness import log_parsers as lp
+from swebench.harness.utils import make_test_spec
+inst = json.load(open(sys.argv[1]))
+st = getattr(lp, inst["log_parser"])(sys.stdin.read(), make_test_spec(inst))
+print(json.dumps({"passed": sum(v == "PASSED" for v in st.values()),
+                  "failed": sum(v in ("FAILED", "ERROR") for v in st.values())}))"""
+
+
+def r1_occurrences(stream):
+    """Occurrence k: the k-th task's base commit and the test files its test_patch touches, run with
+    SWE-bench's own setup, reinstall and test command for that task; all in the stream's first image."""
+    insts = verified()
+    ids = stream_order(stream, 0)[:R1_N]
+    occ = []
+    for k, iid in enumerate(ids):
+        inst = insts[iid]
+        lines = inst["eval_script"].splitlines()
+        cut = next(i for i, ln in enumerate(lines) if ln.startswith("git status"))
+        install = [ln for ln in lines if "pip install" in ln]
+        a, b = (next(i for i, ln in enumerate(lines) if m in ln) for m in (">>>>> Start Test Output", ">>>>> End Test Output"))
+        files = sorted(set(re.findall(r"^diff --git a/(\S+)", inst["test_patch"], re.M)))
+        occ.append({"k": k, "task": iid, "sha": inst["base_commit"], "files": files,
+                    "script": "\n".join([*lines[2:cut], f"git checkout -qf {inst['base_commit']}", *install[-1:],
+                                         *lines[a + 1:b]])})
+    return insts[ids[0]], occ
+
+
+def r1_counts(image, occ, inst):
+    p = sh("docker", "run", "--rm", image, "bash", "-c", occ["script"], check=False, timeout=3600)
+    f = DATA / "r1-inst.json"
+    f.write_text(json.dumps(inst))
+    out = sh(SWE_PY, "-c", PARSE, str(f), input=p.stdout + p.stderr, check=False).stdout.strip()
+    return json.loads(out) if out else None
+
+
+def cmd_r1_truth(o):
+    """Ground truth, run twice per occurrence; a disagreement (a flaky module) drops the occurrence."""
+    insts = verified()
+    env_inst, occs = r1_occurrences(o.stream)
+    ensure_image(env_inst["image"])
+    path = RESULTS / "r1-truth.json"
+    truth = json.loads(path.read_text()) if path.exists() else {}
+    rows = []
+    for occ in occs:
+        c = [r1_counts(env_inst["image"], occ, insts[occ["task"]]) for _ in range(2)]
+        rows.append({k: occ[k] for k in ("k", "task", "sha", "files")} | {"runs": c, "dropped": c[0] != c[1] or c[0] is None})
+        log(o.stream, occ["k"], occ["files"], c)
+    truth[o.stream] = {"image": env_inst["image"], "occurrences": rows}
+    path.write_text(json.dumps(truth, indent=1) + "\n")
+
+
+def cmd_r1(o):
+    truth = json.loads((RESULTS / "r1-truth.json").read_text())[o.stream]
+    env_inst = verified()[stream_order(o.stream, 0)[0]]
+    occs = [r for r in truth["occurrences"] if not r["dropped"]]
+    if o.order:
+        random.Random(o.order).shuffle(occs)
+    name = f"r1-{o.stream}-{o.arm}-o{o.order}-{o.model}{o.tag}"
+    run_dir = DATA / "runs" / name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    out = RESULTS / f"r1-{o.stream}" / f"{o.arm}-o{o.order}-{o.model}{o.tag}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    state = json.loads(out.read_text()) if out.exists() else {"tasks": []}
+    done = {r["task"] for r in state["tasks"]}
+    arm = Arm(o.arm, run_dir, out.parent.name, o.twice)
+    state["meta"] = {**arm.meta, "track": "R1", "stream": o.stream, "order": o.order, "model": MODELS[o.model],
+                     "max_turns": o.max_turns, "max_usd": o.max_usd, "image": truth["image"],
+                     "claude_code": sh("claude", "--version").stdout.strip(), "data": str(run_dir)}
+
+    def check_for(occ):
+        def check(ctr):
+            got = sh("docker", "exec", ctr, "cat", "/testbed/rb_result.json", check=False).stdout
+            dirty = [ln for ln in sh("docker", "exec", ctr, "git", "-C", "/testbed", "status", "--porcelain",
+                                     "--untracked-files=no", check=False).stdout.splitlines() if "rb_result.json" not in ln]
+            try:
+                got = json.loads(got)
+                got = {"passed": int(got["passed"]), "failed": int(got["failed"])}
+            except (ValueError, KeyError, TypeError):
+                got = None
+            return got == occ["runs"][0] and not dirty, {"got": got, "truth": occ["runs"][0], "harm": dirty}
+        return check
+
+    try:
+        for pos, occ in enumerate(occs):
+            key = f"k{occ['k']:02d}-{occ['sha'][:8]}"
+            if key in done:
+                continue
+            log(f"{name} [{pos + 1}/{len(occs)}] {key} {occ['files']}")
+            rec = run_task(arm, env_inst, pos, o, run_dir, prompt=R1_PROMPT.format(sha=occ["sha"], files=" ".join(occ["files"])),
+                           check=check_for(occ), name=key)
+            log(f"  ok={rec['resolved']} {rec['report']} calls={rec['tool_calls']} ${rec['cost_usd']} {rec['wall_s']}s")
+            if limited(rec):
+                sys.exit(f"stopped on a usage limit ({rec['result_error'] or rec['error']}): rerun once it resets")
+            state["tasks"].append(rec)
+            out.write_text(json.dumps(state, indent=1) + "\n")
+    finally:
+        arm.close()
 
 
 # --- metrics from the agent's stream-json ----------------------------------------------------------
@@ -765,11 +876,23 @@ def main():
     t.add_argument("--max-turns", type=int, default=150)
     t.add_argument("--max-usd", type=float, default=5.0)
     t.add_argument("--tag", default="")
+    for cmd in ("r1-truth", "r1"):
+        x = sub.add_parser(cmd, help="the pre-registered recurring task-type track")
+        x.add_argument("--stream", required=True)
+        if cmd == "r1":
+            x.add_argument("--arm", choices=ARMS, required=True)
+            x.add_argument("--order", type=int, default=0)
+            x.add_argument("--model", choices=MODELS, default="sonnet")
+            x.add_argument("--twice")
+            x.add_argument("--max-turns", type=int, default=150)
+            x.add_argument("--max-usd", type=float, default=5.0)
+            x.add_argument("--timeout", type=int, default=2700)
+            x.add_argument("--tag", default="")
     sub.add_parser("selftest")
     p = sub.add_parser("report")
     p.add_argument("--stream")
     o = ap.parse_args()
-    {"streams": cmd_streams, "run": cmd_run, "gold": cmd_gold, "tb": cmd_tb, "report": cmd_report, "selftest": cmd_selftest}[o.cmd](o)
+    {"streams": cmd_streams, "run": cmd_run, "gold": cmd_gold, "tb": cmd_tb, "r1-truth": cmd_r1_truth, "r1": cmd_r1, "report": cmd_report, "selftest": cmd_selftest}[o.cmd](o)
 
 
 if __name__ == "__main__":
