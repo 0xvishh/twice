@@ -239,7 +239,11 @@ Nothing about the SWE-bench issue itself is shown.
 - A frozen store with no lessons and no hook output cannot change the agent, so the A1 evaluation would only replicate `twice-off`. About $20 and a few hours were not spent confirming that. The 12 learning trials are kept in `realbench/tb-relai/twice-sonnet.json`: 8 of 12 passed, in line with `none` on the same tasks.
 - This agrees with the playbooks session's own prediction (V2_CORE §1): on tasks that are new in a new environment, a learner gets about 1×.
 
-The rebuilt core (`claude/twice-playbooks`, `--core v2`) goes through the same phase-1 learning, and what it learned is inspected before any evaluation is paid for.
+**Twice v2 core (`claude/twice-playbooks` at `caaf91f`, `--core v2`): phase 1 also learned nothing worth delivering.** After the same 12 learning trials (9 passed) it held 2 playbooks, both under the workspace `/app`:
+- `ls /usr/bin | grep -i -E "mips|clang|gcc|lld"`, a one-off exploration command from the MIPS task;
+- `pytest -q`.
+
+It delivered 0 characters in all 12 trials, and its evaluation was not run. A structural reason: every TB2 task runs in `/app`, so Twice's "workspace" lumps 22 unrelated tasks together. Anything it stores under `/app` would be delivered at the start of any of them: a one-off command is noise there, and a wrong playbook costs trust. The evidence is in `realbench/tb-relai/twice-sonnet-v2core.json`.
 
 ### `swe-django` (Sonnet 5.5, chronological order, 5 arms run concurrently)
 

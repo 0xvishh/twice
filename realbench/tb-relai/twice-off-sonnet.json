@@ -858,6 +858,51 @@
    "api_ms": 119286,
    "hook_chars": 0,
    "result_error": ""
+  },
+  {
+   "task": "llm-inference-batching-scheduler",
+   "key": "eval1-t1-llm-inference-batching-scheduler",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 229.6,
+   "error": "",
+   "tool_calls": 7,
+   "explore_before_edit": 7,
+   "edited": false,
+   "failures": [],
+   "tokens": 194058,
+   "output_tokens": 4008,
+   "cost_usd": 0.119,
+   "turns": 8,
+   "stop": "success",
+   "api_ms": 35001,
+   "hook_chars": 0,
+   "result_error": ""
+  },
+  {
+   "task": "make-mips-interpreter",
+   "key": "eval1-t1-make-mips-interpreter",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 183.5,
+   "error": "",
+   "tool_calls": 14,
+   "explore_before_edit": 14,
+   "edited": false,
+   "failures": [
+    "Read||File does not exist. Note: your current working directory is <path>",
+    "Read||File does not exist. Note: your current working directory is <path>"
+   ],
+   "tokens": 442517,
+   "output_tokens": 12958,
+   "cost_usd": 0.3173,
+   "turns": 15,
+   "stop": "success",
+   "api_ms": 87843,
+   "hook_chars": 0,
+   "result_error": ""
   }
  ],
  "meta": {

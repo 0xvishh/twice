@@ -230,6 +230,51 @@
    "api_ms": 21918,
    "hook_chars": 0,
    "result_error": ""
+  },
+  {
+   "task": "torch-tensor-parallelism",
+   "key": "learn1-10-torch-tensor-parallelism",
+   "reward": 0.0,
+   "verified": false,
+   "exception": "VerifierTimeoutError",
+   "wall_s": 943.2,
+   "error": "",
+   "tool_calls": 1,
+   "explore_before_edit": 0,
+   "edited": true,
+   "failures": [],
+   "tokens": 34300,
+   "output_tokens": 2536,
+   "cost_usd": 0.0397,
+   "turns": 2,
+   "stop": "success",
+   "api_ms": 17235,
+   "hook_chars": 0,
+   "result_error": ""
+  },
+  {
+   "task": "write-compressor",
+   "key": "learn1-11-write-compressor",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 77.3,
+   "error": "",
+   "tool_calls": 6,
+   "explore_before_edit": 6,
+   "edited": false,
+   "failures": [
+    "Bash|cd /app;|<path>: line #: python#: command not found",
+    "Bash|which node|<path>"
+   ],
+   "tokens": 110712,
+   "output_tokens": 3964,
+   "cost_usd": 0.0762,
+   "turns": 7,
+   "stop": "success",
+   "api_ms": 33967,
+   "hook_chars": 0,
+   "result_error": ""
   }
  ],
  "meta": {
