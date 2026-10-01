@@ -1,0 +1,10 @@
+{
+  "source_report_sha256": "f54febde9f5ccf654d8beb9efc4b535afa580f6dc54165904c84a11ca37c9bf7",
+  "manifest_sha256": "055ee18a860c1395eda85ef046d449e7a8db3955ab1ee75845529065c92abb4e",
+  "test_only": false,
+  "figures": [
+    "/private/tmp/twice-main-partial-audit-20261001/figures/cold_start_only_no_learning_curve-b6091906.png",
+    "/private/tmp/twice-main-partial-audit-20261001/figures/cold_start_only_no_learning_curve-b6091906.svg"
+  ],
+  "scope": "Cold-start only: 21/21 k0 trials; original study 39/175, missing136. No learning curve or gain."
+}

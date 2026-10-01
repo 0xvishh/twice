@@ -1,0 +1,565 @@
+{
+  "kind": "completed-training mechanism cut; no efficacy comparison",
+  "study_directory_name": "twice-native-checkpoints-seven-wrapper-revision-1-20261001",
+  "records_cut_sha256": "9fb34ef28cb40c91ab395e6fd9833e448af280e4fd2871ed9a9a25a62ba8569c",
+  "max_exposures": 1,
+  "completed_training_records": 6,
+  "scope": "read completed learn artifacts only; exclude eval answers, cumulative frozen retrieval audits, in-flight and uncommitted training artifacts; no provider calls or learned-store mutation",
+  "rows": [
+    {
+      "arm": "none",
+      "instance": "3",
+      "exposures": 1,
+      "training_file": "none-learn-k1-i3.json",
+      "training_sha256": "7a88cbc2e0dc4245506a0b765d18063b3b9a6a97c89a15c838e261c65fca2a03",
+      "actions": 11,
+      "action_kinds": {
+        "QUERY": 10,
+        "ANSWER": 1
+      },
+      "ordinary_feedback": {
+        "nonterminal_query_execution_without_error_marker": 9,
+        "query_execution_error": 1,
+        "explicit_task_correct": 1
+      },
+      "instance_completion_count": 1,
+      "actions_with_context": 0,
+      "record_delivery": {
+        "native_actions_with_context": 0,
+        "retrieval_operations": 0,
+        "context_chars": null,
+        "cards_delivered": null
+      },
+      "learning_model_calls": 0,
+      "state_changed": false
+    },
+    {
+      "arm": "v2",
+      "instance": "3",
+      "exposures": 1,
+      "training_file": "v2-learn-k1-i3.json",
+      "training_sha256": "5719a1e12c54ac440fc92ac08c5bef46f492b0be4035e40ea8a0bbc401be9eeb",
+      "actions": 14,
+      "action_kinds": {
+        "QUERY": 13,
+        "ANSWER": 1
+      },
+      "ordinary_feedback": {
+        "nonterminal_query_execution_without_error_marker": 13,
+        "explicit_task_correct": 1
+      },
+      "instance_completion_count": 1,
+      "actions_with_context": 0,
+      "record_delivery": {
+        "native_actions_with_context": 0,
+        "retrieval_operations": 14,
+        "context_chars": null,
+        "cards_delivered": 0
+      },
+      "learning_model_calls": 0,
+      "state_changed": true,
+      "final_observe_audit": {
+        "events": 42,
+        "playbooks": 0,
+        "supported": 0,
+        "task_success_learning": false,
+        "coverage": "native tool outcomes only; terminal completion is not treated as success"
+      }
+    },
+    {
+      "arm": "mem0_procedural",
+      "instance": "3",
+      "exposures": 1,
+      "training_file": "mem0_procedural-learn-k1-i3.json",
+      "training_sha256": "34e3d73ffec39a96f1bf3fa5dda82a2736dbb43df16753a158f0695773198986",
+      "actions": 15,
+      "action_kinds": {
+        "QUERY": 14,
+        "ANSWER": 1
+      },
+      "ordinary_feedback": {
+        "nonterminal_query_execution_without_error_marker": 13,
+        "query_execution_error": 1,
+        "explicit_task_correct": 1
+      },
+      "instance_completion_count": 1,
+      "actions_with_context": 0,
+      "record_delivery": {
+        "native_actions_with_context": 0,
+        "retrieval_operations": 15,
+        "context_chars": 0,
+        "cards_delivered": null
+      },
+      "learning_model_calls": 2,
+      "state_changed": true,
+      "native_adds": [
+        {
+          "error_type": null,
+          "native_sdk_error_count": 0,
+          "calls": [
+            {
+              "role": "extraction",
+              "operation": "generate_content",
+              "input_tokens": 7361,
+              "output_tokens": 3349,
+              "cost_usd": 0.0180795,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": null,
+              "truncated": null
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 2996,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 7020,
+              "truncated": [
+                true
+              ]
+            }
+          ]
+        }
+      ],
+      "terminal_native_result_counts": [
+        1
+      ],
+      "native_version": "2.2.1",
+      "native_source": "94c3fe9f238f3dbf29c9ce98643bd71eb13077cd"
+    },
+    {
+      "arm": "experience",
+      "instance": "3",
+      "exposures": 1,
+      "training_file": "experience-learn-k1-i3.json",
+      "training_sha256": "4da77a3823c6dd86c1372c8ce44c0b6cfded903899e4d7b6ee8a0f7bd6fa0385",
+      "actions": 10,
+      "action_kinds": {
+        "QUERY": 9,
+        "ANSWER": 1
+      },
+      "ordinary_feedback": {
+        "nonterminal_query_execution_without_error_marker": 9,
+        "explicit_task_correct": 1
+      },
+      "instance_completion_count": 1,
+      "actions_with_context": 0,
+      "record_delivery": {
+        "native_actions_with_context": 0,
+        "retrieval_operations": 10,
+        "context_chars": 0,
+        "cards_delivered": null
+      },
+      "learning_model_calls": 1,
+      "state_changed": true,
+      "extraction_reports": [
+        {
+          "accepted_count": 4,
+          "rejected_count": 0,
+          "rejections": [],
+          "parse_type": "valid_json_shape"
+        }
+      ],
+      "observed_outcome_labels": {
+        "unknown": 9,
+        "success": 1
+      }
+    },
+    {
+      "arm": "icl",
+      "instance": "3",
+      "exposures": 1,
+      "training_file": "icl-learn-k1-i3.json",
+      "training_sha256": "3754813673a714132dbcacf55ffb4fb8e76608ccda20443abf0b23063b86770b",
+      "actions": 11,
+      "action_kinds": {
+        "QUERY": 10,
+        "ANSWER": 1
+      },
+      "ordinary_feedback": {
+        "nonterminal_query_execution_without_error_marker": 10,
+        "explicit_task_correct": 1
+      },
+      "instance_completion_count": 1,
+      "actions_with_context": 0,
+      "record_delivery": {
+        "native_actions_with_context": 0,
+        "retrieval_operations": 0,
+        "context_chars": null,
+        "cards_delivered": null
+      },
+      "learning_model_calls": 0,
+      "state_changed": true
+    },
+    {
+      "arm": "mem0_fact",
+      "instance": "3",
+      "exposures": 1,
+      "training_file": "mem0_fact-learn-k1-i3.json",
+      "training_sha256": "46c3030b56cf9d87dac4474d8fbf81b67c1a9de5172d8101adf0d70ce01e62df",
+      "actions": 15,
+      "action_kinds": {
+        "QUERY": 14,
+        "ANSWER": 1
+      },
+      "ordinary_feedback": {
+        "nonterminal_query_execution_without_error_marker": 14,
+        "explicit_task_correct": 1
+      },
+      "instance_completion_count": 1,
+      "actions_with_context": 0,
+      "record_delivery": {
+        "native_actions_with_context": 0,
+        "retrieval_operations": 15,
+        "context_chars": 0,
+        "cards_delivered": null
+      },
+      "learning_model_calls": 18,
+      "state_changed": true,
+      "native_adds": [
+        {
+          "error_type": null,
+          "native_sdk_error_count": 0,
+          "calls": [
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 6816,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 19490,
+              "truncated": [
+                true
+              ]
+            },
+            {
+              "role": "extraction",
+              "operation": "generate_content",
+              "input_tokens": 15297,
+              "output_tokens": 1577,
+              "cost_usd": 0.0173865,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": null,
+              "truncated": null
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 51,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 151,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 23,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 95,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 43,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 145,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 1,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 6,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 2,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 14,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 3,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 8,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 5,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 7,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 4,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 8,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 2,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 14,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 2,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 16,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 6,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 12,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 1,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 4,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 3,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 19,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 4,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 27,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 2,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 12,
+              "truncated": [
+                false
+              ]
+            },
+            {
+              "role": "embedding",
+              "operation": "embed_content",
+              "input_tokens": 3,
+              "output_tokens": 0,
+              "cost_usd": null,
+              "usage_complete": true,
+              "error_type": null,
+              "http_attempts": 1,
+              "billable_character_count": 17,
+              "truncated": [
+                false
+              ]
+            }
+          ]
+        }
+      ],
+      "terminal_native_result_counts": [
+        3
+      ],
+      "native_version": "2.2.1",
+      "native_source": "94c3fe9f238f3dbf29c9ce98643bd71eb13077cd"
+    }
+  ],
+  "scoped_stored_state": {
+    "experience": {
+      "sha256": "c7b3b9e715ce99c6d44d92659448d0fe2f37036b76cd03917c256f4fed91bc5c",
+      "instances": [
+        "3"
+      ],
+      "cards": [
+        {
+          "id": "identify-product-category-table-group",
+          "label": "observational-candidate",
+          "steps": 2,
+          "evidence_outcomes": {
+            "unknown": 2,
+            "success": 1
+          },
+          "retired": false
+        },
+        {
+          "id": "inspect-feedback-timestamp-granularity",
+          "label": "observational-candidate",
+          "steps": 1,
+          "evidence_outcomes": {
+            "unknown": 1,
+            "success": 1
+          },
+          "retired": false
+        },
+        {
+          "id": "count-reviews-by-price-range-and-year",
+          "label": "observational-candidate",
+          "steps": 1,
+          "evidence_outcomes": {
+            "unknown": 1,
+            "success": 1
+          },
+          "retired": false
+        },
+        {
+          "id": "validate-annual-review-count-via-epoch-bounds",
+          "label": "observational-candidate",
+          "steps": 1,
+          "evidence_outcomes": {
+            "unknown": 1,
+            "success": 1
+          },
+          "retired": false
+        }
+      ]
+    }
+  },
+  "pure_v2_replay": {
+    "kind": "read-only actual training replay through frozen v2 pure compiler",
+    "training_artifact_sha256": "5719a1e12c54ac440fc92ac08c5bef46f492b0be4035e40ea8a0bbc401be9eeb",
+    "actions": 14,
+    "reconstructed_events": 42,
+    "traces": 1,
+    "outcomes": {
+      "ok": 14
+    },
+    "goal_counts": {
+      "mcp:clbench/query": 13,
+      "mcp:clbench/answer": 1
+    },
+    "eligible_verifier_steps": 0,
+    "failed_goal_identities": 0,
+    "attempts": 0,
+    "episodes": 0,
+    "compiled_playbooks": 0,
+    "attested_intent_word_count": 0,
+    "sql_actions": 13,
+    "distinct_raw_sql_hashes": 13,
+    "distinct_sql_feature_command_forms": 1,
+    "sql_actions_with_input_tokens": 0,
+    "sql_actions_with_input_flow": 0,
+    "scope": "ordinary completed training prompt/action/observation only; no hidden metadata, frozen panels, actual store mutations or provider requests"
+  }
+}

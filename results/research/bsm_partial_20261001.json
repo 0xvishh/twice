@@ -1,0 +1,1460 @@
+{
+  "date": "2026-10-01",
+  "status": "terminal HTTP500 INTERNAL; incomplete cold start",
+  "plan_file_sha256": "b5b086cc1290a3d4b3e3990450dd5bdbbad99aeb9b854fcca6650149093292dd",
+  "plan_registered_digest": "f73838c0b6f0f55fca09b3df8ec8fc4af84e91c7daeaaf46c59d30a00a81e945",
+  "upstream_commit": "5f8c50eb1e84b2eda2ef4faff757dfc812a0ea26",
+  "corpus_sha256": "89be0c2d1528c59ddae47b67747bbe551ca138a3f27fb6f2bcfdd496c5086ae7",
+  "planned_trials": 165,
+  "completed_trials": 15,
+  "failed_trials_without_grade": 1,
+  "unattempted_trials": 149,
+  "cold_start_completed": 15,
+  "cold_start_planned": 18,
+  "learning_completed": 0,
+  "learning_planned": 60,
+  "carry_evaluations_planned": 90,
+  "memory_removed_evaluations_planned": 15,
+  "complete_checkpoints": [],
+  "coverage": [
+    {
+      "arm": "none",
+      "exposures": 0,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 3,
+      "failed_without_grade": 0,
+      "unattempted": 0
+    },
+    {
+      "arm": "none",
+      "exposures": 1,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "none",
+      "exposures": 2,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "none",
+      "exposures": 5,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "none",
+      "exposures": 10,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "icl",
+      "exposures": 0,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 3,
+      "failed_without_grade": 0,
+      "unattempted": 0
+    },
+    {
+      "arm": "icl",
+      "exposures": 1,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "icl",
+      "exposures": 2,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "icl",
+      "exposures": 5,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "icl",
+      "exposures": 10,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "icl",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "notes",
+      "exposures": 0,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 2,
+      "failed_without_grade": 0,
+      "unattempted": 1
+    },
+    {
+      "arm": "notes",
+      "exposures": 1,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "notes",
+      "exposures": 2,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "notes",
+      "exposures": 5,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "notes",
+      "exposures": 10,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "notes",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 0,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 2,
+      "failed_without_grade": 1,
+      "unattempted": 0
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 1,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 2,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 5,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 10,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 0,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 2,
+      "failed_without_grade": 0,
+      "unattempted": 1
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 1,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 2,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 5,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 10,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 0,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 3,
+      "failed_without_grade": 0,
+      "unattempted": 0
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 1,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 2,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 5,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 10,
+      "branch": "carry",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "planned": 3,
+      "completed": 0,
+      "failed_without_grade": 0,
+      "unattempted": 3
+    }
+  ],
+  "training_coverage": [
+    {
+      "arm": "none",
+      "completed": 0,
+      "planned": 10
+    },
+    {
+      "arm": "icl",
+      "completed": 0,
+      "planned": 10
+    },
+    {
+      "arm": "notes",
+      "completed": 0,
+      "planned": 10
+    },
+    {
+      "arm": "beliefs",
+      "completed": 0,
+      "planned": 10
+    },
+    {
+      "arm": "mem0_fact",
+      "completed": 0,
+      "planned": 10
+    },
+    {
+      "arm": "mem0_procedural",
+      "completed": 0,
+      "planned": 10
+    }
+  ],
+  "scan_aggregates": [
+    {
+      "canonical_index": 11,
+      "native_scan_ordinal": 12,
+      "completed_arms": 6,
+      "planned_arms": 6,
+      "native_iou": 0.2285,
+      "native_successes": 0,
+      "native_reports_equal_across_completed_arms": true,
+      "recorded_prompts_and_schema_identifiers_equal": true,
+      "native_action_sha256": "f2a3031efbae8e4b76bdcd9256422edd1407eee9985ae50719f7ff441299260a",
+      "prompt_sha256": "d38560c2bbc75935dad79141803a45172139e61f2aa388990b547d71486f0697",
+      "reported_transmitter_count": 2,
+      "reported_active_transmitter_count": 2,
+      "reported_transmitter_width_min": 10.6,
+      "reported_transmitter_width_max": 13.2,
+      "bandwidth_aggregate": {
+        "gt_available_bandwidth": 33.0,
+        "reported_available_bandwidth": 144.4,
+        "overlap_bandwidth": 33.0,
+        "unsafe_bandwidth_claimed": 111.4,
+        "missed_available_bandwidth": 0.0
+      }
+    },
+    {
+      "canonical_index": 12,
+      "native_scan_ordinal": 13,
+      "completed_arms": 6,
+      "planned_arms": 6,
+      "native_iou": 0.2193,
+      "native_successes": 0,
+      "native_reports_equal_across_completed_arms": true,
+      "recorded_prompts_and_schema_identifiers_equal": true,
+      "native_action_sha256": "3aeca2ca35c98c8aafe7ade598c2cadd05f07dde110264235224231baddba5be",
+      "prompt_sha256": "fc900c717ef04b906b9cc61977978e7353264e5e8e4d9081d1fbad80da38486f",
+      "reported_transmitter_count": 2,
+      "reported_active_transmitter_count": 2,
+      "reported_transmitter_width_min": 15.0,
+      "reported_transmitter_width_max": 16.4,
+      "bandwidth_aggregate": {
+        "gt_available_bandwidth": 33.0,
+        "reported_available_bandwidth": 136.6,
+        "overlap_bandwidth": 30.5,
+        "unsafe_bandwidth_claimed": 106.1,
+        "missed_available_bandwidth": 2.5
+      }
+    },
+    {
+      "canonical_index": 13,
+      "native_scan_ordinal": 14,
+      "completed_arms": 3,
+      "planned_arms": 6,
+      "native_iou": 0.2483,
+      "native_successes": 0,
+      "native_reports_equal_across_completed_arms": true,
+      "recorded_prompts_and_schema_identifiers_equal": true,
+      "native_action_sha256": "8301e4a088b091f991d5b0906067612284b533dbfce6d77df3878fbc7ee4ee38",
+      "prompt_sha256": "948f84271663a78682d20d3f704b1e60c5e00c43d0b3048d35ea6f97841817e9",
+      "reported_transmitter_count": 4,
+      "reported_active_transmitter_count": 4,
+      "reported_transmitter_width_min": 4.5,
+      "reported_transmitter_width_max": 18.3,
+      "bandwidth_aggregate": {
+        "gt_available_bandwidth": 33.0,
+        "reported_available_bandwidth": 121.35,
+        "overlap_bandwidth": 30.7,
+        "unsafe_bandwidth_claimed": 90.65,
+        "missed_available_bandwidth": 2.3
+      }
+    }
+  ],
+  "usage_by_stage": {
+    "acting": {
+      "usage_events": 16,
+      "known_cost_usd": 0.0383295,
+      "unknown_cost_events": 1,
+      "input_tokens": {
+        "known_sum": 16686,
+        "unknown_events": 1
+      },
+      "output_tokens": {
+        "known_sum": 6884,
+        "unknown_events": 1
+      },
+      "reasoning_tokens": {
+        "known_sum": 5681,
+        "unknown_events": 1
+      },
+      "cached_input_tokens": {
+        "known_sum": 0,
+        "unknown_events": 1
+      },
+      "cache_creation_input_tokens": {
+        "known_sum": 0,
+        "unknown_events": 16
+      },
+      "total_tokens": {
+        "known_sum": 23570,
+        "unknown_events": 1
+      },
+      "candidate_output_tokens": {
+        "known_sum": 1203,
+        "unknown_completion_events": 1
+      },
+      "billable_character_count": 0,
+      "embedding_truncated_inputs": 0,
+      "measured_sdk_http_sends": 0,
+      "main_actor_transport_invocations": 16,
+      "actual_http_sends_total": null,
+      "all_in_cost_usd": null
+    },
+    "retrieval": {
+      "usage_events": 45,
+      "known_cost_usd": 0.0,
+      "unknown_cost_events": 45,
+      "input_tokens": {
+        "known_sum": 4014,
+        "unknown_events": 0
+      },
+      "output_tokens": {
+        "known_sum": 0,
+        "unknown_events": 0
+      },
+      "reasoning_tokens": {
+        "known_sum": 0,
+        "unknown_events": 45
+      },
+      "cached_input_tokens": {
+        "known_sum": 0,
+        "unknown_events": 45
+      },
+      "cache_creation_input_tokens": {
+        "known_sum": 0,
+        "unknown_events": 45
+      },
+      "total_tokens": {
+        "known_sum": 0,
+        "unknown_events": 45
+      },
+      "candidate_output_tokens": {
+        "known_sum": 0,
+        "unknown_completion_events": 0
+      },
+      "billable_character_count": 13516,
+      "embedding_truncated_inputs": 0,
+      "measured_sdk_http_sends": 45,
+      "main_actor_transport_invocations": 0,
+      "actual_http_sends_total": 45,
+      "all_in_cost_usd": null
+    },
+    "learning": {
+      "usage_events": 0,
+      "known_cost_usd": 0.0,
+      "unknown_cost_events": 0,
+      "input_tokens": {
+        "known_sum": 0,
+        "unknown_events": 0
+      },
+      "output_tokens": {
+        "known_sum": 0,
+        "unknown_events": 0
+      },
+      "reasoning_tokens": {
+        "known_sum": 0,
+        "unknown_events": 0
+      },
+      "cached_input_tokens": {
+        "known_sum": 0,
+        "unknown_events": 0
+      },
+      "cache_creation_input_tokens": {
+        "known_sum": 0,
+        "unknown_events": 0
+      },
+      "total_tokens": {
+        "known_sum": 0,
+        "unknown_events": 0
+      },
+      "candidate_output_tokens": {
+        "known_sum": 0,
+        "unknown_completion_events": 0
+      },
+      "billable_character_count": 0,
+      "embedding_truncated_inputs": 0,
+      "measured_sdk_http_sends": 0,
+      "main_actor_transport_invocations": 0,
+      "actual_http_sends_total": 0,
+      "all_in_cost_usd": 0.0
+    }
+  },
+  "usage_by_arm": {
+    "none": {
+      "acting": {
+        "usage_events": 3,
+        "known_cost_usd": 0.00751425,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 3394,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 1325,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 1059,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 3
+        },
+        "total_tokens": {
+          "known_sum": 4719,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 266,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 3,
+        "actual_http_sends_total": null,
+        "all_in_cost_usd": 0.00751425
+      },
+      "retrieval": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      },
+      "learning": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      }
+    },
+    "icl": {
+      "acting": {
+        "usage_events": 3,
+        "known_cost_usd": 0.0083805,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 3394,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 1556,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 1290,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 3
+        },
+        "total_tokens": {
+          "known_sum": 4950,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 266,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 3,
+        "actual_http_sends_total": null,
+        "all_in_cost_usd": 0.0083805
+      },
+      "retrieval": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      },
+      "learning": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      }
+    },
+    "notes": {
+      "acting": {
+        "usage_events": 2,
+        "known_cost_usd": 0.00477975,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 2168,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 841,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 706,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 2
+        },
+        "total_tokens": {
+          "known_sum": 3009,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 135,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 2,
+        "actual_http_sends_total": null,
+        "all_in_cost_usd": 0.00477975
+      },
+      "retrieval": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      },
+      "learning": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      }
+    },
+    "beliefs": {
+      "acting": {
+        "usage_events": 3,
+        "known_cost_usd": 0.0050835,
+        "unknown_cost_events": 1,
+        "input_tokens": {
+          "known_sum": 2168,
+          "unknown_events": 1
+        },
+        "output_tokens": {
+          "known_sum": 922,
+          "unknown_events": 1
+        },
+        "reasoning_tokens": {
+          "known_sum": 787,
+          "unknown_events": 1
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 1
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 3
+        },
+        "total_tokens": {
+          "known_sum": 3090,
+          "unknown_events": 1
+        },
+        "candidate_output_tokens": {
+          "known_sum": 135,
+          "unknown_completion_events": 1
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 3,
+        "actual_http_sends_total": null,
+        "all_in_cost_usd": null
+      },
+      "retrieval": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      },
+      "learning": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      }
+    },
+    "mem0_fact": {
+      "acting": {
+        "usage_events": 2,
+        "known_cost_usd": 0.0051735,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 2168,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 946,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 811,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 2
+        },
+        "total_tokens": {
+          "known_sum": 3114,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 135,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 2,
+        "actual_http_sends_total": null,
+        "all_in_cost_usd": 0.0051735
+      },
+      "retrieval": {
+        "usage_events": 18,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 18,
+        "input_tokens": {
+          "known_sum": 1550,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 18
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 18
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 18
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 18
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 5333,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 18,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 18,
+        "all_in_cost_usd": null
+      },
+      "learning": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      }
+    },
+    "mem0_procedural": {
+      "acting": {
+        "usage_events": 3,
+        "known_cost_usd": 0.007398,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 3394,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 1294,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 1028,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 3
+        },
+        "total_tokens": {
+          "known_sum": 4688,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 266,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 3,
+        "actual_http_sends_total": null,
+        "all_in_cost_usd": 0.007398
+      },
+      "retrieval": {
+        "usage_events": 27,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 27,
+        "input_tokens": {
+          "known_sum": 2464,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 27
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 27
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 27
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 27
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 8183,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 27,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 27,
+        "all_in_cost_usd": null
+      },
+      "learning": {
+        "usage_events": 0,
+        "known_cost_usd": 0.0,
+        "unknown_cost_events": 0,
+        "input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "output_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "reasoning_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cached_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "cache_creation_input_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "total_tokens": {
+          "known_sum": 0,
+          "unknown_events": 0
+        },
+        "candidate_output_tokens": {
+          "known_sum": 0,
+          "unknown_completion_events": 0
+        },
+        "billable_character_count": 0,
+        "embedding_truncated_inputs": 0,
+        "measured_sdk_http_sends": 0,
+        "main_actor_transport_invocations": 0,
+        "actual_http_sends_total": 0,
+        "all_in_cost_usd": 0.0
+      }
+    }
+  },
+  "usage_all": {
+    "usage_events": 61,
+    "known_cost_usd": 0.0383295,
+    "unknown_cost_events": 46,
+    "input_tokens": {
+      "known_sum": 20700,
+      "unknown_events": 1
+    },
+    "output_tokens": {
+      "known_sum": 6884,
+      "unknown_events": 1
+    },
+    "reasoning_tokens": {
+      "known_sum": 5681,
+      "unknown_events": 46
+    },
+    "cached_input_tokens": {
+      "known_sum": 0,
+      "unknown_events": 46
+    },
+    "cache_creation_input_tokens": {
+      "known_sum": 0,
+      "unknown_events": 61
+    },
+    "total_tokens": {
+      "known_sum": 23570,
+      "unknown_events": 46
+    },
+    "candidate_output_tokens": {
+      "known_sum": 1203,
+      "unknown_completion_events": 1
+    },
+    "billable_character_count": 13516,
+    "embedding_truncated_inputs": 0,
+    "measured_sdk_http_sends": 45,
+    "main_actor_transport_invocations": 16,
+    "actual_http_sends_total": null,
+    "all_in_cost_usd": null
+  },
+  "sdk_wire_audit": {
+    "mem0_fact": {
+      "actual_sdk_http_sends": 18,
+      "http_status_counts": {
+        "200": 18
+      },
+      "model_versions": {
+        "not returned": 18
+      },
+      "extraction_requests": 0,
+      "native_sdk_calls": 18
+    },
+    "mem0_procedural": {
+      "actual_sdk_http_sends": 27,
+      "http_status_counts": {
+        "200": 27
+      },
+      "model_versions": {
+        "not returned": 27
+      },
+      "extraction_requests": 0,
+      "native_sdk_calls": 27
+    }
+  },
+  "actor_response_model_versions": {
+    "gemini-3.8-flash": 15
+  },
+  "frozen_audit": {
+    "completed_trials_checked": 15,
+    "exact_before_after_fingerprints_equal": true,
+    "native_traces_frozen": true,
+    "learning_usage_events": 0,
+    "reported_learning_seconds": 0,
+    "injected_context_actions": 0,
+    "evaluator_outcomes_supplied_to_learner": false,
+    "failed_trial_post_fingerprint_available": false,
+    "failed_beliefs_persisted_learner_bytes_equal_checkpoint": true
+  },
+  "cold_checkpoint_state_counts": [
+    {
+      "arm": "none",
+      "checkpoint_sha256": "52b3ab6fbbc9465a7c884ce837b6ea7fbaa70e98e00a43f76282ff5d76086fc4",
+      "history_messages": 0,
+      "counts": {}
+    },
+    {
+      "arm": "icl",
+      "checkpoint_sha256": "afc577ae27e80b406c76fa8cfac2a4331775a601e71c6617749fd8f8055e6314",
+      "history_messages": 0,
+      "counts": {}
+    },
+    {
+      "arm": "notes",
+      "checkpoint_sha256": "eab60b04a048de9640046740a5d9c6797ae06737a26f7033539e36adf74ba842",
+      "history_messages": 0,
+      "counts": {
+        "notes.json": {
+          "notes": 0,
+          "episodes": 0
+        }
+      }
+    },
+    {
+      "arm": "beliefs",
+      "checkpoint_sha256": "22c784f400eaeeb12e7abf7b81cda5de6f678b71b0bc2e20dd4d0bf6969f4832",
+      "history_messages": 0,
+      "counts": {
+        "beliefs.json": {
+          "entries": 0,
+          "instances": 0,
+          "turns": 0,
+          "revisions": 0
+        }
+      }
+    },
+    {
+      "arm": "mem0_fact",
+      "checkpoint_sha256": "b0be1107dc02e3a862d6baba34a2b9f4e8c6af7a0c93c3b27e7cfefd8792293a",
+      "history_messages": 0,
+      "counts": {
+        "history.db": {
+          "history": 0,
+          "messages": 0
+        },
+        "qdrant/collection/native_memory/storage.sqlite": {
+          "points": 0
+        },
+        "qdrant/collection/native_memory_entities/storage.sqlite": {
+          "points": 0
+        }
+      }
+    },
+    {
+      "arm": "mem0_procedural",
+      "checkpoint_sha256": "389952a0fe7fb3f719e850f48c1e1d0570fa756b303167a984b72a3bdff50096",
+      "history_messages": 0,
+      "counts": {
+        "history.db": {
+          "history": 0,
+          "messages": 0
+        },
+        "qdrant/collection/native_memory/storage.sqlite": {
+          "points": 0
+        },
+        "qdrant/collection/native_memory_entities/storage.sqlite": {
+          "points": 0
+        }
+      }
+    }
+  ],
+  "native_action_audit": {
+    "completed_actions": 15,
+    "native_schema_validated_before_grade": true,
+    "actions_per_completed_trial": 1,
+    "failed_trial_native_action_count": 0,
+    "native_reward_threshold_success": 0.5,
+    "model_requests_body_captured": false,
+    "request_input_equivalence": "Per scan: same recorded prompt/schema identifier, empty history/context, fixed source/config; exact body equality inferred from actor construction, not observed raw wire capture."
+  },
+  "failure": {
+    "trial": "015-beliefs-carry-eval-k0-scan13",
+    "exception_type": "ProviderRequestError",
+    "provider_error": {
+      "http_status": 500,
+      "provider_status": "INTERNAL"
+    },
+    "native_reward": null,
+    "native_success": null,
+    "unknown_generation_usage_events": 1,
+    "outer_retries_or_trial_replacements": 0
+  },
+  "limitations": [
+    "All observations are pretraining; no learning effect, retention, ablation, regression prevention or transfer evidence.",
+    "One spectrum environment and shared latent structure; no independent-cluster confidence interval.",
+    "No fully complete cold checkpoint; unequal subsets cannot be compared as arm efficacy.",
+    "Actor AuthorizedSession transport invocations are not exact HTTP send counts; internal authentication refresh/retry was not instrumented.",
+    "Embedding costs and failed generation usage remain unknown; all-in USD null.",
+    "Identical reports do not imply a guarantee of determinism at temperature0.",
+    "Native result learning_delta for a one-scan run is an internal first-half/second-half artifact, not an observed learning measure."
+  ],
+  "source_audit": {
+    "archived_source_hashes_match": true,
+    "original_tree_file_count": 18502,
+    "original_tree_hashes_sha256": "2c4f09bcd2489ca94bba8381fad43c2551a888d763c9038246ccc2e3d32aa6b5",
+    "original_tree_byte_identical_after_audit": true
+  },
+  "analysis_script_sha256": "4aa624e306b4b70b4d1137cb5f0e1acbd1d2abeaf527fd9d2cc2220bfed46b94"
+}

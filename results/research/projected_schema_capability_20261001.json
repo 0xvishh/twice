@@ -1,0 +1,180 @@
+{
+  "kind": "twice-public-projected-schema-capability-review-v1",
+  "native_task_trials": 0,
+  "strict_synthetic_fixture_passed": false,
+  "scope": "provider/native compatibility, no task performance or learning; instruction compliance and native schema legality are distinct",
+  "preflight_sha256": "b7edf4b884a2d27c6d34463155702fcb77c9bbb2b0f1deef22a80731fe5d66e0",
+  "terminal_gate_receipt_sha256": "6d3f1e30c29dc20efd6c9836582086a1f6222a578c270956c30d77341e737f94",
+  "review_script_sha256": "54bc2afb8e4819464946aadd32db2d241676e4d100d0c47febc17cbfa990930f",
+  "models": [
+    {
+      "model": "gemini-3.8-flash",
+      "strict_fixture_passed": false,
+      "all_native_responses_valid": true,
+      "all_requested_branches_and_arguments_covered": false,
+      "checks": [
+        {
+          "requested_branch": "get_database_metadata",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": false,
+          "strict_fixture_passed": false
+        },
+        {
+          "requested_branch": "get_data_summary",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": true,
+          "strict_fixture_passed": true
+        },
+        {
+          "requested_branch": "query_sql",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": false,
+          "auxiliary_empty_thought_compliant": false,
+          "strict_fixture_passed": false
+        },
+        {
+          "requested_branch": "estimate_survival_by_group",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": false,
+          "strict_fixture_passed": false
+        },
+        {
+          "requested_branch": "predict_cohort_survival",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": false,
+          "auxiliary_empty_thought_compliant": false,
+          "strict_fixture_passed": false
+        },
+        {
+          "requested_branch": "submit_cohort_report",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": true,
+          "strict_fixture_passed": true
+        },
+        {
+          "requested_branch": "submission",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": null,
+          "strict_fixture_passed": true
+        }
+      ],
+      "logical_calls": 7,
+      "actual_generation_sends": 9,
+      "additional_retry_sends": 2,
+      "http_status_counts": {
+        "200": 7,
+        "None": 1,
+        "429": 1
+      },
+      "known_usage_subtotals": {
+        "input_tokens": 14876,
+        "output_tokens": 7836,
+        "total_tokens": 22712,
+        "cost_usd": 0.040542
+      },
+      "unknown_billable_sends": 2,
+      "all_in_rate_estimate_usd": null
+    },
+    {
+      "model": "gemini-3.7-flash",
+      "strict_fixture_passed": false,
+      "all_native_responses_valid": true,
+      "all_requested_branches_and_arguments_covered": true,
+      "checks": [
+        {
+          "requested_branch": "get_database_metadata",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": false,
+          "strict_fixture_passed": false
+        },
+        {
+          "requested_branch": "get_data_summary",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": true,
+          "strict_fixture_passed": true
+        },
+        {
+          "requested_branch": "query_sql",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": false,
+          "strict_fixture_passed": false
+        },
+        {
+          "requested_branch": "estimate_survival_by_group",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": true,
+          "strict_fixture_passed": true
+        },
+        {
+          "requested_branch": "predict_cohort_survival",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": true,
+          "strict_fixture_passed": true
+        },
+        {
+          "requested_branch": "submit_cohort_report",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": true,
+          "strict_fixture_passed": true
+        },
+        {
+          "requested_branch": "submission",
+          "native_valid": true,
+          "requested_tool_and_arguments_match": true,
+          "auxiliary_empty_thought_compliant": null,
+          "strict_fixture_passed": true
+        }
+      ],
+      "logical_calls": 7,
+      "actual_generation_sends": 9,
+      "additional_retry_sends": 2,
+      "http_status_counts": {
+        "200": 7,
+        "429": 2
+      },
+      "known_usage_subtotals": {
+        "input_tokens": 14876,
+        "output_tokens": 3594,
+        "total_tokens": 18470,
+        "cost_usd": 0.0246345
+      },
+      "unknown_billable_sends": 2,
+      "all_in_rate_estimate_usd": null
+    }
+  ],
+  "input_hashes": {
+    "preflight.json": "b7edf4b884a2d27c6d34463155702fcb77c9bbb2b0f1deef22a80731fe5d66e0",
+    "terminal.json": "6d3f1e30c29dc20efd6c9836582086a1f6222a578c270956c30d77341e737f94",
+    "gemini-3.8-flash/get_database_metadata_response.private.json": "36a1eab047c051d0d29c7d10383045c4de5556c0997b794f331f0f3fb4ecc1eb",
+    "gemini-3.8-flash/get_data_summary_response.private.json": "2c27b8394106c654ea186f0a07331ea8a19468fe560a4a1340317eef4614a8b7",
+    "gemini-3.8-flash/query_sql_response.private.json": "30df87f63ebcc4ac1f62a31e8f39690de5a8cc8d260db949d7b3a6d1e1287ea4",
+    "gemini-3.8-flash/estimate_survival_by_group_response.private.json": "30168b6164df1ae04b690c443c6801838e1aeed64fc7e23fbf1b1f648fb569f6",
+    "gemini-3.8-flash/predict_cohort_survival_response.private.json": "74db76399a0b67056c6776b2468002401570720dd347058f7c2a6b42e0f00096",
+    "gemini-3.8-flash/submit_cohort_report_response.private.json": "37390042420b97a92d23ae48212d7f0be30e31363c77c1375ea7dc6252cc5730",
+    "gemini-3.8-flash/submission_response.private.json": "5884f488cbed85a221834fd1428d4faa49f068447b01883d3eef73e66986bdbd",
+    "gemini-3.8-flash/attempts.jsonl": "72c584560029d6f7ac2f9200e2b831d51507ef825539b890397bbde526809f0e",
+    "gemini-3.7-flash/get_database_metadata_response.private.json": "488de1d034a01986e2ab4ef5f6bffdc97e7b15b0c4ac847ec37d2ca5354b3068",
+    "gemini-3.7-flash/get_data_summary_response.private.json": "b5ec13c3c8d3fef835c823b720e2feecff84ee2c69fc7b314b455e6b58604c7e",
+    "gemini-3.7-flash/query_sql_response.private.json": "1d68157945ad9d67544f680d0775e61d6b6fb93d3eb1e9f637ad4fb722c59edc",
+    "gemini-3.7-flash/estimate_survival_by_group_response.private.json": "4b97a0dc66506c98c36b538e7272826cc9341478e746e2b45f179ac8e3a4eae7",
+    "gemini-3.7-flash/predict_cohort_survival_response.private.json": "4c61baeddd9b9e6740018a44f6e84f28faa6a03737fb0b99b0ea227e35dd089f",
+    "gemini-3.7-flash/submit_cohort_report_response.private.json": "c9a795709afef9e586c1bd8a028441a4a100d3640686d91a8db9ab3123649247",
+    "gemini-3.7-flash/submission_response.private.json": "a38294a644ac92a6413346107a3fea30c988746d6804e03a47b921e8eb8f02b7",
+    "gemini-3.7-flash/attempts.jsonl": "4e768630deed9f3a1fdb73003dc650e158c470f2851360cec8bbad8f1a8f1a72"
+  },
+  "eligible_by_native_branch_coverage": [
+    "gemini-3.7-flash"
+  ],
+  "admission_criterion_timing": "native-branch coverage review after public engineering gate, declared before next real task study; original stricter fixture failures retained"
+}

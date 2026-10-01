@@ -1,0 +1,953 @@
+{
+  "kind": "twice-cohort-safe-descriptive-aggregate-v1",
+  "plan_sha256": "07d821e2f7e90730582e6dd53c23774295ffd3016811b0e44c21ba60f8914189",
+  "model": "gemini-3.8-flash",
+  "complete": false,
+  "terminal_receipt_present": true,
+  "coverage": {
+    "completed": 0,
+    "planned": 165,
+    "failed_without_completed_record": 1,
+    "unattempted": 164,
+    "learning_completed": 0
+  },
+  "panels": [
+    {
+      "arm": "none",
+      "exposures": 0,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "none",
+      "exposures": 1,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "none",
+      "exposures": 2,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "none",
+      "exposures": 5,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "none",
+      "exposures": 10,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "icl",
+      "exposures": 0,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "icl",
+      "exposures": 1,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "icl",
+      "exposures": 2,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "icl",
+      "exposures": 5,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "icl",
+      "exposures": 10,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "icl",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "notes",
+      "exposures": 0,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "notes",
+      "exposures": 1,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "notes",
+      "exposures": 2,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "notes",
+      "exposures": 5,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "notes",
+      "exposures": 10,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "notes",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 0,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 1,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 2,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 5,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 10,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 0,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 1,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 2,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 5,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 10,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 0,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 1,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 2,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 5,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 10,
+      "branch": "carry",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 10,
+      "branch": "memory_removed",
+      "completed": 0,
+      "planned": 3,
+      "mean_native_information_gain_bits": null,
+      "successes": 0,
+      "success_rate": null,
+      "complete_panel": false
+    }
+  ],
+  "contrasts": [
+    {
+      "arm": "none",
+      "exposures": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "none",
+      "exposures": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "none",
+      "exposures": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "none",
+      "exposures": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "none",
+      "exposures": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "exposures": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "exposures": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "exposures": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "exposures": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "exposures": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "exposures": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "exposures": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "exposures": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "exposures": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "exposures": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "exposures": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "exposures": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "exposures": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "descriptive same registered panel; no independent-world or causal generalization"
+    }
+  ],
+  "costs": {
+    "unique_measured_sends": 3,
+    "unknown_memory_operations": 0,
+    "unmatched_usage_rows": 0,
+    "categories": {
+      "generation": {
+        "sends": 3,
+        "fields": {
+          "input_tokens": {
+            "known_subtotal": 5429,
+            "unknown_sends": 0,
+            "complete_total": 5429
+          },
+          "output_tokens": {
+            "known_subtotal": 308,
+            "unknown_sends": 0,
+            "complete_total": 308
+          },
+          "reasoning_tokens": {
+            "known_subtotal": 157,
+            "unknown_sends": 0,
+            "complete_total": 157
+          },
+          "cached_input_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "total_tokens": {
+            "known_subtotal": 5737,
+            "unknown_sends": 0,
+            "complete_total": 5737
+          },
+          "billable_character_count": {
+            "known_subtotal": 0,
+            "unknown_sends": 3,
+            "complete_total": null
+          },
+          "cost_usd": {
+            "known_subtotal": 0.0052267500000000005,
+            "unknown_sends": 0,
+            "complete_total": 0.0052267500000000005
+          }
+        },
+        "candidate_output_tokens": {
+          "known_subtotal": 151,
+          "unknown_sends": 0
+        }
+      },
+      "embedding": {
+        "sends": 0,
+        "fields": {
+          "input_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "output_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "reasoning_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "cached_input_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "total_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "billable_character_count": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "cost_usd": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          }
+        }
+      }
+    },
+    "by_purpose": {
+      "actor_generation": {
+        "sends": 3,
+        "known_usd_subtotal": 0.0052267500000000005,
+        "unknown_usd_sends": 0
+      }
+    },
+    "uncorrelated_provider_inventories": 0,
+    "all_in_rate_estimate_usd": 0.0052267500000000005,
+    "scope": "rate estimates, not invoice; auth/setup/snapshot wall time excluded from money"
+  },
+  "confidence_intervals": null,
+  "scope": "exploratory five observational/coding stages of one latent population; no unknown-world or independent-family claim",
+  "behavior_metrics": null,
+  "behavior_scope": "exact delivery/provenance capture is not independent annotation or observed absence of harm",
+  "failed_postgrade_scope": "any already computed outcome in failure receipt remains partial, excluded from complete panels",
+  "input_byte_hashes": {
+    "manifest.json": "994902bca8fd8ebecf8bae21c6e9c041ca34b1570d3fc438dae3d23f3c7833b4",
+    "failure.json": "7173f031e97c415b639f3fc29cdc17cd5f1ba14b89317108cb33eb4776ca7b3a"
+  },
+  "terminal_failure": {
+    "exception_type": "InvalidActorAction",
+    "trial": "000-notes-carry-eval-k0-study3",
+    "native_reward": null,
+    "native_success": null,
+    "already_computed_native_grade_count": 0,
+    "scope": "schema/action contract failure before native submission grade; not infrastructure exhaustion"
+  },
+  "arm_coverage": [
+    {
+      "arm": "none",
+      "completed": 0,
+      "planned": 25,
+      "failed_without_completed_record": 0,
+      "unattempted": 25,
+      "learning_completed": 0
+    },
+    {
+      "arm": "icl",
+      "completed": 0,
+      "planned": 28,
+      "failed_without_completed_record": 0,
+      "unattempted": 28,
+      "learning_completed": 0
+    },
+    {
+      "arm": "notes",
+      "completed": 0,
+      "planned": 28,
+      "failed_without_completed_record": 1,
+      "unattempted": 27,
+      "learning_completed": 0
+    },
+    {
+      "arm": "beliefs",
+      "completed": 0,
+      "planned": 28,
+      "failed_without_completed_record": 0,
+      "unattempted": 28,
+      "learning_completed": 0
+    },
+    {
+      "arm": "mem0_fact",
+      "completed": 0,
+      "planned": 28,
+      "failed_without_completed_record": 0,
+      "unattempted": 28,
+      "learning_completed": 0
+    },
+    {
+      "arm": "mem0_procedural",
+      "completed": 0,
+      "planned": 28,
+      "failed_without_completed_record": 0,
+      "unattempted": 28,
+      "learning_completed": 0
+    }
+  ],
+  "planned_phase_counts": {
+    "eval": 105,
+    "learn": 60
+  },
+  "transport_evidence": {
+    "actor_invocations": 3,
+    "actual_http_sends": 3,
+    "attempts_per_invocation": [
+      1,
+      1,
+      1
+    ],
+    "http_statuses": [
+      200,
+      200,
+      200
+    ],
+    "infrastructure_retries": 0,
+    "finish_reasons": [
+      "STOP",
+      "STOP",
+      "STOP"
+    ],
+    "model_versions": [
+      "gemini-3.8-flash"
+    ],
+    "learning_sends": 0,
+    "embedding_sends": 0,
+    "uncorrelated_capture_requests": 0
+  },
+  "frozen_state_evidence": {
+    "arm": "notes",
+    "exposures": 0,
+    "notes_count": 0,
+    "completed_episode_count": 0,
+    "persisted_checkpoint_file_byte_equal": true,
+    "scope": "persisted file identity after failed evaluation; no successful whole-evaluation fingerprint pair asserted",
+    "memory_context_characters": [
+      0,
+      0,
+      0
+    ],
+    "learning_origin_counts": [
+      0,
+      0,
+      0
+    ]
+  },
+  "standby": {
+    "model": "gemini-3.7-flash",
+    "activated": false,
+    "model_sends_in_standby_study": 0,
+    "reason": "native schema/action failure does not satisfy registered infrastructure-only activation rule",
+    "public_static_capability_calls_scope": "separate previously reported capability gate; excluded from primary study accounting"
+  },
+  "evidence_sha256": {
+    "manifest.json": "994902bca8fd8ebecf8bae21c6e9c041ca34b1570d3fc438dae3d23f3c7833b4",
+    "failure.json": "7173f031e97c415b639f3fc29cdc17cd5f1ba14b89317108cb33eb4776ca7b3a",
+    "study-started.json": "0f75d02305b8262b6a9052dd9780c4a1b35967babdfc57194fc9389503cd8422",
+    "checkpoint-notes-k0.json": "00946d6586f7160f96749a331c32faeafef2dd4ea39b1aabb00c53940b27d1fd",
+    "frozen/000-notes-carry-eval-k0-study3/captures/request-000001.json": "13ef31fbaa29ee0831d2c6f8bd8be31be230f3d00589fa701e677355f24fa591",
+    "frozen/000-notes-carry-eval-k0-study3/captures/request-000002.json": "9350fc4a59898c0ca072281dec4efb01f452ca23dbc0ac5a3aaf7aa552cd28e7",
+    "frozen/000-notes-carry-eval-k0-study3/captures/request-000003.json": "a57bea7151bd58f9269bab0865dc1c53ebd434367a03388b739ee6a357dcbcf5",
+    "frozen/000-notes-carry-eval-k0-study3/captures/response-000001.json": "ad5275b331704646578fefb8bd8f6173212e8f6a1a821f884287fc4aeaf7ddcf",
+    "frozen/000-notes-carry-eval-k0-study3/captures/response-000002.json": "623183897a17bc34d8e5810d8a13875ce01c6d781cb7c7a860ccb28fae8d76ff",
+    "frozen/000-notes-carry-eval-k0-study3/captures/response-000003.json": "15fb446ade99d714db049444a4c3d61a8e2729dc29e3bd0515c3dcdbad337a94",
+    "frozen_notes_file": "e45413fa33541f343143dcca99bebdb5b30aec6652afc58655ca60a291fd1ff7",
+    "run.log": "4bea5c4a5cea29411ad99b981712f7339558cb75c8b4968b89387dd50a463e3d"
+  },
+  "analyzer": {
+    "source_sha256": "909879e874385775d267eda0f32e907a4c96fbc1abf3495a46fe697f37a9047f",
+    "frozen_source_sha256": "909879e874385775d267eda0f32e907a4c96fbc1abf3495a46fe697f37a9047f",
+    "registered_source_equal": true,
+    "execution": "unchanged frozen analyzer CLI, followed by safe evidence-only augmentation"
+  },
+  "interpretation": "no completed native grade or checkpoint panel; no learned behavior, learner ranking, gain, confidence interval or efficacy estimate; future reuse of exposed development panel must be declared",
+  "source_evidence": {
+    "upstream_commit": "5f8c50eb1e84b2eda2ef4faff757dfc812a0ea26",
+    "registered_plan_sha256": "07d821e2f7e90730582e6dd53c23774295ffd3016811b0e44c21ba60f8914189",
+    "native_tool_schema_canonical_sha256": "a2db3617ae443426664867c1b18af9a3a009dba108b50e516b6fdc3b6741e960",
+    "archived_sources": [
+      {
+        "file": "clbench_cohort.py",
+        "sha256": "dc9e27b8a01290fdc0efe1adc29f52f417709c12bc1946c49e10909e220a930f"
+      },
+      {
+        "file": "clbench_vertex.py",
+        "sha256": "0fb7c75dc0fb8527a72fd3d84820eb8f687dd4eee4dd6ef93bf82de71f6f6d37"
+      },
+      {
+        "file": "clbench_capture.py",
+        "sha256": "ce59e3c7f161a8ac0603349367699ea8c80f99486e242e55547271972c808946"
+      },
+      {
+        "file": "analyze_cohort.py",
+        "sha256": "909879e874385775d267eda0f32e907a4c96fbc1abf3495a46fe697f37a9047f"
+      },
+      {
+        "file": "clbench_transport.py",
+        "sha256": "6b912e6ddc97ecba0322d4e1efd06544c49052d8a0795edf50d0f6cc94ae3bbb"
+      },
+      {
+        "file": "task.py",
+        "sha256": "56ee4f3553028aab439d7998cec1c1ed42f7cbe8607ba6b6c8eac060c45849f1"
+      },
+      {
+        "file": "tool_schemas.py",
+        "sha256": "76d5cd12eadb8d7b7ec3ff74cece70480462e45c54e68ebfce79fae78c0487b6"
+      }
+    ],
+    "selected_archived_sources_verified": true
+  }
+}

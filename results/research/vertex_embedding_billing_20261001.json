@@ -1,0 +1,100 @@
+{
+  "all_in_usd_if_including_embeddings": null,
+  "billing_api_read_only_result": {
+    "http_status": 403,
+    "reason": "SERVICE_DISABLED",
+    "service": "cloudbilling.googleapis.com",
+    "service_enabled": false
+  },
+  "candidate_vertex_sku_invoice_match_verified": false,
+  "catalog_sha256": "d0b2b113fa682e7a3e75bfc64e3b2cc30ae9a5b21c25113ec30d84e26c5fadda",
+  "checked_date": "2026-10-01",
+  "current_pricing_url": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing",
+  "displayed_price": {
+    "amount": 0.00015,
+    "currency": "USD",
+    "public_unit_label": "count",
+    "quantity": 1000
+  },
+  "do_not_infer_unit_from": [
+    "billable_character_count",
+    "input_token_count",
+    "token quotas",
+    "other service Gemini API SKU",
+    "historical batch rate"
+  ],
+  "embedding_pricing_configuration": null,
+  "embedding_usd": null,
+  "frozen_source_changes": 0,
+  "historical_evidence": [
+    {
+      "current_unit_proof": false,
+      "exact_snapshot_date": null,
+      "index_crawl_age_reported": "about 1.3 years",
+      "kind": "historical_search_index_snapshot",
+      "live_url_result": "redirects to current ambiguous count table",
+      "price_usd_per_1000": 0.00015,
+      "scope": "Gemini Embedding global online",
+      "semantic_unit": "input_tokens",
+      "url": "https://cloud.google.com/vertex-ai/generative-ai/pricing?hl=he"
+    },
+    {
+      "current_online_unit_proof": false,
+      "price_usd_per_1000": 0.00012,
+      "publication_date": "2025-09-16",
+      "scope": "BigQuery batch embedding generation",
+      "semantic_unit": "input_tokens",
+      "url": "https://cloud.google.com/blog/products/data-analytics/use-gemini-and-open-source-text-embedding-models-in-bigquery"
+    }
+  ],
+  "installs": 0,
+  "public_catalog_url": "https://cloud.google.com/__/json/searchskus?currency=USD&filter=embedding",
+  "research_model_calls": 0,
+  "scope": {
+    "location": "global",
+    "model": "gemini-embedding-001",
+    "provider": "Vertex AI",
+    "request_type": "online"
+  },
+  "selected_public_skus": [
+    {
+      "description": "EmbedContent input token count for gemini-embedding-001",
+      "prices": [
+        "0.15 USD per 1,000,000 count"
+      ],
+      "service": "Gemini API",
+      "service_id": "AEFD-7695-64FA",
+      "service_regions": [
+        "global"
+      ],
+      "sku_id": "E211-E01C-0CB3"
+    },
+    {
+      "description": "Large Text Embedding Model - Batch Predictions",
+      "prices": [
+        "0.00012 USD per 1,000 count"
+      ],
+      "service": "Vertex AI",
+      "service_id": "C7E2-9256-1C43",
+      "service_regions": [
+        "global"
+      ],
+      "sku_id": "FF6E-C6EF-0795"
+    },
+    {
+      "description": "Large Text Embedding Model - Predictions",
+      "prices": [
+        "0.00015 USD per 1,000 count"
+      ],
+      "service": "Vertex AI",
+      "service_id": "C7E2-9256-1C43",
+      "service_regions": [
+        "global"
+      ],
+      "sku_id": "E4FB-7AE2-9CAE"
+    }
+  ],
+  "semantic_billing_unit": null,
+  "service_changes": 0,
+  "verified_unit_status": "unresolved"
+}

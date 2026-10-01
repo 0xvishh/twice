@@ -1,4 +1,31 @@
-# Handoff: everything a new agent (Codex) needs to continue Twice
+# Twice handoff
+
+## Current instructions — 2026-10-01
+
+**The user cancelled the large CL-Bench run. Do not resume it or start another
+large experiment.** Read [research/ARCHITECTURE_SESSION_HANDOFF.md](research/ARCHITECTURE_SESSION_HANDOFF.md)
+for the current audit, architecture challenges, validated adapter contracts,
+minimum two-episode validation, preserved failures and next-session decisions.
+
+Three completed cold trials and the interrupted fourth trial are preserved;
+there had been zero training. Broad learning efficacy, transfer, retention,
+strategy reuse and positive net savings remain unproven. The two-episode run
+completed and passed adapter/grading/persisted state/frozen mechanics, with a
+negative frozen task grade preserved. It establishes no learning benefit. Safe public evidence
+and private raw evidence have separate preservation boundaries in the handoff.
+
+The primary checkout passes the full 421-test check. Isolated v2 corrections are
+preserved as a research patch with 35 passing core tests and known whole-suite
+failures; they have not been merged into production. The current branch is
+`claude/gracious-mendel-1agnus`. No PR is requested.
+
+## Historical Claude handoff — retained for evidence only
+
+Everything below is historical context, including obsolete merge instructions,
+model restrictions, run plans and scoreboard claims. It is **not the current
+execution plan**. The independent evidence audit corrects attribution, arithmetic
+and overclaims. Current user instructions and the current architecture handoff
+above take precedence. Do not blindly continue the historical open-work list.
 
 Written 2026-10-01 from the Claude Code sessions that built this. Read this first, then CLAUDE.md, CONTRIBUTING.md and docs/ARCHITECTURE.md. Where this file and a numbered doc disagree, the numbered doc and the committed records win. Numbers here are copied from them.
 

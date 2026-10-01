@@ -72,7 +72,7 @@ Everything runs locally; nothing leaves your machine, except \`bench --live\`, w
 lab's simulated sessions (no real data) to mem0 and Supermemory to record their answers.
 
 Options:
-  --path <dir>         transcripts root for scan and ingest (default: ~/.claude/projects)
+  --path <dir>         Claude transcripts root for scan/ingest; explicit ingest reads only this root
   --min-sessions <n>   sessions a pattern must appear in (default: 3)
   --top <n>            rows per section (default: 10)
   --share              mask quotes and names so the output can be posted
@@ -397,7 +397,7 @@ if (values.version) {
   try {
     if (cmd === 'ingest') {
       const root = values.path ?? defaultRoot();
-      const { files, added } = await ingest(ledger, root);
+      const { files, added } = await ingest(ledger, root, values.path === undefined);
       const derived = deriveIncremental(ledger);
       console.log(
         `ingested ${added} new events from ${files} transcripts; re-derived ${derived} sessions`,
@@ -428,21 +428,29 @@ if (values.version) {
 
 /** Backfill Claude Code, Codex, Gemini CLI, Muse Code, Hermes Agent and OpenClaw logs: one transaction per file; the ledger dedupes by
  * canonical id. A missing root is skipped; all missing is an error. */
-async function ingest(ledger: Ledger, root: string): Promise<{ files: number; added: number }> {
+async function ingest(
+  ledger: Ledger,
+  root: string,
+  discoverDefaults: boolean,
+): Promise<{ files: number; added: number }> {
   const seen = new Set<string>();
   const now = new Date().toISOString();
   const missing = (e: unknown) =>
     (e as NodeJS.ErrnoException).code === 'ENOENT' ? [] : Promise.reject(e);
   const cc = await findTranscripts(root).catch(missing);
-  const codex = await findRollouts(defaultCodexRoot()).catch(missing);
-  const gemini = await findGeminiSessions(defaultGeminiRoot()).catch(missing);
-  const muse = await findMuseSessions(defaultMuseRoot()).catch(missing);
-  const hermes = await findHermesDbs();
-  const openclaw = await findOpenclawDbs();
+  const codex = discoverDefaults ? await findRollouts(defaultCodexRoot()).catch(missing) : [];
+  const gemini = discoverDefaults
+    ? await findGeminiSessions(defaultGeminiRoot()).catch(missing)
+    : [];
+  const muse = discoverDefaults ? await findMuseSessions(defaultMuseRoot()).catch(missing) : [];
+  const hermes = discoverDefaults ? await findHermesDbs() : [];
+  const openclaw = discoverDefaults ? await findOpenclawDbs() : [];
   const dbs = hermes.length + openclaw.length;
   if (!cc.length && !codex.length && !gemini.length && !muse.length && !dbs) {
     fail(
-      `no transcripts found at ${root}, ${defaultCodexRoot()}, ${defaultGeminiRoot()}, ${defaultMuseRoot()}, ${defaultHermesDb()} or ${openclawState()}`,
+      discoverDefaults
+        ? `no transcripts found at ${root}, ${defaultCodexRoot()}, ${defaultGeminiRoot()}, ${defaultMuseRoot()}, ${defaultHermesDb()} or ${openclawState()}`
+        : `no transcripts found at ${root}`,
     );
   }
   let added = 0;

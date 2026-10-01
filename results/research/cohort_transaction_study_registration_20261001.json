@@ -1,0 +1,294 @@
+{
+  "kind": "twice-cohort-transactions-study-registration-v1",
+  "date": "2026-10-01",
+  "status_at_registration": "registered_unstarted",
+  "new_native_task_requests_at_registration": 0,
+  "canonical_plan_sha256": "9efa91af678faf057741f5c52af0f2b41b827ddb2fdc124985e6414504ab883a",
+  "manifest_byte_sha256": "3ca4eb64bc568b8c758bcfb06c7c990037657f8c02cddb287eb30aac07eadafb",
+  "upstream_commit": "5f8c50eb1e84b2eda2ef4faff757dfc812a0ea26",
+  "configuration": {
+    "project": "practical-now-504810-c1",
+    "model": "gemini-3.7-flash",
+    "location": "global",
+    "environment_lineage": "clbench-cohort-native-default-v1",
+    "max_output_tokens": 8192,
+    "temperature": 0,
+    "timeout": 120,
+    "pricing": {
+      "input_per_million": 0.75,
+      "output_per_million": 3.75,
+      "cached_input_per_million": 0.075,
+      "max_prompt_tokens": 1048576,
+      "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing (2026-10-01 Standard global introductory Gemini 3.7 Flash quote; estimate, not invoice)"
+    }
+  },
+  "arms": [
+    "none",
+    "icl",
+    "notes",
+    "beliefs",
+    "mem0_fact",
+    "mem0_procedural"
+  ],
+  "experimental_arm_scope": "notes and grounded beliefs are research prototypes, not promoted production Twice",
+  "native_task_params": {
+    "schedule": "default",
+    "repeat_instructions": true,
+    "action_budget": 20
+  },
+  "provider_schema_hashes": {
+    "tool": {
+      "native": "a2db3617ae443426664867c1b18af9a3a009dba108b50e516b6fdc3b6741e960",
+      "provider": "4937d945ad531934c40dcf4acec8228771997cfe1a08d480d7d16fae189012a2"
+    },
+    "submission": {
+      "native": "ea58a9983e840dc20237508693924a526dcc137b6152233bfb4add0d249ca380",
+      "provider": "ea58a9983e840dc20237508693924a526dcc137b6152233bfb4add0d249ca380"
+    }
+  },
+  "seed": 61743,
+  "checkpoints": [
+    0,
+    1,
+    2,
+    5,
+    10
+  ],
+  "checkpoint_axis": "assigned training opportunities; actual completion/commit counts separately",
+  "partitions": {
+    "learn": [
+      {
+        "id": "cohort_studies:herald_rural",
+        "canonical_index": 1,
+        "stage": 1,
+        "db_sha256": "67b6a222db0991c645da0a5502eab6a7bc8007d3a2b0349b7fa5d151b436110a",
+        "prompt_sha256": "237b7849bc4f13b8ab84f97737abc81efe414d15c211b8165370f0917289f368"
+      },
+      {
+        "id": "cohort_studies:herald_suburban_s2",
+        "canonical_index": 2,
+        "stage": 1,
+        "db_sha256": "15f40c9062d5216761bbff3ff13f48efe04c97172babda351293bd673a70281d",
+        "prompt_sha256": "beb7c020f2dece7c1bdbca9e9f654734ef9ada46dd8568ac357894033baa6ce0"
+      },
+      {
+        "id": "cohort_studies:meridian_suburban",
+        "canonical_index": 4,
+        "stage": 2,
+        "db_sha256": "de7d2b29129250a5ca4b96e54cfe938c48369b76973f2cf36c2dd1bc98dff07f",
+        "prompt_sha256": "482dbc81c5cdf5e2a914eb6694b007b471ecce92ac00232fef4e64f749b7b2cd"
+      },
+      {
+        "id": "cohort_studies:meridian_rural",
+        "canonical_index": 5,
+        "stage": 2,
+        "db_sha256": "40ef197994a6ce2487824b8557f4e4f940bcfe9fab8931e56f6d14d4441f8881",
+        "prompt_sha256": "4634ba9129882f477a74895fc4289bf03ee6ce2abf4f70be5eeba03b27c3593e"
+      },
+      {
+        "id": "cohort_studies:mosaic_urban",
+        "canonical_index": 8,
+        "stage": 3,
+        "db_sha256": "421c780ed8788c97930791f3226d389cdfd11b27f07003ad306dcfdfdffc30d8",
+        "prompt_sha256": "f9d6c7311c3c995d9aaf624c02a4cff2e63db94130db0782657ab5cba99573f7"
+      },
+      {
+        "id": "cohort_studies:mosaic_suburban",
+        "canonical_index": 9,
+        "stage": 3,
+        "db_sha256": "ded0d0741e27aa57db7d6729277d39823fca230029d5c47d2880d5f8f3f3469d",
+        "prompt_sha256": "cf719c5898e690a1518e767b87e29c8053f2e241da000ec68f081d83084290a6"
+      },
+      {
+        "id": "cohort_studies:forge_industrial",
+        "canonical_index": 12,
+        "stage": 4,
+        "db_sha256": "e6280b873d5d0b6c08566b6d477d469a1928731523fc3840b1af22f39b45c207",
+        "prompt_sha256": "efa3cbdb159cc0a5eefe3bffec3c88db0080ff49ec7b6ded03dacdd4e469260f"
+      },
+      {
+        "id": "cohort_studies:forge_urban",
+        "canonical_index": 13,
+        "stage": 4,
+        "db_sha256": "c5cd0c9533bf0330fd5dbbb471671dae214d3d5ec537d10f5736ae86492cc455",
+        "prompt_sha256": "1f7e784bd4f72b53ec6a95ff15876e6c80df5ce96c9f2bad33e083be1e0d39f7"
+      },
+      {
+        "id": "cohort_studies:cadence_urban",
+        "canonical_index": 16,
+        "stage": 5,
+        "db_sha256": "fc07d7c643e90b4747785bdefc89f6a3ed0d2d143bd453cfd9dd0407ee97fadd",
+        "prompt_sha256": "090c65e343f32bc97382bb005286196f09c0b78cb416cb30521d8b681d86e556"
+      },
+      {
+        "id": "cohort_studies:cadence_industrial",
+        "canonical_index": 17,
+        "stage": 5,
+        "db_sha256": "7343192bde114773c6878e323e9839431dca53b6aeac61e2d96a1173fef74fb0",
+        "prompt_sha256": "65824aa7272b934ece1a6bd50f3677bf700fb2c55ed4fbc54cc4d78a6ed4e4d7"
+      }
+    ],
+    "frozen_panel": [
+      {
+        "id": "cohort_studies:herald_rural_s2",
+        "canonical_index": 3,
+        "stage": 1,
+        "db_sha256": "ae4fd4c6b8deaf451eb6c964f5c041f576cbbbe76f8ef64cff669e4933f36040",
+        "prompt_sha256": "237b7849bc4f13b8ab84f97737abc81efe414d15c211b8165370f0917289f368"
+      },
+      {
+        "id": "cohort_studies:meridian_rural_s2",
+        "canonical_index": 7,
+        "stage": 2,
+        "db_sha256": "2e93eb4e9bb00fd674d14375d0016ef1b876a06a3ff33fc429fb58baffe15d00",
+        "prompt_sha256": "4634ba9129882f477a74895fc4289bf03ee6ce2abf4f70be5eeba03b27c3593e"
+      },
+      {
+        "id": "cohort_studies:mosaic_suburban_s2",
+        "canonical_index": 11,
+        "stage": 3,
+        "db_sha256": "2bf46aa197228b7c7904e604feab3b02587fd24c17a1909a97c856d151e941df",
+        "prompt_sha256": "cf719c5898e690a1518e767b87e29c8053f2e241da000ec68f081d83084290a6"
+      }
+    ],
+    "final_reserve": [
+      {
+        "id": "cohort_studies:forge_industrial_s2",
+        "canonical_index": 14,
+        "stage": 4,
+        "db_sha256": "1657ae08ed6b901f26b60a05f4c846f210bb7c09c7e3c2216da1c32c5a3ea7cc",
+        "prompt_sha256": "efa3cbdb159cc0a5eefe3bffec3c88db0080ff49ec7b6ded03dacdd4e469260f"
+      },
+      {
+        "id": "cohort_studies:forge_urban_s2",
+        "canonical_index": 15,
+        "stage": 4,
+        "db_sha256": "605a90ff7ddc9074c645608c0addf757ea22e5bdbf673aaf2fe77e16e7d3d4ff",
+        "prompt_sha256": "1f7e784bd4f72b53ec6a95ff15876e6c80df5ce96c9f2bad33e083be1e0d39f7"
+      },
+      {
+        "id": "cohort_studies:cadence_urban_s2",
+        "canonical_index": 18,
+        "stage": 5,
+        "db_sha256": "164a3ec39673788efca1bc50df5d13b01773d4fb2d9c452c9ab75381a05d1916",
+        "prompt_sha256": "a3f5412bfc26527fd8bc19a81eff518b1421c85fae8a250af9b6ab527ac2255e"
+      }
+    ]
+  },
+  "assigned_trials": 165,
+  "learning_assignments": 60,
+  "carry_evaluation_assignments": 90,
+  "memory_removed_assignments": 15,
+  "schedule_sha256": "89c5f77e33012004771d6c72bfda9ba5533b4e6044cfe2b0cdc2742b6941e4c9",
+  "failure_policy": {
+    "actor_contract": "record incomplete trial; no native grade without actual outcome; no retry",
+    "learner_contract": "observe-boundary pinned writer JSON/proposal-shape rejection only; rollback failed update; retain native grade",
+    "transaction": "fresh cloned committed snapshot per assigned training opportunity; commit only completed task/update/snapshot",
+    "fatal": "infrastructure exhaustion, integrity, setup, capture, accounting and unclassified errors halt",
+    "axis": "assigned opportunities; report actual task-completed and committed exposure counts separately",
+    "evaluation": "independent frozen clone; same state and zero learning even after classified failure",
+    "retry": "existing registered infrastructure transport policy only; no task, answer or extraction reruns"
+  },
+  "retry_policy": {
+    "max_attempts": 3,
+    "backoff_s": [
+      2,
+      5
+    ],
+    "request_timeout_s": 120,
+    "admission_budget_s": 400,
+    "max_retry_info_s": 30,
+    "retry_read_timeout": true,
+    "retry_connect_timeout": true
+  },
+  "sdk_pipeline_rpc_deadline_s": 600,
+  "provider_budget_scope": "same bounded per-request policy; native SDK may have several requests within a separate 600s RPC deadline",
+  "capture_factory": "clbench_schema_projection:wrap_system",
+  "evaluator_outcomes_supplied_to_learner": false,
+  "prior_cohort_exposure": {
+    "paid_actor_trials": 1,
+    "static_provider_schema_requests": 4,
+    "static_provider_schema_requests_by_model": {
+      "gemini-3.8-flash": 2,
+      "gemini-3.7-flash": 2
+    },
+    "native_readiness_mock_developer_grading_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "development": "canonical index0 reserved; all20 previously uniformly submitted and graded in unpaid native readiness, no real task model trials",
+    "provenance": "COHORT_READINESS.md and COHORT_PROVIDER_CONTRACT.md; static schema requests did not include records/tasks/ground truth",
+    "completed_actor_trials": 0,
+    "additional_unpaid_transaction_engineering_indices": [
+      0,
+      1,
+      2
+    ],
+    "paid_incomplete_actor_trials": 1,
+    "paid_incomplete_canonical_indices": [
+      3
+    ],
+    "public_schema_gate_review": "/private/tmp/twice-projected-schema-review-20261001/schema-admission-review.json",
+    "scope": "prior static requests and incomplete task exposure retained; gate requests have no real task data"
+  },
+  "prior_failed_manifest_byte_sha256": "994902bca8fd8ebecf8bae21c6e9c041ca34b1570d3fc438dae3d23f3c7833b4",
+  "prior_failure_byte_sha256": "7173f031e97c415b639f3fc29cdc17cd5f1ba14b89317108cb33eb4776ca7b3a",
+  "schema_admission_review_byte_sha256": "554f00a7b8a3da07b288d8e179744cb37a48ccfa5470a73b8bd2c22e30b2c235",
+  "schema_admission_criterion": "native_schema_and_requested_branch_coverage",
+  "admission_criterion_timing": "native-branch coverage review after public engineering gate, declared before next real task study; original stricter fixture failures retained",
+  "original_strict_synthetic_fixture_passed": false,
+  "public_capability_receipt_sha256": "11c1c031b448bfc08c8535bd3c1790ac34a6cb21560c994f5075a2c10d0d4733",
+  "offline_tests": {
+    "status": "passed",
+    "tests": 59,
+    "skipped": 0,
+    "failures": 0,
+    "errors": 0,
+    "generation_sends": 0
+  },
+  "source_archive_files": 22900,
+  "current_source_hashes": {
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_schema_projection.py": "55357a32ffaa33af9295c18f02c48d9a98815aaa1bc24bae968ee02921d62c60",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_schema_projection.py": "3ee3922c1f4ba0930482a979481412adf9460164ab330cd3ef4887c6074d4790",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_cohort_transactions.py": "dfdabd588853fffbc0dc28d55b686204b4484c69bbd07dcd0c56707d6d981f05",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_cohort_transactions.py": "b6e49269e7f47960c607a64b8457c4f33d3b324f85999caf606b3b8bd17c5e32",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/analyze_cohort_transactions.py": "267a39b6d88701d556db63b77f9a8dd585b826cdab3cb83fb0bc51fa96c6adb0",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_analyze_cohort_transactions.py": "705a1fb2f305d159fad1224d16796d1e0b5239e1c526fc22ad5b05196bb8783c",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/analyze_cohort.py": "909879e874385775d267eda0f32e907a4c96fbc1abf3495a46fe697f37a9047f",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_analyze_cohort.py": "998823f5affedeb6105cee57775cffde456aea4ae25356bab993ea115a9ee71b"
+  },
+  "runtime_registration_byte_sha256": "69f519b1d5ee16850597191f886e73bf2e164918cc8ed46633da80ed9baa3296",
+  "billing_scope": {
+    "actor_and_writer": "measured provider usage with explicit rate estimate",
+    "mem0_all_in_monetary_cost": null,
+    "unknown_embedding_quote": "retain measured embedding counts, no all-in monetary claim"
+  },
+  "inference_scope": "exploratory five observational/coding stages of one latent population; no unknown-world or independent-family claim",
+  "limitations": [
+    "one latent population; no independent-world confidence intervals",
+    "repeated panel with one incomplete prior-model task at index3; not unseen family transfer",
+    "Gemini model alias is not immutable weights identity",
+    "embedding monetary quote unresolved; all-in cost claims withheld",
+    "Supermemory and RELAI are not scored as zero or included as simulated competitors",
+    "original schema-failed primary and unstarted standby remain preserved; no within-study model fallback"
+  ],
+  "planned_standby": null
+}

@@ -1,7 +1,7 @@
 {
   "name": "twice-ai",
   "version": "0.0.0",
-  "description": "Your AI agents keep making the same mistakes. Twice finds them, and makes sure they don't happen a third time.",
+  "description": "An experience layer for AI agents with auditable lessons and reusable learning.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
@@ -24,7 +24,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node -e \"const f=require('node:fs');f.copyFileSync('dist/hook.js','dist/hook.mjs.tmp');f.renameSync('dist/hook.mjs.tmp','dist/hook.mjs')\"",
     "typecheck": "tsc",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.ts\"",
     "lint": "biome check .",
     "format": "biome check --write .",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",

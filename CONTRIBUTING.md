@@ -12,6 +12,9 @@ pnpm check      # lint, typecheck, test, build: run before every PR
 pnpm twice demo # run the CLI from source (a seeded run through the whole pipeline)
 ```
 
+The test command runs files sequentially so the hook and decision latency checks
+do not compete with other test workers. Their timing limits remain unchanged.
+
 Source runs directly with Node's built-in TypeScript support. `pnpm build` compiles to `dist/` for publishing.
 
 ## Ground rules

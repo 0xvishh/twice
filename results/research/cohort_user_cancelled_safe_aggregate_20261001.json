@@ -1,0 +1,1496 @@
+{
+  "kind": "twice-cohort-user-cancelled-safe-aggregate-v1",
+  "plan_sha256": "9efa91af678faf057741f5c52af0f2b41b827ddb2fdc124985e6414504ab883a",
+  "model": "gemini-3.7-flash",
+  "full_declared_schedule": false,
+  "coverage": {
+    "recorded_assignments": 3,
+    "planned_assignments": 165,
+    "native_graded_assignments": 3,
+    "actor_contract_failures": 0,
+    "learner_contract_failures": 0,
+    "terminal_unrecorded_trial": 1,
+    "unattempted_assignments": 161
+  },
+  "arm_coverage": [
+    {
+      "arm": "none",
+      "recorded_assignments": 0,
+      "planned_assignments": 25,
+      "native_graded_assignments": 0,
+      "null_native_grades": 0,
+      "native_successes": 0,
+      "native_success_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "ok": 0,
+        "task_failed": 0
+      },
+      "planned_learning_opportunities": 10
+    },
+    {
+      "arm": "icl",
+      "recorded_assignments": 1,
+      "planned_assignments": 28,
+      "native_graded_assignments": 1,
+      "null_native_grades": 0,
+      "native_successes": 0,
+      "native_success_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "ok": 0,
+        "task_failed": 1
+      },
+      "planned_learning_opportunities": 10
+    },
+    {
+      "arm": "notes",
+      "recorded_assignments": 1,
+      "planned_assignments": 28,
+      "native_graded_assignments": 1,
+      "null_native_grades": 0,
+      "native_successes": 0,
+      "native_success_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "ok": 0,
+        "task_failed": 1
+      },
+      "planned_learning_opportunities": 10
+    },
+    {
+      "arm": "beliefs",
+      "recorded_assignments": 0,
+      "planned_assignments": 28,
+      "native_graded_assignments": 0,
+      "null_native_grades": 0,
+      "native_successes": 0,
+      "native_success_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "ok": 0,
+        "task_failed": 0
+      },
+      "planned_learning_opportunities": 10
+    },
+    {
+      "arm": "mem0_fact",
+      "recorded_assignments": 0,
+      "planned_assignments": 28,
+      "native_graded_assignments": 0,
+      "null_native_grades": 0,
+      "native_successes": 0,
+      "native_success_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "ok": 0,
+        "task_failed": 0
+      },
+      "planned_learning_opportunities": 10
+    },
+    {
+      "arm": "mem0_procedural",
+      "recorded_assignments": 1,
+      "planned_assignments": 28,
+      "native_graded_assignments": 1,
+      "null_native_grades": 0,
+      "native_successes": 1,
+      "native_success_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "ok": 1,
+        "task_failed": 0
+      },
+      "planned_learning_opportunities": 10
+    }
+  ],
+  "exposure_counts": {
+    "none": {
+      "assigned_learning_opportunities": 0,
+      "task_completed_learning_exposures": 0,
+      "committed_learning_exposures": 0
+    },
+    "icl": {
+      "assigned_learning_opportunities": 0,
+      "task_completed_learning_exposures": 0,
+      "committed_learning_exposures": 0
+    },
+    "notes": {
+      "assigned_learning_opportunities": 0,
+      "task_completed_learning_exposures": 0,
+      "committed_learning_exposures": 0
+    },
+    "beliefs": {
+      "assigned_learning_opportunities": 0,
+      "task_completed_learning_exposures": 0,
+      "committed_learning_exposures": 0
+    },
+    "mem0_fact": {
+      "assigned_learning_opportunities": 0,
+      "task_completed_learning_exposures": 0,
+      "committed_learning_exposures": 0
+    },
+    "mem0_procedural": {
+      "assigned_learning_opportunities": 0,
+      "task_completed_learning_exposures": 0,
+      "committed_learning_exposures": 0
+    }
+  },
+  "checkpoint_counts": {
+    "notes": {
+      "0": {
+        "assigned_learning_opportunities": 0,
+        "task_completed_learning_exposures": 0,
+        "committed_learning_exposures": 0,
+        "state_sha256": "df2e92d156dbd2a3fb7d013e960d4dfcfc2b4e22f076c4c550c30bcd9915cc4d",
+        "fingerprint_sha256": "df2e92d156dbd2a3fb7d013e960d4dfcfc2b4e22f076c4c550c30bcd9915cc4d"
+      }
+    },
+    "mem0_procedural": {
+      "0": {
+        "assigned_learning_opportunities": 0,
+        "task_completed_learning_exposures": 0,
+        "committed_learning_exposures": 0,
+        "state_sha256": "07681c2e7ddb9b6ca3f749ebdd1bacedb2beccecf667bdb0b19adbe784765d1f",
+        "fingerprint_sha256": "ba527f4511124530fcae55bd8af4ab113468131c25565d82decf2aa657e729da"
+      }
+    },
+    "icl": {
+      "0": {
+        "assigned_learning_opportunities": 0,
+        "task_completed_learning_exposures": 0,
+        "committed_learning_exposures": 0,
+        "state_sha256": "86f6d247fe0eeaaea6fa4cd83cfa9262ef68a35c5c8ff2e53e553c038d0e00b3",
+        "fingerprint_sha256": "86f6d247fe0eeaaea6fa4cd83cfa9262ef68a35c5c8ff2e53e553c038d0e00b3"
+      }
+    },
+    "beliefs": {
+      "0": {
+        "assigned_learning_opportunities": 0,
+        "task_completed_learning_exposures": 0,
+        "committed_learning_exposures": 0,
+        "state_sha256": "9b9736699f05c6083d1cc4f4cccb2a86d3750a54c7c9e4e23df47c7879747e73",
+        "fingerprint_sha256": "9b9736699f05c6083d1cc4f4cccb2a86d3750a54c7c9e4e23df47c7879747e73"
+      }
+    }
+  },
+  "panels": [
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 0,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 1,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 2,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 5,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 10,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 0,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 1,
+      "native_graded_assignments": 1,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 2,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 1
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 1,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 2,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 5,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 10,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 10,
+      "branch": "memory_removed",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 0,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 1,
+      "native_graded_assignments": 1,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 2,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 1
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 1,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 2,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 5,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 10,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 10,
+      "branch": "memory_removed",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 0,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 1,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 2,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 5,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 10,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 10,
+      "branch": "memory_removed",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 0,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 1,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 2,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 5,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 10,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 10,
+      "branch": "memory_removed",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 0,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 1,
+      "native_graded_assignments": 1,
+      "native_successes": 1,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 2,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 1,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 2,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 5,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 10,
+      "branch": "carry",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 10,
+      "branch": "memory_removed",
+      "planned_assignments": 3,
+      "recorded_assignments": 0,
+      "native_graded_assignments": 0,
+      "native_successes": 0,
+      "null_native_grades": 0,
+      "unrecorded_assignments": 3,
+      "complete_assignment_panel": false,
+      "complete_native_grade_panel": false,
+      "mean_native_information_gain_bits": null,
+      "native_success_rate": null,
+      "task_completion_rate": null,
+      "status_counts": {
+        "actor_contract_failure": 0,
+        "learner_contract_failure": 0,
+        "task_failed": 0
+      },
+      "actor_contract_failure_rate": null
+    }
+  ],
+  "contrasts": [
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "none",
+      "assigned_learning_opportunities": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "icl",
+      "assigned_learning_opportunities": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "notes",
+      "assigned_learning_opportunities": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "beliefs",
+      "assigned_learning_opportunities": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_fact",
+      "assigned_learning_opportunities": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 0,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 1,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 2,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 5,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    },
+    {
+      "arm": "mem0_procedural",
+      "assigned_learning_opportunities": 10,
+      "vs_none_mean_bits": null,
+      "own_cold_change_bits": null,
+      "none_adjusted_cold_change_bits": null,
+      "memory_removal_difference_bits": null,
+      "scope": "full registered native-grade panels only; no available-case or causal generalization"
+    }
+  ],
+  "costs": {
+    "unique_measured_sends": 70,
+    "unknown_memory_operations": 1,
+    "unmatched_usage_rows": 0,
+    "categories": {
+      "generation": {
+        "sends": 47,
+        "fields": {
+          "input_tokens": {
+            "known_subtotal": 212502,
+            "unknown_sends": 6,
+            "complete_total": null
+          },
+          "output_tokens": {
+            "known_subtotal": 19309,
+            "unknown_sends": 6,
+            "complete_total": null
+          },
+          "reasoning_tokens": {
+            "known_subtotal": 8561,
+            "unknown_sends": 6,
+            "complete_total": null
+          },
+          "cached_input_tokens": {
+            "known_subtotal": 23935,
+            "unknown_sends": 6,
+            "complete_total": null
+          },
+          "total_tokens": {
+            "known_subtotal": 231811,
+            "unknown_sends": 6,
+            "complete_total": null
+          },
+          "billable_character_count": {
+            "known_subtotal": 0,
+            "unknown_sends": 47,
+            "complete_total": null
+          },
+          "cost_usd": {
+            "known_subtotal": 0.215629125,
+            "unknown_sends": 6,
+            "complete_total": null
+          }
+        },
+        "candidate_output_tokens": {
+          "known_subtotal": 10748,
+          "unknown_sends": 6
+        }
+      },
+      "embedding": {
+        "sends": 23,
+        "fields": {
+          "input_tokens": {
+            "known_subtotal": 578,
+            "unknown_sends": 0,
+            "complete_total": 578
+          },
+          "output_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "reasoning_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 23,
+            "complete_total": null
+          },
+          "cached_input_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 23,
+            "complete_total": null
+          },
+          "total_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 23,
+            "complete_total": null
+          },
+          "billable_character_count": {
+            "known_subtotal": 0,
+            "unknown_sends": 23,
+            "complete_total": null
+          },
+          "cost_usd": {
+            "known_subtotal": 0,
+            "unknown_sends": 23,
+            "complete_total": null
+          }
+        }
+      }
+    },
+    "by_purpose": {
+      "actor_generation": {
+        "sends": 47,
+        "known_usd_subtotal": 0.215629125,
+        "unknown_usd_sends": 6
+      },
+      "native_sdk_embedding": {
+        "sends": 23,
+        "known_usd_subtotal": 0,
+        "unknown_usd_sends": 23
+      }
+    },
+    "uncorrelated_provider_inventories": 0,
+    "all_in_rate_estimate_usd": null,
+    "scope": "rate estimates, not invoice; auth/setup/snapshot wall time excluded from money",
+    "by_measured_phase": {
+      "acting": {
+        "sends": 70,
+        "known_usd_subtotal": 0.215629125,
+        "unknown_usd_sends": 29
+      }
+    },
+    "purpose_scope": "missing/unavailable attempt phase is not inferred from an uncorrelated fallback collection",
+    "unresolved_cancelled_invocations": 1,
+    "unknown_remainder_scope": "generic analyzer unknown-memory-operation counter includes a cancellation invocation remainder; this does not imply native extraction or an extra proven send"
+  },
+  "execution_counts": {
+    "native_task_actions": {
+      "known_record_subtotal": 28,
+      "unknown_record_count": 0,
+      "terminal_unrecorded_trial_count": 1,
+      "complete_recorded_total": null
+    },
+    "completed_actor_provider_responses": {
+      "known_record_subtotal": 28,
+      "unknown_record_count": 0,
+      "terminal_unrecorded_trial_count": 1,
+      "complete_recorded_total": null
+    },
+    "actor_transport_invocations": {
+      "known_record_subtotal": 28,
+      "unknown_record_count": 0,
+      "terminal_unrecorded_trial_count": 1,
+      "complete_recorded_total": null
+    },
+    "actor_actual_generation_sends": {
+      "known_record_subtotal": 30,
+      "unknown_record_count": 0,
+      "terminal_unrecorded_trial_count": 1,
+      "complete_recorded_total": null
+    }
+  },
+  "confidence_intervals": null,
+  "behavior_metrics": null,
+  "scope": "exploratory five observational/coding stages of one latent population; no unknown-world or independent-family claim",
+  "grade_scope": "completed prefix preserves native grades; interrupted frozen assignment has no native outcome",
+  "exposure_scope": "no training was assigned or completed before user cancellation",
+  "behavior_scope": "delivery/provenance capture alone does not establish behavioral improvement or absence of harm",
+  "status": "cancelled_by_user",
+  "runner_terminal_receipt_generated": false,
+  "validation_adapter": {
+    "kind": "in_memory_terminal_contract_adapter_only",
+    "scope": "uses failure-shaped fields solely to validate preserved prefix; no failure file or runner failure claim"
+  },
+  "cancellation": {
+    "producer": "root external controller, not cohort runner",
+    "signal": "SIGINT",
+    "observed_exit_code": 130,
+    "active_unrecorded_trial": "003-beliefs-carry-eval-k0-study3",
+    "active_native_grade": null,
+    "unresolved_captured_invocations": 1,
+    "unresolved_actual_wire_send_started": null,
+    "unresolved_billable_usage": null
+  },
+  "completed_cold_start_observations": [
+    {
+      "trial": "000-notes-carry-eval-k0-study3",
+      "arm": "notes",
+      "exposures": 0,
+      "status": "task_failed",
+      "native_reward": -0.001713,
+      "success": false,
+      "state_before_sha256": "df2e92d156dbd2a3fb7d013e960d4dfcfc2b4e22f076c4c550c30bcd9915cc4d",
+      "state_after_sha256": "df2e92d156dbd2a3fb7d013e960d4dfcfc2b4e22f076c4c550c30bcd9915cc4d"
+    },
+    {
+      "trial": "001-mem0_procedural-carry-eval-k0-study3",
+      "arm": "mem0_procedural",
+      "exposures": 0,
+      "status": "ok",
+      "native_reward": 0.014552,
+      "success": true,
+      "state_before_sha256": "ba527f4511124530fcae55bd8af4ab113468131c25565d82decf2aa657e729da",
+      "state_after_sha256": "ba527f4511124530fcae55bd8af4ab113468131c25565d82decf2aa657e729da"
+    },
+    {
+      "trial": "002-icl-carry-eval-k0-study3",
+      "arm": "icl",
+      "exposures": 0,
+      "status": "task_failed",
+      "native_reward": -0.017936,
+      "success": false,
+      "state_before_sha256": "86f6d247fe0eeaaea6fa4cd83cfa9262ef68a35c5c8ff2e53e553c038d0e00b3",
+      "state_after_sha256": "86f6d247fe0eeaaea6fa4cd83cfa9262ef68a35c5c8ff2e53e553c038d0e00b3"
+    }
+  ],
+  "evidence_scope": "three or fewer preserved cold-start observations; no learning curve, ranking, transfer or behavior effect",
+  "usage_absence_normalization": {
+    "failed_response_events": 6,
+    "scope": "analytical copy only: failed responses with no raw provider usage retain unknown quantities rather than normalizer default zero; original rows/receipts untouched"
+  },
+  "input_byte_hashes": {
+    "cancellation-receipt.json": "09c673eb049e1ba832b3f46d06b64927be33077d979ae2d1c087bde4a501ce16",
+    "manifest.json": "3ca4eb64bc568b8c758bcfb06c7c990037657f8c02cddb287eb30aac07eadafb",
+    "records.jsonl": "51ad4d1f1c6fb319681003d326ec07c6f5c33e6e0af28e7fda49e460e34b9917",
+    "study-started.json": "659f36030fc5549930421e6f38edf244133fd3918ac783b2467692e4563e15ca",
+    "checkpoint-counts.json": "3b2d38ca94cc9056b035cc89be7ca34a72a2dbd5f339c5e183eb5984ff73856b",
+    "003-beliefs-carry-eval-k0-study3.json": "5ee5fc986d0dc0f02666bea1e8da2e245662fe7fd4ea81415aa89c53762f43c6",
+    "frozen/003-beliefs-carry-eval-k0-study3/actor-attempts.jsonl": "684bd6c4dd31452d6a967a9e881eaf39d17a3e5fab267001f400d4f55c7baf7e",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000001.json": "278a41bc07fbb0275d744b215462aa002a5294f728a96068d67d2908fa64d3d2",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000002.json": "e7e18b3a2ee08c8a9917c142663416d2895149af1a0bd50c31db9e4413a81fd5",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000003.json": "2663ebbbc05631bbc62c079132b3e03273c514410ce6095b125ffd6757e50457",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000004.json": "449ad9c2c7ba569bf53fc0545ebde446d98ce273fc3da988305d9ac0621dd3d9",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000005.json": "2fc054800109d1c8ee0a6297a59d64edc9af04e295bfa4772313543a098b47f9",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000006.json": "3d291f152fecc7dfbcbc78d13283bd058513b8922d2e2fbc07d875d2b3706b22",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000007.json": "a09214552c58ebaaee66e54425188cdfc810bdecf73c3a298ab280a01873e2a0",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000008.json": "9a0685fa032eb4ee07ec8714282c4973916faf5d3d487360751b35c0000e6ba8",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000009.json": "0fa559dc0b103362e7028f70422125d310cfdd5becb24f2400850d9a6b584ac8",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000010.json": "b0c7d90922af73e662c1541bda92ec5e3746e7ad6d170b48088f2f26d5815b48",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000011.json": "48db963d2991c998cde45741e5db07c993e132de59ddbcf0261528aa22fba288",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000012.json": "ca82aa76ac5e74d315e0792d927501957cccc4e6b2a5ee4e2964e5e1853e151a",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000013.json": "6096fc080253e2fa8b2df4c2a0fc2c04535d0b5c1d2ee0fc190d53349c4b50b1",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/request-000014.json": "2deee04f985258c3a5b18d384d61b2d00526d24ae293c1353d2f7d9dd0ba44ce",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000001.json": "9dff24b7b446a438d3dea6c17f2b1c17d5b1a25c63eed7f0dc56c46a1ad6b3c9",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000002.json": "a503f3e75fce85a20c58787c6ef1d0d9113ea61644aff4b5591455ddcd04523a",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000003.json": "93e7467d8390cbcabff7cd8fc9b038083341c0f30e80bdccada9779b7606a494",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000004.json": "38cafdf073f3fdbb3152efda75a2f325113e95472c3612e0e6ed9a291c9207e9",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000005.json": "a9fa82c15008e62e427da97ca0ac8795d978145b7614609a643cf58f638dff96",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000006.json": "f99ecb44a57063bf99bc25bc715373c2d553eaca686756b97243d28c2bd4c4b3",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000007.json": "a88b12b56ab042b6837bca065efcca8dcbde23189e0d2757e58f5beea452110d",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000008.json": "c6e77dcb68d2bb1a486fe1ab413cb1970baa795b364530c2578c67f7d5e84240",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000009.json": "a995e2de2651f9e99059092c842562560b24c2f3b2cdf3728f45f237eb7f446d",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000010.json": "eb41b4eb56d327521e950b1337d32896e7e3e4e1b673d04d612795923bad7d91",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000011.json": "45ad626ffff8cb1511ea359cc3e1aa715cf72a61e66a413b02265febc44100f4",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000012.json": "41ea4d39768b25f8b3b0d4a392d023aecc6d1c797b6ee7dd00185dba77eeaa82",
+    "frozen/003-beliefs-carry-eval-k0-study3/captures/response-000013.json": "cabcba7247549438f8242de46c5a02f0caad5dd94fc7df95be3e6eb6b68e43b0",
+    "000-notes-carry-eval-k0-study3.json": "7dd2bf94aa1086a31e64714b2c8d024f5441d440ae0ac500ca8b03c608ec8284",
+    "checkpoint-notes-k0.json": "00946d6586f7160f96749a331c32faeafef2dd4ea39b1aabb00c53940b27d1fd",
+    "000-notes-carry-eval-k0-study3-provider-invocations.json": "0809d0feb9aa9cceec30119da2965276e7fb3e9d52bc7be618f7cb76c784d54a",
+    "001-mem0_procedural-carry-eval-k0-study3.json": "5cba4f3e1211e5dab5da111ab2d9c6231a4a17b123ed6dfac635cb87d6155589",
+    "checkpoint-mem0_procedural-k0.json": "839e2b91db5ce3d8b2e4559ad63a990bdb9c3d29a97fe5bb22f16be33b837fe1",
+    "001-mem0_procedural-carry-eval-k0-study3-provider-invocations.json": "f6c44e0557a68d6cf96b51cfe141f3fb7a4d207e86a2729e1d7a4d65b6e86d72",
+    "frozen/001-mem0_procedural-carry-eval-k0-study3/v2-store-dz00pocd.resilient-attempts.jsonl": "e84b8f289273371b515fa845480e0519bed33838cdff810c1fb73bf0f8cc44a0",
+    "002-icl-carry-eval-k0-study3.json": "f58e9491312711bbdeb5ccfed64bd3d3d6a80c162aaae0832ff3879936af8b3a",
+    "checkpoint-icl-k0.json": "4b3ad1d9a7485df41f929a0ef8d86e9fbfd574575fa2161769e36348c6aeac61",
+    "002-icl-carry-eval-k0-study3-provider-invocations.json": "f3f7afe246abf315cbd7e30d7728aaa8f72c3be93a3be5a91e27ed8ae15f2965"
+  },
+  "cancellation_receipt_sha256": "09c673eb049e1ba832b3f46d06b64927be33077d979ae2d1c087bde4a501ce16",
+  "analyzer_source_sha256": "42b367c01b0fa72bfa6d6b862bb5f107a1a32216e7b8876cda44ce43804c0ff0",
+  "verified_runtime_source_hashes": {
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_capture.py": "ce59e3c7f161a8ac0603349367699ea8c80f99486e242e55547271972c808946",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/analyze_cohort.py": "909879e874385775d267eda0f32e907a4c96fbc1abf3495a46fe697f37a9047f",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_analyze_cohort.py": "998823f5affedeb6105cee57775cffde456aea4ae25356bab993ea115a9ee71b",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/behavior_annotations.py": "a1ef66da8bb1e83f34238635e3c6b21a381e08b2550346406dcc87827f736352",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_transport.py": "6b912e6ddc97ecba0322d4e1efd06544c49052d8a0795edf50d0f6cc94ae3bbb",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_resilient_mem0.py": "d09684c8a4cb7c20bd34ed96a66de3286077b0abde0d6ef0525e8f5d657abddd",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_resilient_mem0_system.py": "f017bf5c5f56ce092be7b39b9cb3fb8bb94164ef3738d87222aaf88548fa7925",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_resilient_mem0_worker.py": "2e53f7dae987150d47a4d6c13640e14ba2e388e7d6977e3d8d4379f17283fae9",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_transport.py": "5af36203b671fad80f74b92adf88dfe760995334c9850fbb04cf3c4cf91c4576",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_resilient_mem0.py": "642164e7a426205fe08cbd9e47d25b8e23fec67e446dc0adb759850cc0ffc794",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_capture.py": "17117e4c77edba16ad2a93567196ed1cde82ddc178ed53c2cb10295f634cbbb9",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_cohort.py": "f8a53e80a28887b0403ef45d62908befbd637fb279d362ab4f373ce7f277222c",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_schema_projection.py": "55357a32ffaa33af9295c18f02c48d9a98815aaa1bc24bae968ee02921d62c60",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_schema_projection.py": "3ee3922c1f4ba0930482a979481412adf9460164ab330cd3ef4887c6074d4790",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_cohort_transactions.py": "dfdabd588853fffbc0dc28d55b686204b4484c69bbd07dcd0c56707d6d981f05",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_cohort_transactions.py": "b6e49269e7f47960c607a64b8457c4f33d3b324f85999caf606b3b8bd17c5e32",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/analyze_cohort_transactions.py": "267a39b6d88701d556db63b77f9a8dd585b826cdab3cb83fb0bc51fa96c6adb0",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/test_analyze_cohort_transactions.py": "705a1fb2f305d159fad1224d16796d1e0b5239e1c526fc22ad5b05196bb8783c"
+  }
+}

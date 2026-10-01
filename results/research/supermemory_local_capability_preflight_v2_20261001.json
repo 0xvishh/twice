@@ -1,0 +1,122 @@
+{
+  "kind": "Supermemory local/BYOLLM/direct capability preregistration; no efficacy",
+  "status": "frozen_before_provider_calls",
+  "provider_calls_at_freeze": 0,
+  "source_hashes": {
+    "scripts/clbench_supermemory.py": "6dddb70219fa93f5eff3011a411a99490e299b8179b51c68dc8dd38a0d8fb02a",
+    "scripts/clbench_supermemory_gateway.py": "ce7d8fff8e60a7b7d49cf5a8a1ac9aaf0c0d33618611fbdcfebed004f1c1bd18",
+    "scripts/clbench_supermemory_native_fixture.py": "89aa8c1ba59b689535ee32cafd4f26d681765b6e5b4d8d540463f863dbcd01ac",
+    "scripts/clbench_supermemory_fingerprint.py": "f8fba864e44b52f1a774731c7e3272b8c707a5b29601ee5823a4b33119dd2ea5",
+    "scripts/clbench_supermemory_snapshot.mjs": "b99a4f30666e08aa3f6cb5b82dcee67578af944f9752964aceec1c162d55fefc",
+    "scripts/clbench_supermemory_capability.py": "df49c6152a93a9311723fd38d5e496e7496904eeae9381ee586bbe823e13a9da",
+    "scripts/test_clbench_supermemory.py": "5e253d7e49e0a71b80003f138a117b79679456c743bebaff33107c7cf96832ea",
+    "scripts/clbench_vertex.py": "0fb7c75dc0fb8527a72fd3d84820eb8f687dd4eee4dd6ef93bf82de71f6f6d37"
+  },
+  "archive_hashes": {
+    "clbench_supermemory.py": "6dddb70219fa93f5eff3011a411a99490e299b8179b51c68dc8dd38a0d8fb02a",
+    "clbench_supermemory_capability.py": "df49c6152a93a9311723fd38d5e496e7496904eeae9381ee586bbe823e13a9da",
+    "clbench_supermemory_native_fixture.py": "89aa8c1ba59b689535ee32cafd4f26d681765b6e5b4d8d540463f863dbcd01ac",
+    "clbench_supermemory_fingerprint.py": "f8fba864e44b52f1a774731c7e3272b8c707a5b29601ee5823a4b33119dd2ea5",
+    "clbench_supermemory_snapshot.mjs": "b99a4f30666e08aa3f6cb5b82dcee67578af944f9752964aceec1c162d55fefc",
+    "clbench_supermemory_gateway.py": "ce7d8fff8e60a7b7d49cf5a8a1ac9aaf0c0d33618611fbdcfebed004f1c1bd18",
+    "clbench_vertex.py": "0fb7c75dc0fb8527a72fd3d84820eb8f687dd4eee4dd6ef93bf82de71f6f6d37",
+    "test_clbench_supermemory.py": "5e253d7e49e0a71b80003f138a117b79679456c743bebaff33107c7cf96832ea"
+  },
+  "binary_sha256": "12b7817a105ed0a9e70f96c461fb6f8dded5d70eaeb6034e774778c257bed78a",
+  "release": "server-v0.0.8",
+  "docs_source_commit": "5d2b5855fe492a3682a1cde4a255e2db0c4db595",
+  "guard_sha256": "3850e15a0cb75570078ed409ea6efe34ac35f7da5ca6fa1f0567f4afc241f8b9",
+  "ordinary_donor_sha256": "72c0f25203ee18a17f0843e1bdecbab2b801b150c5f63e21adc2c02805c1f0ca",
+  "donor_source_sha256": "ca85f5f2beb5d3b68c5bb15027e8ebd1a05d265fb9fb6ee78bd7a84482238f52",
+  "donor_instance_id": "1",
+  "donor_actions": 15,
+  "donor_fields": [
+    "prompt",
+    "action",
+    "ordinary observation"
+  ],
+  "source_reference_sql": false,
+  "runtime": {
+    "python": "3.13.13",
+    "packages": {
+      "google-auth": "2.55.2",
+      "requests": "2.33.1",
+      "cryptography": "50.0.0"
+    },
+    "node": "v22.22.0"
+  },
+  "configuration": {
+    "project": "practical-now-504810-c1",
+    "location": "global",
+    "extractor": "gemini-3.8-flash",
+    "max_output_tokens": 12000,
+    "native_temperature": "preserved if supplied, otherwise provider default",
+    "thinking": "native provider default",
+    "workflow": "direct",
+    "openai_flex_to_vertex_standard_scheduling": true,
+    "pricing": {
+      "input_per_million": 0.75,
+      "output_per_million": 3.75,
+      "cached_input_per_million": 0.075,
+      "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed 2026-10-01 Gemini3.8Flash global Standard PayGo through2026-12-31"
+    },
+    "embedding": "Xenova/bge-base-en-v1.5",
+    "embedding_dimensions": 768,
+    "embedding_revision": "4d6cd88e18e51a5e020c2c305726d76ada9c03cf",
+    "local_model_sha256": {
+      "config.json": "d83c21fa7366994560727112ef0a31d8a2ec1c280c2a3e66326fdb877f64c91e",
+      "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+      "tokenizer_config.json": "9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3",
+      "onnx/model_quantized.onnx": "c9729cc84cbd0e9fecc759505d2be65916c9fe05222d7ea26c65fcb3382af38d"
+    },
+    "embedding_usd": null,
+    "embedding_exact_time_seconds": null
+  },
+  "offline_guard": {
+    "test_only": true,
+    "provider_requests": 0,
+    "native_binary_sha256": "12b7817a105ed0a9e70f96c461fb6f8dded5d70eaeb6034e774778c257bed78a",
+    "guard_sha256": "9a33a05916ed0d4291b241eb22d7ce7d4898456822c74a7c064c6da71baa6255",
+    "generation": "deterministic mocked native tool call; no extraction quality claim",
+    "document_A_status": "done",
+    "document_B_status": "done",
+    "A_retrieves_A": true,
+    "B_excludes_A": true,
+    "B_retrieves_B": true,
+    "mock_requests_quiet_for_2_seconds": true,
+    "closed_clone_file_hashes_equal": true,
+    "frozen_wrapper_add_rejected": true,
+    "restored_search_A_results_equal": true,
+    "restore_and_search_model_requests": 0,
+    "frozen_generation_attempts": 0,
+    "checkpoint_file_hashes_unchanged": true,
+    "clone_raw_data_hashes_changed": true,
+    "exact_full_learned_graph_fingerprint_verified": true,
+    "learned_fingerprint": "e5ba5319a429101b3abeee3e2e05132c7a8204e486be94c328328c6261e0d7d2",
+    "excluded_fields": {
+      "public.apikey": [
+        "last_request"
+      ]
+    },
+    "negative_vector_control_detected": true
+  },
+  "offline_proof_sha256": "4ed85ca6b06554b25b143e6bda7ce17d83ac814fee00335a6dfc3b8d1f9e564b",
+  "procedure": "one native add; wait indexed and background completion; close; entire-data checkpoint; fresh frozen clone; one static public search; full SQL/schema/index/constraint equality",
+  "search": {
+    "q": "How should I inspect an unfamiliar database and verify a SQL aggregate answer efficiently?",
+    "limit": 8,
+    "threshold": 0.1,
+    "searchMode": "hybrid",
+    "rerank": false,
+    "rewriteQuery": false,
+    "context_cap_chars": 6000
+  },
+  "frozen_exclusions": {
+    "public.apikey": [
+      "last_request"
+    ]
+  },
+  "native_terminal_timeout_seconds": 600,
+  "scored_tasks": 0,
+  "stop": "first provider/schema/freeze failure; native retry after failure blocked before provider send; every actual HTTP send retained; no rerun/add retry"
+}

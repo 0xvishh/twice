@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -619,8 +619,16 @@ test('throughput: ingest + derive a 200-session synthetic corpus', (t) => {
   ledger.close();
 });
 
-test('cli: ingest, rebuild and stats against a private TWICE_HOME', () => {
+test('cli: ingest, rebuild and stats against a private TWICE_HOME', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'twice-cli-'));
+  const otherRoot = mkdtempSync(join(tmpdir(), 'twice-cli-other-'));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(otherRoot, { recursive: true, force: true });
+  });
+  const otherChats = join(otherRoot, '.gemini', 'tmp', 'unrelated', 'chats');
+  mkdirSync(otherChats, { recursive: true });
+  writeFileSync(join(otherChats, 'session-test.jsonl'), '{}\n');
   writeProject(root, {
     s1: transcript('cli-1', [
       { user: 'run the tests' },
@@ -629,7 +637,7 @@ test('cli: ingest, rebuild and stats against a private TWICE_HOME', () => {
       { bash: 'pnpm test' },
     ]),
   });
-  const env = { ...process.env, TWICE_HOME: join(root, 'home') };
+  const env = { ...process.env, TWICE_HOME: join(root, 'home'), GEMINI_CLI_HOME: otherRoot };
   const run = (...args: string[]) =>
     execFileSync(process.execPath, ['src/cli.ts', ...args], { encoding: 'utf8', env });
 

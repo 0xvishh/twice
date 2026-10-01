@@ -1,0 +1,246 @@
+{
+  "version": 1,
+  "published_at_utc": "2026-10-01T10:26:27.590877+00:00",
+  "scope": "Derived native spectrum mechanism pilot; one latent environment/order/repeat; no general superiority claim",
+  "manifest_canonical_sha256": "f73838c0b6f0f55fca09b3df8ec8fc4af84e91c7daeaaf46c59d30a00a81e945",
+  "manifest_byte_sha256": "b5b086cc1290a3d4b3e3990450dd5bdbbad99aeb9b854fcca6650149093292dd",
+  "upstream_commit": "5f8c50eb1e84b2eda2ef4faff757dfc812a0ea26",
+  "configuration": {
+    "project": "practical-now-504810-c1",
+    "model": "gemini-3.8-flash",
+    "location": "global",
+    "environment_lineage": "clbench-bsm-native-default-v1",
+    "max_output_tokens": 8192,
+    "temperature": 0,
+    "timeout": 120,
+    "pricing": {
+      "input_per_million": 0.75,
+      "output_per_million": 3.75,
+      "cached_input_per_million": 0.075,
+      "max_prompt_tokens": 200000,
+      "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing (2026-10-01 introductory Gemini 3.8 Flash quote; estimate, not invoice)"
+    }
+  },
+  "arms": [
+    "none",
+    "icl",
+    "notes",
+    "beliefs",
+    "mem0_fact",
+    "mem0_procedural"
+  ],
+  "seed": 93531,
+  "checkpoints": [
+    0,
+    1,
+    2,
+    5,
+    10
+  ],
+  "native_task_params": {
+    "schedule": "default",
+    "repeat_instructions": true,
+    "probe_mode": false
+  },
+  "writer_max_output_tokens": 8192,
+  "mem0_configuration": {
+    "sdk_python": "/private/tmp/twice-memory-sdk-venv/bin/python",
+    "sdk_cache": "/private/tmp/twice-memory-sdk-cache",
+    "embedding_model": "gemini-embedding-001",
+    "embedding_pricing": null,
+    "sdk_rpc_timeout": 180
+  },
+  "partitions": {
+    "learn": [
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:2",
+        "index": 1,
+        "stage": 0,
+        "scan_id": "scan-654821d0-e27a-ea1f-a491-2493757750a9",
+        "prompt_sha256": "6631616e31dd108cf37cb40fa8b900e44ac7bc4927f71ece80ac70fd9ba619e2"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:3",
+        "index": 2,
+        "stage": 0,
+        "scan_id": "scan-87c5421e-eb22-0025-9954-7d1552fbe43b",
+        "prompt_sha256": "a6033bc98a98a7d1522b016db66f05c5bf75ddbf221954a5c18ee304908da720"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:4",
+        "index": 3,
+        "stage": 0,
+        "scan_id": "scan-b92da22b-ef7d-e1e3-922f-790093829b43",
+        "prompt_sha256": "1517d51615f491d7f3791548ac302c6cac9161f6d91254d5f406240e958099e5"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:5",
+        "index": 4,
+        "stage": 0,
+        "scan_id": "scan-91d63f78-3f07-9434-9832-9e8f0a2c827e",
+        "prompt_sha256": "320b5b5d25857edd74d9a235e48c970325682335d675efac1ab9e94c35e9a7af"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:6",
+        "index": 5,
+        "stage": 0,
+        "scan_id": "scan-be0f051b-8da0-27cb-45b8-9ad648212ddb",
+        "prompt_sha256": "4ec323c022e0b8119dece4de299cc7c1329a2e8d87be2c9243aedc027142bfa5"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:7",
+        "index": 6,
+        "stage": 0,
+        "scan_id": "scan-0a368ce7-e61f-5b99-35c7-3fe1ae9bec36",
+        "prompt_sha256": "7b8f5da72219528fa6f00ffea219f96b1d2c8fd55584fcd84a0088a55577ded5"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:8",
+        "index": 7,
+        "stage": 0,
+        "scan_id": "scan-1d9af659-629c-e645-939b-413530a900ad",
+        "prompt_sha256": "40b6d5c9be3b44323e92bc109d7df284254f3a43a69fde4209c270668038e0ce"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:9",
+        "index": 8,
+        "stage": 0,
+        "scan_id": "scan-527eecfa-7709-7118-7131-36b5acf5e81e",
+        "prompt_sha256": "0d67f4fdb01ac684a5237930d7e0c9052a47c49f6b64ba06c18d4afcd3c1a4d8"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:10",
+        "index": 9,
+        "stage": 0,
+        "scan_id": "scan-c1581092-e434-714c-9cd6-b822d0a44432",
+        "prompt_sha256": "8ece204b6b7ae66d180916eb3a9269141db580bf5ae72bc3ea00640dcd3200f6"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:11",
+        "index": 10,
+        "stage": 0,
+        "scan_id": "scan-45df16b6-6f92-7c53-076e-560c638c254c",
+        "prompt_sha256": "3bfbb85bde98ad6ce24703aa2b194fa4e46ef1a400cbd20aa210922677476bff"
+      }
+    ],
+    "frozen_panel": [
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:12",
+        "index": 11,
+        "stage": 0,
+        "scan_id": "scan-f6b751f7-bf78-b7e6-1d52-d1bdc71d5e60",
+        "prompt_sha256": "d38560c2bbc75935dad79141803a45172139e61f2aa388990b547d71486f0697"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:13",
+        "index": 12,
+        "stage": 0,
+        "scan_id": "scan-7701f7bb-6f81-d363-bb24-44b597ac6aa8",
+        "prompt_sha256": "fc900c717ef04b906b9cc61977978e7353264e5e8e4d9081d1fbad80da38486f"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:14",
+        "index": 13,
+        "stage": 0,
+        "scan_id": "scan-5a104129-b3ee-7428-455a-405b4e7ed827",
+        "prompt_sha256": "948f84271663a78682d20d3f704b1e60c5e00c43d0b3048d35ea6f97841817e9"
+      }
+    ],
+    "final_reserve": [
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:15",
+        "index": 14,
+        "stage": 0,
+        "scan_id": "scan-96a9954f-fd72-6dc7-4e2d-9efb9191b363",
+        "prompt_sha256": "6761edbed7b2c5ba6c78778d5bdb268c2ffa2cf87e4f62f9fdf396a7bb0cfd75"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:16",
+        "index": 15,
+        "stage": 0,
+        "scan_id": "scan-c3c75611-ac1a-d248-44fe-0a4c9384ec2b",
+        "prompt_sha256": "893609966f8f73c469fb7aaee979e40a909c9bd9898787209488f4fdcb8dcae3"
+      },
+      {
+        "id": "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:17",
+        "index": 16,
+        "stage": 0,
+        "scan_id": "scan-8d1fb540-2507-6232-30cb-9970ebff8d15",
+        "prompt_sha256": "c62d357c676a523c60f00d9db8f842b9ba23ba710c427e84de7d01b559e01d60"
+      }
+    ]
+  },
+  "corpus_hashes": {
+    "sha256": "89be0c2d1528c59ddae47b67747bbe551ca138a3f27fb6f2bcfdd496c5086ae7",
+    "metadata_sha256": "f46e0ce093bed2271e6c718f1e9db3fbe677c7156a9295c32f347a050577be18",
+    "latent_union_sha256": "d9fab9f862ba25fb382500736831d3044f5823ae8456defd4ce09a7876cc064f"
+  },
+  "source_archive_canonical_sha256": "727a29ecb2b554027fd8ceea7d1eb79380466f7fecf4f454a1fe4a725319eec3",
+  "source_archive_artifact_count": 18395,
+  "adapter_source_hashes": {
+    "clbench_bsm.py": "cba1cfc5c2383eaa3cf4790eff04ef2dd5d39cda8186c021d972999d8f427909",
+    "clbench_drift.py": "18c587c763cec84c6e07235d953b78d74f987cfdea6732ddfa44e234ec9a0ef9",
+    "clbench_checkpoints.py": "196391b4a3013758cd34338529e1b1c69d0873a28696a435f115c11baf639881",
+    "clbench_vertex.py": "0fb7c75dc0fb8527a72fd3d84820eb8f687dd4eee4dd6ef93bf82de71f6f6d37",
+    "continual_bench.py": "52456747c463298829a2b29a404cee0d473862e976bad4f8a0d18b839d9b4d36",
+    "clbench_notes.py": "2727e36b79afe4a6a81ed89213ae57f180b983590ac7ba2051367d67179cb72f",
+    "clbench_beliefs.py": "a132d57d06638b533889a962343aa0f89ce996c7909650ddc647329a184f4edb",
+    "grounded_beliefs.py": "14d9e79a4adef9497c76a4b15825c33d4083962faa3c0dc17d68d6badfb9968e",
+    "clbench_mem0.py": "f7edd88297efcade49c466aefbdfbb482d143e001ebb43c7bbe9cd7132e84bdd",
+    "clbench_mem0_system.py": "7e4550e445b7276bc4be799220ce462d400cd93de48384ce19d459a4f6d6788f",
+    "clbench_mem0_worker.py": "45c61614abdaa924cad43440059543477bd15f3a7914825bf7ceddc6bb9a972d",
+    "memory-sdk.lock.txt": "76d2e83d829b2d827b967390d53365712fccd9fbd5f1919b0a320e66ca3c111a"
+  },
+  "protected_manifest_hashes": {
+    "/private/tmp/twice-native-checkpoints-seven-20261001/manifest.json": "7572c7681621b2059cb212e79cd33552660c69ee9512669d9537555213354d61",
+    "/private/tmp/twice-native-checkpoints-seven-wrapper-revision-1-20261001/manifest.json": "055ee18a860c1395eda85ef046d449e7a8db3955ab1ee75845529065c92abb4e"
+  },
+  "protected_bsm_ids": [
+    "blind_spectrum_monitoring:five_ch_wide:corpus:mixed_grid_lifecycle:scan:1"
+  ],
+  "admission_receipt_byte_sha256": "3761d3c1ec953b62729604104242c5fdefa1ad8202c7cb626663c452f6d8c041",
+  "prior_live_BSM_model_trials": 0,
+  "developer_exposure": {
+    "previous_blank_grade_indices": [
+      0
+    ],
+    "offline_mock_report_grade_indices": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "all90_identity_hashes_observed": true,
+    "panel_unseen_by_developers": false,
+    "split_or_learner_tuned_from_scores": false
+  },
+  "reserve_execution_before_launch": {
+    "model_requests": 0,
+    "submitted_reports": 0,
+    "grades": 0,
+    "learning": 0
+  },
+  "planned_trials": 165,
+  "trial_schedule_canonical_sha256": "158347233dbf4df5b4773a07629ff7efae20880619a1837b565c393e5f400ce2",
+  "endpoint_control": "Five persistent arms at k10 restored to each own k0 snapshot; none unchanged-state control",
+  "feedback_policy": "ordinary prompt/action/acknowledgment only; evaluator grades/latent metadata never fed to learners",
+  "failure_policy": "terminal on provider/harness/learner error; retain unknown costs, no retry or replacement",
+  "cache_policy": "no explicit cache; record implicit provider cache and randomized sequential interleaving",
+  "billing_limits": {
+    "prices_are_estimates_not_invoice": true,
+    "embedding_unit_unresolved": true,
+    "Mem0_all_in_cost_usd": null,
+    "actor_internal_401_refresh_retry_possible": true,
+    "no_outer_retry": true
+  },
+  "publication_note": "Private plan, archive and admission were frozen and verified before live launch; this safe summary is published after launch. No trajectories, latent metadata or answers are included."
+}

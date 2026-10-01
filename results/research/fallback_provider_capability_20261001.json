@@ -1,0 +1,112 @@
+{
+  "kind": "twice-fallback-public-schema-capability-v1",
+  "model": "gemini-3.7-flash",
+  "date": "2026-10-01",
+  "scope": "prescribed synthetic public unchanged native schemas; zero native task trials; no tuning/replacement requests",
+  "native_task_trials": 0,
+  "actual_generation_sends": 2,
+  "transport_invocations": 2,
+  "automatic_generation_retries": 0,
+  "passed": true,
+  "metadata_availability_http_status": 200,
+  "metadata_availability_is_not_generation_entitlement_proof": true,
+  "auth_refresh_sends": 1,
+  "phases": [
+    {
+      "phase": "tool",
+      "native_valid": true,
+      "expected_synthetic_output": true,
+      "model_version": "gemini-3.7-flash",
+      "finish_reasons": [
+        "STOP"
+      ],
+      "measured_http_seconds": 3.363554875017144,
+      "phase_seconds_including_validation": 7.952289792010561,
+      "usage": {
+        "input_tokens": 927,
+        "output_tokens": 43,
+        "reasoning_tokens": 28,
+        "cached_input_tokens": 0,
+        "total_tokens": 970,
+        "cost_usd": 0.0008565,
+        "billable_character_count": null,
+        "cache_creation_input_tokens": null,
+        "operation_metadata": {
+          "model_version": "gemini-3.7-flash",
+          "candidate_output_tokens": 15,
+          "billed_output_tokens": 43,
+          "uncached_input_tokens": 927,
+          "candidate_text_chars": [
+            58
+          ],
+          "finish_reasons": [
+            "STOP"
+          ],
+          "truncated": null,
+          "embedding_token_counts": null
+        }
+      },
+      "raw_usage_counts": {
+        "promptTokenCount": 927,
+        "candidatesTokenCount": 15,
+        "thoughtsTokenCount": 28,
+        "totalTokenCount": 970
+      },
+      "request_sha256": "6bf93023e6b7117b48ee8d6683217fb1f82ebf4807a8bc9a3691f819b22ce93f"
+    },
+    {
+      "phase": "submission",
+      "native_valid": true,
+      "expected_synthetic_output": true,
+      "model_version": "gemini-3.7-flash",
+      "finish_reasons": [
+        "STOP"
+      ],
+      "measured_http_seconds": 18.283304125070572,
+      "phase_seconds_including_validation": 22.4520669169724,
+      "usage": {
+        "input_tokens": 8608,
+        "output_tokens": 2347,
+        "reasoning_tokens": 72,
+        "cached_input_tokens": 0,
+        "total_tokens": 10955,
+        "cost_usd": 0.01525725,
+        "billable_character_count": null,
+        "cache_creation_input_tokens": null,
+        "operation_metadata": {
+          "model_version": "gemini-3.7-flash",
+          "candidate_output_tokens": 2275,
+          "billed_output_tokens": 2347,
+          "uncached_input_tokens": 8608,
+          "candidate_text_chars": [
+            3868
+          ],
+          "finish_reasons": [
+            "STOP"
+          ],
+          "truncated": null,
+          "embedding_token_counts": null
+        }
+      },
+      "raw_usage_counts": {
+        "promptTokenCount": 8608,
+        "candidatesTokenCount": 2275,
+        "thoughtsTokenCount": 72,
+        "totalTokenCount": 10955
+      },
+      "request_sha256": "7a3ca191663dae043ea381c4f4d9a31ea8974f1263e0770db5ae9c8eab77fbd4"
+    }
+  ],
+  "known_generation_rate_estimate_usd": 0.01611375,
+  "pricing": {
+    "input_per_million": 0.75,
+    "output_per_million": 3.75,
+    "cached_input_per_million": 0.075,
+    "max_prompt_tokens": 1048576,
+    "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing (2026-10-01 Standard global introductory Gemini 3.7 Flash quote; estimate, not invoice)"
+  },
+  "preflight_sha256": "dad3cf14cc982c64a924ad09c0d4e24c968d732b6ef8f7e6421c3be86c380a8d",
+  "terminal_byte_sha256": "f07dc1789f3ac1cd92519d21f38c6c221bb92da93b76f987d8712e057ffa6289",
+  "discovery_receipt_byte_sha256": "9a92bd1ef8daa131ffdb803e5f5ccc840210ab8f2ba987c3b3a8d2a01ddd127c",
+  "fallback_policy": "separately preregistered fixed-model companion, fresh learner state, infrastructure-only activation; no within-run model mixing or score-selected fallback"
+}

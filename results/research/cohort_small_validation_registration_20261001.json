@@ -1,0 +1,62 @@
+{
+  "kind": "twice-two-episode-safe-preregistration-v1",
+  "registered_before_model_calls": true,
+  "plan_sha256": "135aab32f47dd57e1c6eb3efddd967e76fa658a6f7769434f98c09204fe302a9",
+  "manifest_file_sha256": "d39f523124c02bc19dc55d124e49cb0a9ad168fcf661da21cb64a235f38493e6",
+  "private_namespace": "/private/tmp/twice-cohort-small-validation-20261001",
+  "template_plan_sha256": "9efa91af678faf057741f5c52af0f2b41b827ddb2fdc124985e6414504ab883a",
+  "external_cancellation_receipt_sha256": "09c673eb049e1ba832b3f46d06b64927be33077d979ae2d1c087bde4a501ce16",
+  "native_episode_limit": 2,
+  "schedule": [
+    {
+      "arm": "beliefs",
+      "phase": "learn",
+      "canonical_index": 1
+    },
+    {
+      "arm": "beliefs",
+      "phase": "eval",
+      "canonical_index": 7
+    }
+  ],
+  "configuration": {
+    "project": "practical-now-504810-c1",
+    "model": "gemini-3.7-flash",
+    "location": "global",
+    "environment_lineage": "clbench-cohort-native-default-v1",
+    "max_output_tokens": 8192,
+    "temperature": 0,
+    "timeout": 120,
+    "pricing": {
+      "input_per_million": 0.75,
+      "output_per_million": 3.75,
+      "cached_input_per_million": 0.075,
+      "max_prompt_tokens": 1048576,
+      "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing (2026-10-01 Standard global introductory Gemini 3.7 Flash quote; estimate, not invoice)"
+    }
+  },
+  "scope": "two-episode mechanics validation; no efficacy, independent-panel, full165 or production-capability claim",
+  "stopping": "stop after any contract/infrastructure/integrity failure; at most two native episode attempts",
+  "prior_exposure": "fixed indices1/7 reuse the existing preregistration; all20 had unpaid developer grading, index1 extra mocked engineering use; previous canceled live study exposure preserved separately",
+  "source_hashes": [
+    {
+      "path": "/Users/vishruthsk/Desktop/twice-oss/scripts/cohort_small_validation.py",
+      "sha256": "6636fe8991bf47eb0c48cdbe45293acc44049f74ce0f01e7b024379146a1a948"
+    },
+    {
+      "path": "/Users/vishruthsk/Desktop/twice-oss/scripts/test_cohort_small_validation.py",
+      "sha256": "91b4fd1c74ac29229b3163d22bfc65bd8824482748972766195bcbd60aa84e6c"
+    },
+    {
+      "path": "/Users/vishruthsk/Desktop/twice-oss/docs/research/COHORT_SMALL_VALIDATION.md",
+      "sha256": "dc576d4a0bf02b57ca776da5dc4f94d19266e7b4e770a5016c23847df352d618"
+    }
+  ],
+  "independent_offline_tests": {
+    "tests": 5,
+    "skipped": 0,
+    "model_calls": 0,
+    "socket_connections_denied": true
+  },
+  "results": null
+}

@@ -1,0 +1,27 @@
+{
+  "kind": "twice-isolated-v2-research-patch-v1",
+  "base_commit": "caaf91f5499c4d7c3fed4993a67472db5d837319",
+  "patch_file": "results/research/v2_attribution_corrections_20261001.patch",
+  "patch_sha256": "1c4926f9a166110011013c5769073dd10ce8004f260bb072c8567a4a69735917",
+  "source_worktree": "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss",
+  "source_sha256": {
+    "docs/research/V2_CORE.md": "b74bccb03d36f4240c57c71c2b4d6e15350151ef0588c2b43e0be4de2e323978",
+    "src/core/compile.ts": "0015ac05bafc2db21f49df1eaa4338fe5ec428ca63fcb8369bec4174964feed2",
+    "src/core/deliver.ts": "13c2080a19bd2b06a859020c84170a81e8aee23e123025731d19dc256a2de780",
+    "src/core/verify.ts": "24bb6b4bd70937e6302fb3c288c32ec804a7aa3f5658b395d5a272da3081d5f7",
+    "test/core/compile.test.ts": "2bd45e16e79932168c7fc9febc08a3cb81da8ea10fc4dfda7ca2b3ca87d0dd6a",
+    "test/core/deliver.test.ts": "f18f1d75c64b4167be1d73b8a69624e0f336e58f2237a6e9fbe4a0b20a6908cd",
+    "test/core/verify.test.ts": "9e80334a90f959ed915b0229cffacc8d796ae7486b9ae4b0ac3fb6045c524a93"
+  },
+  "fresh_core_tests": {
+    "tests": 35,
+    "pass": 35,
+    "fail": 0,
+    "skipped": 0,
+    "log_path": "/private/tmp/twice-v2-handoff-core-tests-20261001.log",
+    "log_sha256": "e5fc16cf9d4225bb0b314610a9640654313c4ae9c8198e199505cb20e9183c30"
+  },
+  "whole_suite_status": "not_green: earlier full check failed explicit ingest scope and latency assertions; corrective patch has not been merged into production",
+  "efficacy": "unproven; no causal savings or broad verification guarantee",
+  "preservation": "source worktree remains unchanged; patch includes untracked verify regression test"
+}

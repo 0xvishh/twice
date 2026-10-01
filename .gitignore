@@ -1,6 +1,8 @@
 node_modules/
 dist/
 coverage/
+__pycache__/
+*.pyc
 *.log
 .env
 .env.*
@@ -13,3 +15,6 @@ coverage/
 
 # Agent worktrees (temporary)
 .claude/worktrees/
+
+# Private benchmark traces/checkpoints; never publish actual actor transcripts.
+.private-research/

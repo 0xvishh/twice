@@ -1,12 +1,12 @@
 # Twice
 
-Your AI agents keep making the same mistakes. Twice is an experience layer for them: it learns from what your agents actually did (which failures recur, which fixes really cleared them, what you told them) and changes their behavior at the moment it matters, so the same mistake doesn't happen a third time.
+Twice is an experience layer for AI agents. The current pre-alpha learns recurring failure/recovery patterns and explicit user instructions, then delivers lessons during later work. The broader goal is to learn world knowledge and reusable strategies from successes, failures and exploration. Large improvements in fresh task execution remain to be demonstrated; the [independent audit](docs/research/EVIDENCE_AUDIT.md) and [evaluation protocol](docs/research/CONTINUAL_PROTOCOL.md) describe the evidence and the next tests.
 
 > **Status: installable pre-alpha.** The learning pipeline, the decision engine and the Learning Lab work end to end, `twice scan` works on real Claude Code transcripts, and the hooks install into real Claude Code (2.1.285), Codex CLI (0.159.2), Gemini CLI (0.62.0), Muse Code (1.4.1), Hermes Agent (0.19.0), OpenClaw (2026.9.7) and the Cursor CLI (2026.09.28, against a mock of Cursor's backend), each checked live. Any other agent that acts (a support bot, an ops bot) plugs in through `twice proxy` (MCP) or the TypeScript SDK. Expect breaking changes.
 
 ## How it differs from a memory layer
 
-A memory layer stores text and retrieves it by similarity to the prompt. It never checks whether a stored fix works, never forgets, and can't act when a failure happens. Twice learns from outcomes instead:
+Twice focuses on observed failures, recoveries and the evidence needed to deliver a lesson. Memory systems also support updates, deletion and procedural summaries; whether Twice improves execution more than those systems must be measured with real agents. Twice's intended learning loop is:
 
 1. **Observe.** Transcripts become an append-only ledger of events: calls, results, user messages, Twice's own deliveries.
 2. **Derive.** Episodes, actions and incidents: `A fails with S` → steps `R` → `A succeeds`. Probes, retries and unsafe steps are never a fix.
@@ -72,6 +72,8 @@ node dist/cli.js uninstall   # in your terminal: takes exactly Twice's entries o
 What is stored where: the ledger and everything learned in `$TWICE_HOME/twice.db` (default `~/.twice/`), plus `hook-index.json` beside it; the hook entries in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`, or `--settings <file>`), with a `settings.json.twice-backup-*` copy made before every change. Twice reads Claude Code's own transcripts under `~/.claude/projects` and nothing else. Nothing leaves your machine: no telemetry, no account, no network calls. A hook that fails, times out or finds the db locked prints nothing and lets the agent carry on. `--dry-run` shows the settings change without writing it; `uninstall` is refused when stdin is not a terminal, so an agent can't switch Twice off.
 
 ## Benchmark
+
+**Evidence status:** the Learning Lab below uses scripted agents and modeled token/time costs. It tests the implementation under declared simulator assumptions; its numbers do not establish real-agent task-success or cost gains. The independent [evidence audit](docs/research/EVIDENCE_AUDIT.md) preserves real-agent ties and losses, identifies verification problems in the experimental v2 branch, and separates measured behavior from design claims. The [continual evaluation protocol](docs/research/CONTINUAL_PROTOCOL.md) defines fresh-instance, frozen-checkpoint comparisons with ICL and genuine memory implementations. General improvement over those baselines remains unproven.
 
 The Learning Lab (`src/lab/`, [docs/BENCHMARK.md](docs/BENCHMARK.md)) runs simulated agents on 15 scenarios with hidden conditions, identical seeds for every arm. The Twice arm is the production code: Claude Code transcripts through the real adapter, ledger and learner, and the same `decide()` the hooks run. Two kinds of baseline: `memory`, our own deliberately generous mem0-style imitation, and the real systems, recorded over their APIs and replayed deterministically (`--arms mem0,supermemory --tapes <dir>`).
 
@@ -176,3 +178,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.
 ## License
 
 [Apache-2.0](LICENSE)
+
+
+The [current architecture handoff](docs/research/ARCHITECTURE_SESSION_HANDOFF.md)
+consolidates the independent evidence audit, benchmark adapter work, partial and
+cancelled experiments, and unresolved learning hypotheses. Validated benchmark
+plumbing does not establish learning effectiveness; the large CL-Bench run is stopped.

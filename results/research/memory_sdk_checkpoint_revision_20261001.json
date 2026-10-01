@@ -1,0 +1,89 @@
+{
+  "kind": "native-sdk-capability-checkpoint-revision",
+  "date": "2026-10-01",
+  "provider_calls_at_freeze": 0,
+  "source_hashes": {
+    "scripts/clbench_mem0.py": "f7edd88297efcade49c466aefbdfbb482d143e001ebb43c7bbe9cd7132e84bdd",
+    "scripts/clbench_mem0_worker.py": "45c61614abdaa924cad43440059543477bd15f3a7914825bf7ceddc6bb9a972d",
+    "scripts/clbench_mem0_system.py": "6a4ece80257ba93e4ccc65b048c04d4400e08c8a3f8c4920a36d5144345a2dc3",
+    "scripts/clbench_vertex.py": "d1b4fcca0ea584ddfe8f633c6f745fdb2d2b7ce52dbed41cffdfee8767baed8b",
+    "scripts/prewarm_mem0_sdk.py": "e51f6e0c3610b6df8986b55247a36285e9440f5b45cb59bd03a4eef44628f746",
+    "scripts/requirements/memory-sdk.in": "29c758330a7fbeb303e68d75f14e43cb407035db6ff9c02c31030e49d28bd408",
+    "scripts/requirements/memory-sdk.lock.txt": "76d2e83d829b2d827b967390d53365712fccd9fbd5f1919b0a320e66ca3c111a",
+    "scripts/test_clbench_mem0.py": "208a90ea7bbdc58ed44ac4d57c66c94b9b8d002af1c54fd82e46ca401ccf2635",
+    "scripts/test_clbench_mem0_native.py": "857f9ba7bee4e4accec7053c9157accd27ca81c2ac94241d195a8b98dcad95e8",
+    "scripts/test_clbench_mem0_system.py": "a82f125274708b6101c70cb73a44131d5144add548b680ba07340ae567e4120c",
+    "results/research/memory_sdk_setup_20261001.json": "380bdd4d940d059fd9f4c1869d4a94cfd07bbc1262e24944f93b2bcc4cce7c28"
+  },
+  "setup_manifest": "results/research/memory_sdk_setup_20261001.json",
+  "source_donor_sha256": "ca85f5f2beb5d3b68c5bb15027e8ebd1a05d265fb9fb6ee78bd7a84482238f52",
+  "ordinary_donor_sha256": "72c0f25203ee18a17f0843e1bdecbab2b801b150c5f63e21adc2c02805c1f0ca",
+  "donor_actions": 15,
+  "donor_instance_id": "1",
+  "ordinary_fields": [
+    "prompt",
+    "action",
+    "observation"
+  ],
+  "excluded": [
+    "next_query",
+    "correctness metadata",
+    "hidden task state",
+    "reference SQL",
+    "H2 cards"
+  ],
+  "offline_tests": {
+    "mock": 12,
+    "actual_sdk": 7,
+    "native_wrapper": 2,
+    "passed": 21,
+    "provider_calls": 0
+  },
+  "factory": "clbench_mem0.make_mem0_system_class(source)",
+  "mem0_configuration": {
+    "sdk_python": "/private/tmp/twice-memory-sdk-venv/bin/python",
+    "sdk_cache": "/private/tmp/twice-memory-sdk-cache",
+    "embedding_model": "gemini-embedding-001",
+    "embedding_pricing": null,
+    "sdk_rpc_timeout": 180
+  },
+  "actor_configuration": {
+    "project": "practical-now-504810-c1",
+    "model": "gemini-3.8-flash",
+    "location": "global",
+    "max_output_tokens": 8192,
+    "temperature": 0,
+    "pricing": {
+      "input_per_million": 0.75,
+      "output_per_million": 3.75,
+      "cached_input_per_million": 0.075,
+      "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed 2026-10-01 Gemini3.8Flash standard <=200k text"
+    }
+  },
+  "arms": [
+    "mem0_fact",
+    "mem0_procedural"
+  ],
+  "embedding_dimensions": 768,
+  "probe": "How should I inspect an unfamiliar database and verify a SQL aggregate answer efficiently?",
+  "procedure": "reuse closed existing fact snapshot without reingestion; fresh frozen static search; if proven, one native procedural add on same original donor then closed clone/static search",
+  "shims": [
+    "assistant role to model without text/order change",
+    "native single-text embed per batch item",
+    "actual BM25 encoder specific official pinned snapshot path"
+  ],
+  "stop": "retain failed/unknown requests; no outer retry; SDK error aborts branch; transport/provider failure aborts remaining arms",
+  "cost_limitations": "embedding exact SKU unit unresolved; USD null; no total-cost comparison",
+  "private_launcher_sha256": "21e57a82f10d2ef0f5eaed2d8d62f98ffda7c3eeb9801d27a09ee551f3acb80a",
+  "revision": 1,
+  "previous_preflight_sha256": "6d739138d7689433a71174b7de4c2ed1d4e92ae11a46c54e8bc1e5559156b74a",
+  "preserved_failed_terminal_sha256": "47b058a84534da58a07ac91dc6923e0ffb37e5e995d805bc64d3f0516cce62a1",
+  "checkpoint_diagnostic_sha256": "a17aa621d285e350576ed78d48011eba121abe6c1235f3b286ce3abf53b6081b",
+  "provider_calls_before_revision": 14,
+  "adaptations_added": [
+    "exact persisted PointStruct vectors/payloads + SQLite history for checkpoint identity; separate live state before/after search",
+    "frozen native cosine kernel receives owned vector copy, exact native scores retained"
+  ],
+  "no_scored_tasks": true,
+  "fact_persisted_fingerprint": "5f94254e6addb16ce204b697b8781405decb32b43b54a5148b3c9c172db02822"
+}

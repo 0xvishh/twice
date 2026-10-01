@@ -1,0 +1,181 @@
+{
+  "adaptive_schema_projection": false,
+  "aggregate": {
+    "billed_output_tokens": 4342,
+    "cached_input_tokens": 0,
+    "candidate_output_tokens": 2290,
+    "estimated_cost_usd": 0.02343375,
+    "input_tokens": 9535,
+    "reasoning_tokens": 2052,
+    "total_tokens": 13877
+  },
+  "automatic_generation_retry": false,
+  "budget_notes": {
+    "early_submission_actor_completions": 2,
+    "final_flat_submission_is_additional_actor_response": true,
+    "instance_complete_before_flat_submission": false,
+    "maximum_exploration_actions": 20,
+    "maximum_valid_path_actor_completions": 21,
+    "submission_extraction_cost_phase": "acting",
+    "submission_signal_consumes_native_exploration_budget": false
+  },
+  "budget_probe": {
+    "model_calls": 0,
+    "network_denied": true,
+    "probes": [
+      {
+        "instance_complete_after_extraction": true,
+        "mode": "early_submit",
+        "model_calls": 0,
+        "native_budgeted_actions": 0,
+        "submission_extraction_responses": 1,
+        "task_interactions": 2
+      },
+      {
+        "instance_complete_after_extraction": true,
+        "mode": "budget_exhausted",
+        "model_calls": 0,
+        "native_budgeted_actions": 20,
+        "submission_extraction_responses": 1,
+        "task_interactions": 21
+      }
+    ]
+  },
+  "budget_probe_sha256": "347390c9c82835cc72c8d3470866f9dab7ea33c7f0813c243241cd3f843aa0e1",
+  "checked_date": "2026-10-01",
+  "cohort_task_trials": 0,
+  "cost_is_estimate_not_invoice": true,
+  "frozen_files": {
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_vertex.py": "0fb7c75dc0fb8527a72fd3d84820eb8f687dd4eee4dd6ef93bf82de71f6f6d37",
+    "/private/tmp/twice-clbench-source/src/interface.py": "e5747816690d08de7ea40f634b3ccb1e8a99f1b0a8c6294490b4608f2f633ea1",
+    "/private/tmp/twice-clbench-source/src/tasks/cohort_studies/scoring_cohorts.py": "b696f9f60d5337d0e95c962ef752c76938310cfa3a5741554df4120d9c0ea80c",
+    "/private/tmp/twice-clbench-source/src/tasks/cohort_studies/study_configs.py": "aa3c2ccfea5da4ca4606b5c83cd72e26243b0f7b1d33b78598e06cf80008d4de",
+    "/private/tmp/twice-clbench-source/src/tasks/cohort_studies/task.py": "56ee4f3553028aab439d7998cec1c1ed42f7cbe8607ba6b6c8eac060c45849f1",
+    "/private/tmp/twice-clbench-source/src/tasks/cohort_studies/tool_schemas.py": "76d5cd12eadb8d7b7ec3ff74cece70480462e45c54e68ebfce79fae78c0487b6",
+    "/private/tmp/twice-clbench-source/uv.lock": "a2390fd9e093696d690f23c07bc796c74d3093b93717d821d685001db1e2e439",
+    "/private/tmp/twice-cohort-contract-20261001/calibrate.py": "47d7994bb54ee85118a7a56cad6f52a172d1d7b59254428065f312168b1d130f",
+    "/private/tmp/twice-cohort-contract-20261001/prepare.py": "6e0bf9bbe2fe5683dd8ecf0c88ead673d7515f09b2199990f6897f7bf8b863e4",
+    "/private/tmp/twice-cohort-contract-20261001/submission_request.json": "7a3ca191663dae043ea381c4f4d9a31ea8974f1263e0770db5ae9c8eab77fbd4",
+    "/private/tmp/twice-cohort-contract-20261001/submission_schema.json": "8aa3464374e2fa2793374ee6e49fdff647919d70d431945841f653a1206bde15",
+    "/private/tmp/twice-cohort-contract-20261001/tool_request.json": "6bf93023e6b7117b48ee8d6683217fb1f82ebf4807a8bc9a3691f819b22ce93f",
+    "/private/tmp/twice-cohort-contract-20261001/tool_schema.json": "8620de642f44d0e88e9e24f9744f981460b05d3de86118f509e93b35190fe298",
+    "/private/tmp/twice-cohort-contract-20261001/validate_native.py": "747a26116a805192653aba14f19822b3fc292ce272dbf679d7e8df8699d77159"
+  },
+  "generation_config": {
+    "max_output_tokens": 8192,
+    "temperature": 0,
+    "thinking": "provider default (thinkingConfig omitted)",
+    "timeout_seconds": 120
+  },
+  "location": "global",
+  "model": "gemini-3.8-flash",
+  "model_send_limit_per_phase": 1,
+  "native_task_performance_proven": false,
+  "offline_tests_source_sha256": "0e5d1a072f685268c37f124d11536c4c0d890c2f53b6bec10e247cf71ac3711e",
+  "offline_transport_tests": {
+    "checks": [
+      "tool_native_valid_single_mock_send_and_measured_categories",
+      "submission_native_valid_single_mock_send_and_measured_categories",
+      "provider_error_single_send_unknown_usage",
+      "timeout_retains_unknown_usage",
+      "native_invalid_json_preserves_known_usage"
+    ],
+    "checks_passed": 5,
+    "network_denied": true,
+    "real_model_http_sends": 0
+  },
+  "paid_model_http_sends": 2,
+  "phases": [
+    {
+      "billed_output_tokens": 15,
+      "cached_input_tokens": 0,
+      "candidate_output_tokens": 15,
+      "estimated_cost_usd": 0.0007515,
+      "expected_synthetic_output": true,
+      "finish_reason": "STOP",
+      "http_status": 200,
+      "input_tokens": 927,
+      "model_http_sends": 1,
+      "model_version": "gemini-3.8-flash",
+      "native_valid": true,
+      "phase": "tool",
+      "phase_seconds_including_local_validation": 15.178231916972436,
+      "raw_usage": {
+        "candidatesTokenCount": 15,
+        "candidatesTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 15
+          }
+        ],
+        "promptTokenCount": 927,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 927
+          }
+        ],
+        "totalTokenCount": 942,
+        "trafficType": "ON_DEMAND"
+      },
+      "reasoning_tokens": 0,
+      "response_private_sha256": "15c4bf09d848365c59012b9a9c923d21db451700bde224d501efbeb7243d6f2f",
+      "status": "passed",
+      "total_tokens": 942
+    },
+    {
+      "billed_output_tokens": 4327,
+      "cached_input_tokens": 0,
+      "candidate_output_tokens": 2275,
+      "estimated_cost_usd": 0.02268225,
+      "expected_synthetic_output": true,
+      "finish_reason": "STOP",
+      "http_status": 200,
+      "input_tokens": 8608,
+      "model_http_sends": 1,
+      "model_version": "gemini-3.8-flash",
+      "native_valid": true,
+      "phase": "submission",
+      "phase_seconds_including_local_validation": 35.38293683307711,
+      "raw_usage": {
+        "candidatesTokenCount": 2275,
+        "candidatesTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 2275
+          }
+        ],
+        "promptTokenCount": 8608,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 8608
+          }
+        ],
+        "thoughtsTokenCount": 2052,
+        "totalTokenCount": 12935,
+        "trafficType": "ON_DEMAND"
+      },
+      "reasoning_tokens": 2052,
+      "response_private_sha256": "d76beb034ff6beb1ed9fb8e8ef6bd800a13443e139e43dd8ccd1da89fd11311e",
+      "status": "passed",
+      "total_tokens": 12935
+    }
+  ],
+  "preflight_sha256": "b7fa2aa2c6b9eaa73ef08ff0c2e52cb1fb45d01a2b5a7b35366828f348f99ec3",
+  "pricing_quote": {
+    "cached_input_per_million": 0.075,
+    "input_per_million": 0.75,
+    "max_prompt_tokens": 200000,
+    "output_per_million": 3.75,
+    "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing (2026-10-01 introductory Gemini 3.8 Flash quote; estimate, not invoice)"
+  },
+  "private_archive": "/private/tmp/twice-cohort-contract-20261001",
+  "project": "practical-now-504810-c1",
+  "provider_schema_feature_enforcement_proven": false,
+  "scope": "Public synthetic native cohort response-schema compatibility only; zero cohort task trials",
+  "shared_sources_and_active_environments_changed": false,
+  "source_hashes_unchanged_after": true,
+  "terminal_sha256": "3397ec283b895023f83ea5cffbb0ea54e5edba705e2f1e31d858d8e136029d3d",
+  "upstream_commit": "5f8c50eb1e84b2eda2ef4faff757dfc812a0ea26"
+}

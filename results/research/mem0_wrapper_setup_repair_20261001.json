@@ -1,0 +1,71 @@
+{
+  "kind": "native-mem0-wrapper-setup-repair",
+  "date": "2026-10-01",
+  "preserved_setup_failure": {
+    "stage": "initial_mem0_snapshot_worker_init",
+    "error_type": "PackageNotFoundError",
+    "trial_instances": 0,
+    "provider_calls": 0,
+    "original_manifest_sha256": "7572c7681621b2059cb212e79cd33552660c69ee9512669d9537555213354d61",
+    "original_run_log_sha256": "5ef64fd53c3a1e84bd8c2a3d8a98caed018018b27e47d976ce709edf215391fd"
+  },
+  "cause": "Resolving the venv Python symlink selected the base interpreter and lost isolated SDK site-packages. Direct live SDK launcher had preserved the invoked path, so its capability gate did not cover this System constructor path.",
+  "repair": "sdk_python expanduser.absolute preserves lexical interpreter path; no SDK pin/model/learning-setting change",
+  "source_hashes": {
+    "scripts/clbench_mem0.py": "f7edd88297efcade49c466aefbdfbb482d143e001ebb43c7bbe9cd7132e84bdd",
+    "scripts/clbench_mem0_system.py": "7e4550e445b7276bc4be799220ce462d400cd93de48384ce19d459a4f6d6788f",
+    "scripts/clbench_mem0_worker.py": "45c61614abdaa924cad43440059543477bd15f3a7914825bf7ceddc6bb9a972d",
+    "scripts/test_clbench_mem0_system.py": "e42ebc60b456fa9eb171726b08013eca26aebf72cdfa7860dc0b819fdd5bba2e"
+  },
+  "new_real_wrapper_regression": {
+    "arms": [
+      "mem0_fact",
+      "mem0_procedural"
+    ],
+    "operations": [
+      "actual persistent worker initialization",
+      "fingerprint and same-worker reuse",
+      "closed native snapshot",
+      "fresh frozen native restore",
+      "restored fingerprint",
+      "frozen snapshot"
+    ],
+    "provider_network": "socket connect/connect_ex/create_connection denied by sitecustomize in each actual child, PID sentinel asserted",
+    "sdk_calls": 0,
+    "http_requests": 0,
+    "actor_completions": 0,
+    "learning_calls": 0,
+    "retrieval_calls": 0,
+    "all_usage_lists_empty": true,
+    "worker_mocked": false,
+    "fixture_state": "empty actual native stores; this test covers initial study checkpoint setup, not extraction or future-task outcomes"
+  },
+  "test_environments": [
+    {
+      "interpreter": "/private/tmp/twice-clbench-source/.venv/bin/python",
+      "cwd": "scripts",
+      "command": "python -m unittest test_clbench_mem0_system.py",
+      "passed": 3,
+      "seconds": 39.49,
+      "run_after_repair": true
+    },
+    {
+      "interpreter": "/private/tmp/twice-memory-sdk-venv/bin/python",
+      "cwd": "scripts",
+      "environment": {
+        "FASTEMBED_CACHE_PATH": "/private/tmp/twice-memory-sdk-cache/fastembed",
+        "HF_HOME": "/private/tmp/twice-memory-sdk-cache/huggingface",
+        "HF_HUB_OFFLINE": "1",
+        "HF_HUB_DISABLE_TELEMETRY": "1",
+        "MEM0_TELEMETRY": "false"
+      },
+      "command": "python -m unittest test_clbench_mem0.py test_clbench_mem0_native.py",
+      "passed": 19,
+      "run_after_repair": false,
+      "note": "unchanged core/native suite already verified; wrapper uses separate upstream environment"
+    }
+  ],
+  "total_offline_tests_in_two_environments": 22,
+  "paid_calls_after_repair": 0,
+  "requires_new_study_manifest": true
+}

@@ -1,0 +1,104 @@
+{
+  "kind": "twice-session-handoff-checks-v1",
+  "product_check": {
+    "command": "pnpm check",
+    "lint": "passed",
+    "typecheck": "passed",
+    "build": "passed",
+    "tests": 421,
+    "pass": 421,
+    "fail": 0,
+    "skipped": 0,
+    "log_sha256": "563735adecb6f4781f46f2c51f5ebe8597487d17ebd199824982500231c7bf67"
+  },
+  "final_new_offline_tests": {
+    "status": "passed",
+    "tests": 15,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "network_denied": true,
+    "model_calls": 0,
+    "python_sources_syntax_checked": 71,
+    "elapsed_s": 6.246808583033271,
+    "log_sha256": "c9a4cebfb52d2599c425b46f277b9c88a1e98ff5ea3c699d2473db183775d68b",
+    "modules": [
+      "scripts.test_cohort_small_validation",
+      "scripts.test_analyze_cohort_cancellation"
+    ]
+  },
+  "prior_frozen_transaction_batch": {
+    "status": "passed",
+    "tests": 59,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "generation_sends": 0,
+    "network_denied": true,
+    "seconds": 12.823744790977798,
+    "modules": [
+      "scripts.test_clbench_schema_projection",
+      "scripts.test_clbench_cohort_transactions",
+      "scripts.test_analyze_cohort_transactions",
+      "scripts.test_analyze_cohort"
+    ],
+    "source_hashes": {
+      "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_schema_projection.py": "55357a32ffaa33af9295c18f02c48d9a98815aaa1bc24bae968ee02921d62c60",
+      "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_schema_projection.py": "3ee3922c1f4ba0930482a979481412adf9460164ab330cd3ef4887c6074d4790",
+      "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_cohort_transactions.py": "dfdabd588853fffbc0dc28d55b686204b4484c69bbd07dcd0c56707d6d981f05",
+      "/Users/vishruthsk/Desktop/twice-oss/scripts/test_clbench_cohort_transactions.py": "b6e49269e7f47960c607a64b8457c4f33d3b324f85999caf606b3b8bd17c5e32",
+      "/Users/vishruthsk/Desktop/twice-oss/scripts/analyze_cohort_transactions.py": "267a39b6d88701d556db63b77f9a8dd585b826cdab3cb83fb0bc51fa96c6adb0",
+      "/Users/vishruthsk/Desktop/twice-oss/scripts/test_analyze_cohort_transactions.py": "705a1fb2f305d159fad1224d16796d1e0b5239e1c526fc22ad5b05196bb8783c",
+      "/Users/vishruthsk/Desktop/twice-oss/scripts/analyze_cohort.py": "909879e874385775d267eda0f32e907a4c96fbc1abf3495a46fe697f37a9047f",
+      "/Users/vishruthsk/Desktop/twice-oss/scripts/test_analyze_cohort.py": "998823f5affedeb6105cee57775cffde456aea4ae25356bab993ea115a9ee71b"
+    },
+    "test_log_sha256": "a478ddc08a14b118573a0c03105f6a42e829e67dc9afc5c79d0d9d5eb724fb73",
+    "driver_sha256": "7e28cbbe4c8126178083cc6c767bdc66ca9375593b9f0f8efe41895f92e35da3"
+  },
+  "isolated_v2_core_tests": {
+    "tests": 35,
+    "pass": 35,
+    "fail": 0,
+    "skipped": 0,
+    "whole_suite_green": false
+  },
+  "private_preservation": {
+    "directory": "/Users/vishruthsk/Desktop/twice-oss/.private-research/session-20261001",
+    "raw_data_committed": false,
+    "inventory_sha256": "e0e93c6ea91e1462b29ed06fcc73b1c00c064ed4f5dc8eac117556b93a9d9c07",
+    "studies": [
+      {
+        "namespace": "twice-cohort-transactions-six-arm-gemini37-20261001",
+        "regular_files_verified": 23049,
+        "records_sha256": "51ad4d1f1c6fb319681003d326ec07c6f5c33e6e0af28e7fda49e460e34b9917"
+      },
+      {
+        "namespace": "twice-native-checkpoints-seven-wrapper-revision-1-20261001",
+        "regular_files_verified": 147,
+        "records_sha256": "b92accc673c6a0c48e71d25da9468a3ebdf41c7a3f4873049c7e21bd671c6a26"
+      },
+      {
+        "namespace": "twice-bsm-six-arm-plan-unpaid-20261001",
+        "regular_files_verified": 18502,
+        "records_sha256": "25cce4a392b5130d800b995552b88a624e5b275f33eb3a399241470ebd6b6b76"
+      },
+      {
+        "namespace": "twice-cohort-six-arm-primary-20261001",
+        "regular_files_verified": 22886,
+        "records_sha256": null
+      },
+      {
+        "namespace": "twice-cohort-small-validation-20261001",
+        "regular_files_verified": 55,
+        "records_sha256": "e5bc0f69a9d6102fb8d4d3b4106168429bf389e037917fd3538a110f84b5e7ff"
+      }
+    ]
+  },
+  "limits": [
+    "No learning efficacy or product gain established",
+    "Actual provider alias is not immutable weights",
+    "All-in study costs may remain unknown",
+    "No new large experiment authorized"
+  ],
+  "artifact_whitespace_scope": "Source diff check passes; generated Matplotlib SVG and literal Git patch retain original bytes including line-end whitespace."
+}

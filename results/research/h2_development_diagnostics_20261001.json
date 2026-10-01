@@ -1,0 +1,87 @@
+{
+  "date": "2026-10-01",
+  "scope": "H2 development and provider compatibility only; reused donor is reserved feasibility instance1; conditional probe is reserved instance2. No efficacy or completed frozen-execution result.",
+  "model": "gemini-3.8-flash",
+  "historical_donor_cost_is_new_billing": false,
+  "stages": [
+    {
+      "stage": "native_h2_attempt",
+      "private_artifact_sha256": "b8b72c3ef2fc7088d933513912191498ec4a4e0f74a29fccff360675a208ce14",
+      "status": "provider_timeout",
+      "known_requests": 14,
+      "unknown_usage_requests": 1,
+      "known_tokens": 47953,
+      "known_partial_cost_estimate_usd": 0.04802175,
+      "accepted_cards": 0,
+      "completed_native_instances": 0
+    },
+    {
+      "stage": "native_h2_declared_retry",
+      "private_artifact_sha256": "9b9f3705a99060f1c1fcc90152e494952cdf6b7e67e9ca35eaaf4c308eeed3a9",
+      "status": "provider_timeout",
+      "known_requests": 4,
+      "unknown_usage_requests": 1,
+      "known_tokens": 4426,
+      "known_partial_cost_estimate_usd": 0.0041325,
+      "accepted_cards": 0,
+      "completed_native_instances": 0
+    },
+    {
+      "stage": "identical_history_full_schema",
+      "private_artifact_sha256": "eb66b58a922d43d8230968d431f5d73d2a118b07d8eebdd920fc87c76ed9b1b9",
+      "status": "HTTP400",
+      "known_requests": 0,
+      "unknown_usage_requests": 1,
+      "known_tokens": 0,
+      "known_partial_cost_estimate_usd": 0,
+      "accepted_cards": 0,
+      "completed_native_instances": 0
+    },
+    {
+      "stage": "identical_history_projected_schema_2048",
+      "private_artifact_sha256": "503d5c3eb0f65ed9f086be2c60a04378e2bffcf85045ece7b91370ac1aa2967a",
+      "status": "invalid_proposal_json",
+      "known_requests": 1,
+      "unknown_usage_requests": 0,
+      "known_tokens": 9431,
+      "known_partial_cost_estimate_usd": 0.01317225,
+      "accepted_cards": 0,
+      "completed_native_instances": 0
+    },
+    {
+      "stage": "identical_history_output_budget_8192",
+      "private_artifact_sha256": "bfaa03a6071397ec7501e228c9669a6e574456ec26a4e252c7e1edf6d59b220d",
+      "status": "all_cards_rejected_outcome_evidence_missing",
+      "known_requests": 1,
+      "unknown_usage_requests": 0,
+      "known_tokens": 10090,
+      "known_partial_cost_estimate_usd": 0.0156375,
+      "proposed_cards": 5,
+      "accepted_cards": 0,
+      "completed_native_instances": 0,
+      "finish_reason": "STOP"
+    },
+    {
+      "stage": "identical_history_prompt_contract",
+      "private_artifact_sha256": "c0ba465b14a75f6727125d28fcc64e0532e2a80479d4d4e4b5a6b548edc49af5",
+      "status": "probe_HTTP429_incomplete",
+      "known_requests": 4,
+      "unknown_usage_requests": 1,
+      "known_tokens": 19718,
+      "known_partial_cost_estimate_usd": 0.0373125,
+      "accepted_cards": 2,
+      "completed_native_instances": 0,
+      "probe_learning_requests": 0,
+      "probe_persisted_memory_unchanged": true,
+      "provider_429_reason": null
+    }
+  ],
+  "new_request_count": 28,
+  "known_requests": 24,
+  "unknown_usage_requests": 4,
+  "known_partial_cost_estimate_usd": 0.1182765,
+  "complete_cost_usd": null,
+  "cost_is_estimate": true,
+  "excluded_costs": "Original four-arm feasibility, initial readiness and static provider calibrations are separate; no complete all-session billing claim.",
+  "further_donor_tuning": false
+}

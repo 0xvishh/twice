@@ -1,0 +1,2056 @@
+{
+  "kind": "real-mem0-oss-capability-gate-no-efficacy",
+  "date": "2026-10-01",
+  "package": "mem0ai==2.2.1",
+  "source_commit": "94c3fe9f238f3dbf29c9ce98643bd71eb13077cd",
+  "sdk": "google-genai==2.26.0",
+  "acting_extraction_model": "gemini-3.8-flash",
+  "embedding_model": "gemini-embedding-001",
+  "embedding_dimensions": 768,
+  "preregistration_hashes": {
+    "initial": "6d739138d7689433a71174b7de4c2ed1d4e92ae11a46c54e8bc1e5559156b74a",
+    "checkpoint_revision": "66a4ec607cd16450eca22c0c65edd66b1e8b46fda05329d0e9ee6e32876fcc16"
+  },
+  "source_hashes": {
+    "scripts/clbench_mem0.py": "f7edd88297efcade49c466aefbdfbb482d143e001ebb43c7bbe9cd7132e84bdd",
+    "scripts/clbench_mem0_worker.py": "45c61614abdaa924cad43440059543477bd15f3a7914825bf7ceddc6bb9a972d",
+    "scripts/clbench_mem0_system.py": "6a4ece80257ba93e4ccc65b048c04d4400e08c8a3f8c4920a36d5144345a2dc3",
+    "scripts/clbench_vertex.py": "d1b4fcca0ea584ddfe8f633c6f745fdb2d2b7ce52dbed41cffdfee8767baed8b",
+    "scripts/prewarm_mem0_sdk.py": "e51f6e0c3610b6df8986b55247a36285e9440f5b45cb59bd03a4eef44628f746",
+    "scripts/requirements/memory-sdk.in": "29c758330a7fbeb303e68d75f14e43cb407035db6ff9c02c31030e49d28bd408",
+    "scripts/requirements/memory-sdk.lock.txt": "76d2e83d829b2d827b967390d53365712fccd9fbd5f1919b0a320e66ca3c111a",
+    "scripts/test_clbench_mem0.py": "208a90ea7bbdc58ed44ac4d57c66c94b9b8d002af1c54fd82e46ca401ccf2635",
+    "scripts/test_clbench_mem0_native.py": "857f9ba7bee4e4accec7053c9157accd27ca81c2ac94241d195a8b98dcad95e8",
+    "scripts/test_clbench_mem0_system.py": "a82f125274708b6101c70cb73a44131d5144add548b680ba07340ae567e4120c",
+    "results/research/memory_sdk_setup_20261001.json": "380bdd4d940d059fd9f4c1869d4a94cfd07bbc1262e24944f93b2bcc4cce7c28"
+  },
+  "donor_source_sha256": "ca85f5f2beb5d3b68c5bb15027e8ebd1a05d265fb9fb6ee78bd7a84482238f52",
+  "ordinary_donor_sha256": "72c0f25203ee18a17f0843e1bdecbab2b801b150c5f63e21adc2c02805c1f0ca",
+  "ordinary_training_actions": 15,
+  "endpoint_counts": {
+    "native_adds": 2,
+    "frozen_static_searches": 2,
+    "scored_task_instances": 0,
+    "extraction_retries": 0
+  },
+  "final_capabilities": [
+    {
+      "arm": "mem0_fact",
+      "status": "completed",
+      "native_memory_count": 2,
+      "retrieved_count": 2,
+      "context_chars": 400,
+      "persisted_state_equal": true,
+      "runtime_guard_passed": true,
+      "training_repeated": false,
+      "scored_tasks": 0,
+      "seconds": 10.012740083038807
+    },
+    {
+      "arm": "mem0_procedural",
+      "status": "completed",
+      "native_memory_count": 1,
+      "retrieved_count": 1,
+      "context_chars": 6000,
+      "persisted_state_equal": true,
+      "runtime_guard_passed": true,
+      "training_repeated": false,
+      "scored_tasks": 0,
+      "seconds": 51.308730499935336
+    }
+  ],
+  "preserved_failed_gate": {
+    "stage": "frozen_reopen",
+    "error_type": "RuntimeError",
+    "paid_add_not_repeated": true,
+    "raw_closed_files_byte_equal": true
+  },
+  "limitations": [
+    "capability-only; no evidence of future-task correctness/efficiency gains",
+    "native OSS SDK is not managed Mem0 product",
+    "procedural native summary reached6000character contextcap",
+    "native embedding auto-truncation retained and metered",
+    "embedding exact current online SKU unit unresolved; cost unknown",
+    "native extraction top_p0.1 preserved; actor top_p uses provider default",
+    "native runtime and persisted vector numeric representations differ; exact separately hashed; frozen native cosine kernel works on owned copy"
+  ],
+  "offline_passed_tests": 21,
+  "accounting": {
+    "http_requests": 24,
+    "sdk_invocations": 24,
+    "completion_requests": 2,
+    "embedding_requests": 22,
+    "generation_input_tokens": 21407,
+    "generation_candidate_tokens": 3451,
+    "generation_reasoning_tokens": 1346,
+    "generation_billed_output_tokens": 4797,
+    "generation_cached_input_tokens": 0,
+    "generation_model_versions": [
+      "gemini-3.8-flash"
+    ],
+    "embedding_tokens": 9096,
+    "embedding_billable_characters": 24286,
+    "embedding_truncated_requests": 2,
+    "generation_usd_estimate": 0.034044,
+    "embedding_usd": null,
+    "total_usd": null,
+    "pricing_complete": false,
+    "missing_cache_creation_counts": 2,
+    "raw_request_usage": [
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 5889,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            5889
+          ],
+          "billable_character_count": 17034
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 17034,
+          "truncated": [
+            true
+          ],
+          "latency_ms": 13972.950457944535,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "completion",
+        "model": "gemini-3.8-flash",
+        "provider": "vertex_ai",
+        "input_tokens": 14335,
+        "output_tokens": 1522,
+        "total_tokens": 15857,
+        "reasoning_tokens": 1346,
+        "cached_input_tokens": 0,
+        "cache_creation_input_tokens": null,
+        "cost_usd": 0.01645875,
+        "raw_usage": {
+          "prompt_token_count": 14335,
+          "candidates_token_count": 176,
+          "thoughts_token_count": 1346,
+          "cached_content_token_count": null,
+          "total_token_count": 15857
+        },
+        "pricing_source": "estimate:https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed 2026-10-01 Gemini3.8Flash standard <=200k text",
+        "pricing_error": null,
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "extraction",
+          "model_version": "gemini-3.8-flash",
+          "candidate_output_tokens": 176,
+          "finish_reasons": [
+            "STOP"
+          ],
+          "candidate_text_chars": [
+            575
+          ],
+          "billable_character_count": null,
+          "truncated": null,
+          "latency_ms": 18683.65099991206,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": true,
+          "cost_is_estimate": true
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 55,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            55
+          ],
+          "billable_character_count": 179
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 179,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 12121.290625073016,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 49,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            49
+          ],
+          "billable_character_count": 162
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 162,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 1999.0507080219686,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 1,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            1
+          ],
+          "billable_character_count": 6
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 6,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 970.7835830049589,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 3,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            3
+          ],
+          "billable_character_count": 23
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 23,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 2048.5795839922503,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 5,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            5
+          ],
+          "billable_character_count": 7
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 7,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 2212.8481249092147,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 2,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            2
+          ],
+          "billable_character_count": 14
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 14,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 2197.2710830159485,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 3,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            3
+          ],
+          "billable_character_count": 22
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 22,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 544.1281250678003,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 1,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            1
+          ],
+          "billable_character_count": 11
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 11,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 1416.8162910500541,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 3,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            3
+          ],
+          "billable_character_count": 3
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 3,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 781.4021670492366,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 3,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            3
+          ],
+          "billable_character_count": 3
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 3,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 1061.991833965294,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 4,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            4
+          ],
+          "billable_character_count": 27
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 27,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 825.6544580217451,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 2,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            2
+          ],
+          "billable_character_count": 15
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 15,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 589.9212909862399,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 15,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            15
+          ],
+          "billable_character_count": 77
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "acting",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 77,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 3679.519166937098,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 3,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            3
+          ],
+          "billable_character_count": 18
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "acting",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 18,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 1877.7619589818642,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 1,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            1
+          ],
+          "billable_character_count": 3
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "acting",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 3,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 519.4106670096517,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 3,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            3
+          ],
+          "billable_character_count": 18
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "acting",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 18,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 534.8670419771224,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "completion",
+        "model": "gemini-3.8-flash",
+        "provider": "vertex_ai",
+        "input_tokens": 7072,
+        "output_tokens": 3275,
+        "total_tokens": 10347,
+        "reasoning_tokens": 0,
+        "cached_input_tokens": 0,
+        "cache_creation_input_tokens": null,
+        "cost_usd": 0.01758525,
+        "raw_usage": {
+          "prompt_token_count": 7072,
+          "candidates_token_count": 3275,
+          "thoughts_token_count": null,
+          "cached_content_token_count": null,
+          "total_token_count": 10347
+        },
+        "pricing_source": "estimate:https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed 2026-10-01 Gemini3.8Flash standard <=200k text",
+        "pricing_error": null,
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "extraction",
+          "model_version": "gemini-3.8-flash",
+          "candidate_output_tokens": 3275,
+          "finish_reasons": [
+            "STOP"
+          ],
+          "candidate_text_chars": [
+            9198
+          ],
+          "billable_character_count": null,
+          "truncated": null,
+          "latency_ms": 24087.9239999922,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": true,
+          "cost_is_estimate": true
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 3032,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            3032
+          ],
+          "billable_character_count": 6548
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "learning",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 6548,
+          "truncated": [
+            true
+          ],
+          "latency_ms": 13155.766707961448,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 15,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            15
+          ],
+          "billable_character_count": 77
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "acting",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 77,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 2861.845750012435,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 3,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            3
+          ],
+          "billable_character_count": 18
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "acting",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 18,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 1681.2585829757154,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 1,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            1
+          ],
+          "billable_character_count": 3
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "acting",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 3,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 1759.0179580729455,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      },
+      {
+        "call_type": "embedding",
+        "model": "gemini-embedding-001",
+        "provider": "vertex_ai",
+        "input_tokens": 3,
+        "output_tokens": 0,
+        "total_tokens": null,
+        "reasoning_tokens": null,
+        "cached_input_tokens": null,
+        "cache_creation_input_tokens": null,
+        "cost_usd": null,
+        "raw_usage": {
+          "embedding_token_counts": [
+            3
+          ],
+          "billable_character_count": 18
+        },
+        "pricing_source": null,
+        "pricing_error": "provider usage/explicit quote missing",
+        "metadata": {
+          "phase": "acting",
+          "sdk_role": "embedding",
+          "model_version": null,
+          "candidate_output_tokens": null,
+          "finish_reasons": null,
+          "candidate_text_chars": null,
+          "billable_character_count": 18,
+          "truncated": [
+            false
+          ],
+          "latency_ms": 1788.9107499504462,
+          "model_requests": 1,
+          "usage_complete": true,
+          "error_type": null,
+          "assistant_to_model_transport_shim": false,
+          "cost_is_estimate": false
+        }
+      }
+    ]
+  },
+  "phases": [
+    {
+      "arm": "mem0_fact",
+      "phase": "initial_native_add_then_failed_checkpoint",
+      "status": "failed",
+      "failure_stage": "frozen_reopen",
+      "elapsed_seconds": 65.2662649579579,
+      "http_requests": 14,
+      "sdk_invocations": 14,
+      "completion_requests": 1,
+      "embedding_requests": 13,
+      "generation_input_tokens": 14335,
+      "generation_candidate_tokens": 176,
+      "generation_reasoning_tokens": 1346,
+      "generation_billed_output_tokens": 1522,
+      "generation_cached_input_tokens": 0,
+      "generation_model_versions": [
+        "gemini-3.8-flash"
+      ],
+      "embedding_tokens": 6020,
+      "embedding_billable_characters": 17506,
+      "embedding_truncated_requests": 1,
+      "generation_usd_estimate": 0.01645875,
+      "embedding_usd": null,
+      "total_usd": null,
+      "pricing_complete": false,
+      "missing_cache_creation_counts": 1,
+      "raw_request_usage": [
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 5889,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              5889
+            ],
+            "billable_character_count": 17034
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 17034,
+            "truncated": [
+              true
+            ],
+            "latency_ms": 13972.950457944535,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "completion",
+          "model": "gemini-3.8-flash",
+          "provider": "vertex_ai",
+          "input_tokens": 14335,
+          "output_tokens": 1522,
+          "total_tokens": 15857,
+          "reasoning_tokens": 1346,
+          "cached_input_tokens": 0,
+          "cache_creation_input_tokens": null,
+          "cost_usd": 0.01645875,
+          "raw_usage": {
+            "prompt_token_count": 14335,
+            "candidates_token_count": 176,
+            "thoughts_token_count": 1346,
+            "cached_content_token_count": null,
+            "total_token_count": 15857
+          },
+          "pricing_source": "estimate:https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed 2026-10-01 Gemini3.8Flash standard <=200k text",
+          "pricing_error": null,
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "extraction",
+            "model_version": "gemini-3.8-flash",
+            "candidate_output_tokens": 176,
+            "finish_reasons": [
+              "STOP"
+            ],
+            "candidate_text_chars": [
+              575
+            ],
+            "billable_character_count": null,
+            "truncated": null,
+            "latency_ms": 18683.65099991206,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": true,
+            "cost_is_estimate": true
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 55,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              55
+            ],
+            "billable_character_count": 179
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 179,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 12121.290625073016,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 49,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              49
+            ],
+            "billable_character_count": 162
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 162,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 1999.0507080219686,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 1,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              1
+            ],
+            "billable_character_count": 6
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 6,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 970.7835830049589,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 3,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              3
+            ],
+            "billable_character_count": 23
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 23,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 2048.5795839922503,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 5,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              5
+            ],
+            "billable_character_count": 7
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 7,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 2212.8481249092147,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 2,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              2
+            ],
+            "billable_character_count": 14
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 14,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 2197.2710830159485,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 3,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              3
+            ],
+            "billable_character_count": 22
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 22,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 544.1281250678003,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 1,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              1
+            ],
+            "billable_character_count": 11
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 11,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 1416.8162910500541,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 3,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              3
+            ],
+            "billable_character_count": 3
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 3,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 781.4021670492366,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 3,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              3
+            ],
+            "billable_character_count": 3
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 3,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 1061.991833965294,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 4,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              4
+            ],
+            "billable_character_count": 27
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 27,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 825.6544580217451,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 2,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              2
+            ],
+            "billable_character_count": 15
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 15,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 589.9212909862399,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        }
+      ]
+    },
+    {
+      "arm": "mem0_fact",
+      "phase": "acting",
+      "status": "completed",
+      "http_requests": 4,
+      "sdk_invocations": 4,
+      "completion_requests": 0,
+      "embedding_requests": 4,
+      "generation_input_tokens": 0,
+      "generation_candidate_tokens": 0,
+      "generation_reasoning_tokens": 0,
+      "generation_billed_output_tokens": 0,
+      "generation_cached_input_tokens": 0,
+      "generation_model_versions": [],
+      "embedding_tokens": 22,
+      "embedding_billable_characters": 116,
+      "embedding_truncated_requests": 0,
+      "generation_usd_estimate": 0,
+      "embedding_usd": null,
+      "total_usd": null,
+      "pricing_complete": false,
+      "missing_cache_creation_counts": 0,
+      "raw_request_usage": [
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 15,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              15
+            ],
+            "billable_character_count": 77
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "acting",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 77,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 3679.519166937098,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 3,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              3
+            ],
+            "billable_character_count": 18
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "acting",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 18,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 1877.7619589818642,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 1,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              1
+            ],
+            "billable_character_count": 3
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "acting",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 3,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 519.4106670096517,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 3,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              3
+            ],
+            "billable_character_count": 18
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "acting",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 18,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 534.8670419771224,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        }
+      ]
+    },
+    {
+      "arm": "mem0_procedural",
+      "phase": "learning",
+      "status": "completed",
+      "http_requests": 2,
+      "sdk_invocations": 2,
+      "completion_requests": 1,
+      "embedding_requests": 1,
+      "generation_input_tokens": 7072,
+      "generation_candidate_tokens": 3275,
+      "generation_reasoning_tokens": 0,
+      "generation_billed_output_tokens": 3275,
+      "generation_cached_input_tokens": 0,
+      "generation_model_versions": [
+        "gemini-3.8-flash"
+      ],
+      "embedding_tokens": 3032,
+      "embedding_billable_characters": 6548,
+      "embedding_truncated_requests": 1,
+      "generation_usd_estimate": 0.01758525,
+      "embedding_usd": null,
+      "total_usd": null,
+      "pricing_complete": false,
+      "missing_cache_creation_counts": 1,
+      "raw_request_usage": [
+        {
+          "call_type": "completion",
+          "model": "gemini-3.8-flash",
+          "provider": "vertex_ai",
+          "input_tokens": 7072,
+          "output_tokens": 3275,
+          "total_tokens": 10347,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0,
+          "cache_creation_input_tokens": null,
+          "cost_usd": 0.01758525,
+          "raw_usage": {
+            "prompt_token_count": 7072,
+            "candidates_token_count": 3275,
+            "thoughts_token_count": null,
+            "cached_content_token_count": null,
+            "total_token_count": 10347
+          },
+          "pricing_source": "estimate:https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed 2026-10-01 Gemini3.8Flash standard <=200k text",
+          "pricing_error": null,
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "extraction",
+            "model_version": "gemini-3.8-flash",
+            "candidate_output_tokens": 3275,
+            "finish_reasons": [
+              "STOP"
+            ],
+            "candidate_text_chars": [
+              9198
+            ],
+            "billable_character_count": null,
+            "truncated": null,
+            "latency_ms": 24087.9239999922,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": true,
+            "cost_is_estimate": true
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 3032,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              3032
+            ],
+            "billable_character_count": 6548
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "learning",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 6548,
+            "truncated": [
+              true
+            ],
+            "latency_ms": 13155.766707961448,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        }
+      ]
+    },
+    {
+      "arm": "mem0_procedural",
+      "phase": "acting",
+      "status": "completed",
+      "http_requests": 4,
+      "sdk_invocations": 4,
+      "completion_requests": 0,
+      "embedding_requests": 4,
+      "generation_input_tokens": 0,
+      "generation_candidate_tokens": 0,
+      "generation_reasoning_tokens": 0,
+      "generation_billed_output_tokens": 0,
+      "generation_cached_input_tokens": 0,
+      "generation_model_versions": [],
+      "embedding_tokens": 22,
+      "embedding_billable_characters": 116,
+      "embedding_truncated_requests": 0,
+      "generation_usd_estimate": 0,
+      "embedding_usd": null,
+      "total_usd": null,
+      "pricing_complete": false,
+      "missing_cache_creation_counts": 0,
+      "raw_request_usage": [
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 15,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              15
+            ],
+            "billable_character_count": 77
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "acting",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 77,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 2861.845750012435,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 3,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              3
+            ],
+            "billable_character_count": 18
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "acting",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 18,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 1681.2585829757154,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 1,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              1
+            ],
+            "billable_character_count": 3
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "acting",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 3,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 1759.0179580729455,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        },
+        {
+          "call_type": "embedding",
+          "model": "gemini-embedding-001",
+          "provider": "vertex_ai",
+          "input_tokens": 3,
+          "output_tokens": 0,
+          "total_tokens": null,
+          "reasoning_tokens": null,
+          "cached_input_tokens": null,
+          "cache_creation_input_tokens": null,
+          "cost_usd": null,
+          "raw_usage": {
+            "embedding_token_counts": [
+              3
+            ],
+            "billable_character_count": 18
+          },
+          "pricing_source": null,
+          "pricing_error": "provider usage/explicit quote missing",
+          "metadata": {
+            "phase": "acting",
+            "sdk_role": "embedding",
+            "model_version": null,
+            "candidate_output_tokens": null,
+            "finish_reasons": null,
+            "candidate_text_chars": null,
+            "billable_character_count": 18,
+            "truncated": [
+              false
+            ],
+            "latency_ms": 1788.9107499504462,
+            "model_requests": 1,
+            "usage_complete": true,
+            "error_type": null,
+            "assistant_to_model_transport_shim": false,
+            "cost_is_estimate": false
+          }
+        }
+      ]
+    }
+  ],
+  "billing_sources": {
+    "pricing": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing",
+    "public_catalog": "https://cloud.google.com/__/json/searchskus?currency=USD&filter=embedding",
+    "vertex_service": "C7E2-9256-1C43",
+    "online_candidate_sku": "E4FB-7AE2-9CAE",
+    "online_description": "Large Text Embedding Model - Predictions",
+    "online_price_display": "0.00015 USD per1,000 count",
+    "historical_batch_token_evidence": "https://cloud.google.com/blog/products/data-analytics/use-gemini-and-open-source-text-embedding-models-in-bigquery",
+    "current_exact_unit_confirmed": false
+  }
+}

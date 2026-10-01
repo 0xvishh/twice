@@ -1,0 +1,13 @@
+{
+  "kind": "zero-provider-request infrastructure amendment",
+  "prior_root": "v2",
+  "prior_stage": "gateway",
+  "prior_terminal_status": "failed",
+  "prior_actual_generation_http_requests": 0,
+  "prior_native_add_executed": false,
+  "reason": "archived sources/ parent incorrectly treated as a checkout; guard now detects actual .git ancestors of capture destination",
+  "provider_or_schema_failure_occurred": false,
+  "payload_and_native_pipeline_unchanged": true,
+  "donor_provenance_proof_sha256": "3ad8909a04324b2007de37c987c2a8428e19fbf530402166035bba8aa22579bb",
+  "guard_audit_overhead": "full snapshot fingerprints measured separately from retrieval; do not include inspection overhead as product retrieval latency"
+}

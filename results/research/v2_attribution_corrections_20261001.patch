@@ -1,0 +1,473 @@
+diff --git a/docs/research/V2_CORE.md b/docs/research/V2_CORE.md
+index fcb88e8..c14eeee 100644
+--- a/docs/research/V2_CORE.md
++++ b/docs/research/V2_CORE.md
+@@ -267,3 +267,9 @@ Numbers are in docs/BENCHMARK.md, "The v2 core". The design held. The places it
+ 
+   These are the next things to measure.
+ - **The ceiling of §1 is real.** Sonnet 5.5 needs 3-5 calls on SWE-bench django and about 5 here, so 3-10× is only available on longer, rediscovery-heavy work. That is realbench's R1 track on real repos (scikit-learn's build, django's runner), and Terminal-Bench 4.0's operations tasks.
++
++## Correctness amendment (2026-10-01)
++
++The deterministic verifier now retains actual ordered concrete execution. It credits a procedure only when literal command tokens agree and every prerequisite precedes the next; only explicit formation-learned `<arg>` and recognized `<tests>` slots may vary. The first two source sessions define and freeze the form. They remain observational support for candidate advice but cannot verify themselves; `verified` additionally requires two later confirming session IDs. If untreated cost observations are absent, savings are unknown (represented by zero baseline), and `saves()` is false.
++
++Rejected executions also cannot supply a playbook’s own cost estimates. This fixes attribution and evidence leakage, not the research gap in §5. The state still means later observational support: it is not a randomized causal cost result, sandboxed replay, proven independence, or a regression portfolio. The slicing cost remains an estimate in shell parts, not measured tool-call savings. V1 remains the default. Persisted cards lacking the new validation metadata are skipped until re-derivation, so old verification cannot authorize a stronger intervention.
+diff --git a/src/core/compile.ts b/src/core/compile.ts
+index 488dda4..b1c1c5a 100644
+--- a/src/core/compile.ts
++++ b/src/core/compile.ts
+@@ -67,6 +67,8 @@ export interface Attempt {
+   ok: boolean;
+   /** Keys of the passing (or last) form and of every ok, mutating step before it. */
+   ran: Set<string>;
++  /** Concrete successful prerequisite steps, in execution order, followed by the final goal. */
++  executed: StepForm[];
+   sig: string | null;
+   nums: string[];
+   /** Passed: the step keys of its own slice from the session's start (what it needed). */
+@@ -275,6 +277,7 @@ export function episodesOf(traces: Trace[]): { episodes: Episode[]; attempts: At
+         goal: s.goal,
+         ok: okAt >= 0,
+         ran,
++        executed: [...steps.slice(0, end).filter(usable), g].map(form),
+         sig: lastFail ? sigOf(lastFail) : null,
+         nums: lastFail?.errNums ?? [],
+         slice: own ? own.map(keyOf) : null,
+@@ -323,10 +326,12 @@ export interface Playbook {
+   sig: string | null;
+   /** The error numbers of the most recent supporting episode (its regime). */
+   nums: string[];
+-  /** Rendered steps: literal where every episode agreed, `<arg>` where they varied. */
++  /** Rendered steps: literal where formation episodes agreed, `<arg>` where they varied. */
+   steps: StepForm[];
+   sources: string[];
+   words: string[];
++  /** The first two source sessions define the form; they never verify it themselves. */
++  formationSessions: string[];
+   /** Supporting episodes, oldest first. */
+   episodes: Episode[];
+ }
+@@ -366,9 +371,13 @@ export function playbooksOf(episodes: Episode[]): Playbook[] {
+   for (const [k, eps] of groups) {
+     eps.sort((a, b) => (a.lts < b.lts ? -1 : a.lts > b.lts ? 1 : a.session < b.session ? -1 : 1));
+     const latest = eps.at(-1) as Episode;
+-    const steps = latest.steps.map((s, i) => ({
++    const formationSessions = [...new Set(eps.map((e) => e.session))].slice(0, 2);
++    const formation = eps.filter((e) => formationSessions.includes(e.session));
++    const source = formation.at(-1) as Episode;
++    // Later outcomes cannot redefine the hypothesis whose evidence they are meant to test.
++    const steps = source.steps.map((s, i) => ({
+       ...s,
+-      cmd: unify(eps.map((e) => (e.steps[i] as StepForm).cmd)),
++      cmd: unify(formation.map((e) => (e.steps[i] as StepForm).cmd)),
+     }));
+     out.push({
+       id: h('pb-', ...JSON.parse(k)),
+@@ -381,6 +390,7 @@ export function playbooksOf(episodes: Episode[]): Playbook[] {
+       steps,
+       sources: [...new Set(eps.flatMap((e) => e.sources))].sort(),
+       words: [...new Set(eps.flatMap((e) => e.words))].sort(),
++      formationSessions,
+       episodes: eps,
+     });
+   }
+diff --git a/src/core/deliver.ts b/src/core/deliver.ts
+index 59e54aa..d22719b 100644
+--- a/src/core/deliver.ts
++++ b/src/core/deliver.ts
+@@ -40,6 +40,7 @@ export interface Card {
+   words: string[];
+   state: PbState;
+   support: number;
++  validationSupport: number;
+   calls: number;
+   baseCalls: number;
+   ms: number;
+@@ -73,6 +74,7 @@ export function cardsOf(events: Event[]): Card[] {
+     words: v.playbook.words,
+     state: v.state,
+     support: v.support,
++    validationSupport: v.validationSupport,
+     calls: v.calls,
+     baseCalls: v.baseCalls,
+     ms: v.ms,
+@@ -144,8 +146,10 @@ export function readCards(
+   const refutedPolicies: { id: string; text: string; fails: number }[] = [];
+   for (const r of rows) {
+     const v = JSON.parse(String(r.json));
+-    if (r.kind === 'playbook') cards.push(v as Card);
+-    else refutedPolicies.push(v);
++    if (r.kind === 'playbook') {
++      // Older cards used unordered/source-only verification; wait for re-derivation.
++      if (typeof v.validationSupport === 'number') cards.push(v as Card);
++    } else refutedPolicies.push(v);
+   }
+   return { cards, refutedPolicies };
+ }
+diff --git a/src/core/verify.ts b/src/core/verify.ts
+index ff5e027..5c0fa49 100644
+--- a/src/core/verify.ts
++++ b/src/core/verify.ts
+@@ -1,10 +1,10 @@
+ // V2 core, verification (docs/research/V2_CORE.md §5): every session that ran a playbook's steps
+-// is a trial of it, whether Twice delivered it or the agent got there alone (counterfactual
+-// replay over the ledger). State follows the trials and is reversible: a degraded playbook comes
+-// back with its next passing trial (A -> B -> A, LOSSES L1/L11). Trials of a recovery playbook
++// is an observational trial of it, whether Twice delivered it or the agent got there alone. Formation sessions cannot verify their
++// own procedure; later ordered executions supply observational confirmation. Recovery trials
+ // count only in its regime when a sibling for the same error needs another fix.
+ 
+-import { type Attempt, median, type Playbook, sameFailure } from './compile.ts';
++import { type Attempt, median, type Playbook, type StepForm, sameFailure } from './compile.ts';
++import { TEST_PATH } from './trace.ts';
+ 
+ export type PbState = 'candidate' | 'verified' | 'degraded';
+ 
+@@ -28,21 +28,54 @@ export interface Verdict {
+    * Time: only the passes that went another way. */
+   baseCalls: number;
+   baseMs: number;
+-  /** Independent passing sessions. */
++  /** Distinct observed passing sessions, including formation (not causal evidence). */
+   support: number;
++  /** Later passing sessions excluded from the fixed formation population. */
++  validationSupport: number;
+   /** Calls the sessions that found it spent beyond its steps (mean): what following it skips. */
+   deadEnds: number;
+ }
+ 
+ /** Two followed failures in a row, with no pass since: the playbook stops speaking. */
+ export const DEGRADE_FAILS = 2;
+-/** Passing sessions before a playbook may act before the call (short-circuit, deny). */
++/** Later passing sessions, excluding formation, before stronger intervention is eligible. */
+ export const VERIFIED_SUPPORT = 2;
+ 
+ const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+ const sameNums = (a: string[], b: string[]) =>
+   a.length === b.length && a.every((x, i) => x === b[i]);
+ 
++/** Match concrete literal tokens; only formation-learned argument slots may vary.
++ * <tests> accepts one or more recognized test paths, never arbitrary flags or commands. */
++function sameForm(expected: StepForm, actual: StepForm): boolean {
++  if (expected.key !== actual.key) return false;
++  const pattern = expected.cmd.split(/\s+/).filter(Boolean);
++  const tokens = actual.cmd.split(/\s+/).filter(Boolean);
++  const match = (i: number, j: number): boolean => {
++    if (i === pattern.length) return j === tokens.length;
++    const token = pattern[i];
++    if (token === '<tests>') {
++      for (let k = j; k < tokens.length && TEST_PATH.test(tokens[k] as string); k++) {
++        if (match(i + 1, k + 1)) return true;
++      }
++      return false;
++    }
++    return j < tokens.length && (token === '<arg>' || token === tokens[j]) && match(i + 1, j + 1);
++  };
++  return match(0, 0);
++}
++
++/** Unrelated steps may intervene; each required step must occur later than the previous one. */
++function ordered(expected: StepForm[], actual: StepForm[]): boolean {
++  let at = 0;
++  for (const step of expected) {
++    while (at < actual.length && !sameForm(step, actual[at] as StepForm)) at++;
++    if (at === actual.length) return false;
++    at++;
++  }
++  return true;
++}
++
+ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
+   // siblings: recovery playbooks for the same error that need different steps
+   const bySig = new Map<string, Playbook[]>();
+@@ -77,7 +110,7 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
+     // completeness: a pass whose own slice needed a step this playbook lacks (the stub it
+     // started another way) is evidence for that way, not for this one
+     const followed = (a: Attempt) =>
+-      p.steps.every((s) => a.ran.has(s.key)) &&
++      ordered(p.steps, a.executed) &&
+       ![...extras].some((k) => a.ran.has(k)) &&
+       (p.trigger === 'recover' || !a.slice || a.slice.every((k) => keys.has(k)));
+     const trials = mine
+@@ -92,11 +125,13 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
+     let tail = 0;
+     for (let i = trials.length - 1; i >= 0 && !(trials[i] as Trial).ok; i--) tail++;
+     const okSessions = new Set(trials.filter((t) => t.ok).map((t) => t.session));
+-    const fails = trials.filter((t) => !t.ok).length;
++    const validation = trials.filter((t) => !p.formationSessions.includes(t.session));
++    const validationSessions = new Set(validation.filter((t) => t.ok).map((t) => t.session));
++    const fails = validation.filter((t) => !t.ok).length;
+     const state: PbState =
+       tail >= DEGRADE_FAILS
+         ? 'degraded'
+-        : okSessions.size >= VERIFIED_SUPPORT && fails * 4 <= okSessions.size
++        : validationSessions.size >= VERIFIED_SUPPORT && fails * 4 <= validationSessions.size
+           ? 'verified'
+           : 'candidate';
+     // what agents spent reaching this goal the same way (trigger, error) when nothing was said,
+@@ -115,12 +150,9 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
+     );
+     const untreated = (q: Playbook) =>
+       q.episodes.filter((e) => !e.delivered.some((d) => about.has(d)));
+-    // once Twice speaks about a goal in every session nothing untreated is left (holdouts are
+-    // per playbook): then every episode of it, so speaking never erases its own baseline
++    // Missing controls are unknown: 0 suppresses savings, never a treated-data substitute.
+     const pool = peers.flatMap(untreated);
+-    const baseCalls = mean(
+-      (pool.length ? pool : peers.flatMap((q) => q.episodes)).map((e) => e.calls),
+-    );
++    const baseCalls = mean(pool.map((e) => e.calls));
+     const baseMs = mean(
+       peers
+         .filter((q) => q !== p)
+@@ -128,8 +160,13 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
+         .filter((e) => e.waste === 0)
+         .map((e) => e.ms),
+     );
+-    const treated = p.episodes.filter((e) => e.delivered.includes(p.id));
+-    const own = treated.length ? treated : p.episodes;
++    // Coarse compilation groups may contain executions that failed the concrete procedure
++    // match above. Such episodes cannot estimate this playbook's own costs either.
++    const credited = p.episodes.filter((e) =>
++      trials.some((t) => t.ok && t.session === e.session && t.lts === e.lts),
++    );
++    const treated = credited.filter((e) => e.delivered.includes(p.id));
++    const own = treated.length ? treated : credited;
+     return {
+       playbook: p,
+       state,
+@@ -139,7 +176,8 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
+       baseCalls,
+       baseMs,
+       support: okSessions.size,
+-      deadEnds: mean(p.episodes.map((e) => e.waste)),
++      validationSupport: validationSessions.size,
++      deadEnds: mean(credited.map((e) => e.waste)),
+     };
+   });
+ }
+diff --git a/test/core/compile.test.ts b/test/core/compile.test.ts
+index 4d3ca9d..7a80550 100644
+--- a/test/core/compile.test.ts
++++ b/test/core/compile.test.ts
+@@ -48,13 +48,14 @@ test('compile: the slice keeps the goal and drops the exploration, the install a
+   assert.ok(saves(v));
+ });
+ 
+-test('compile: two sessions anti-unify into one playbook with a slot, verified', () => {
++test('compile: two source sessions anti-unify into one candidate playbook with a slot', () => {
+   const vs = learn([...sess('s1', explore('admin_views')), ...sess('s2', explore('queries'))]);
+   const v = vs.find((x) => x.playbook.goal === 'python runtests.py');
+   assert.ok(v);
+   assert.deepEqual(cmds(v), ['cd tests && python runtests.py <arg> --settings=test_sqlite']);
+   assert.equal(v.support, 2);
+-  assert.equal(v.state, 'verified');
++  assert.equal(v.validationSupport, 0);
++  assert.equal(v.state, 'candidate');
+ });
+ 
+ test('compile: goal identity is finer than the action key', () => {
+@@ -123,10 +124,13 @@ test('L1/L11: two opposite fixes for one error stay two playbooks; A survives ph
+   const vs = learn([
+     ...sess('a1', nodeFix('20')),
+     ...sess('a2', nodeFix('20')),
++    ...sess('a3', nodeFix('20')),
++    ...sess('a4', nodeFix('20')),
+     // phase B: the agent first follows the stale A, which fails, then finds B
+     ...sess('b1', nodeFix('18', '20')),
+     ...sess('b2', nodeFix('18', '20')),
+     ...sess('b3', nodeFix('18')),
++    ...sess('b4', nodeFix('18')),
+   ]).filter((v) => v.playbook.trigger === 'recover');
+   const a = vs.find((v) => cmds(v)[0] === 'nvm use 20' && cmds(v).length === 2);
+   const b = vs.find((v) => cmds(v)[0] === 'nvm use 18' && cmds(v).length === 2);
+@@ -162,7 +166,7 @@ test('T3: a cheaper strategy is learned from successes alone', () => {
+     ...[1, 2, 3, 4, 5].map((i) =>
+       sess(`f${i}`, [{ sh: 'pnpm vitest run', out: '120 passed', ms: 120_000 }]),
+     ),
+-    ...[1, 2, 3].map((i) =>
++    ...[1, 2, 3, 4].map((i) =>
+       sess(`c${i}`, [{ sh: 'pnpm vitest run --changed', out: '8 passed', ms: 12_000 }]),
+     ),
+   ].flat();
+@@ -227,7 +231,7 @@ test('parts: what the agent learned from a read is the procedure; the read and t
+   assert.equal(v.playbook.goal, 'python tools/runtests.py');
+   assert.deepEqual(cmds(v), ['python tools/build_grammar.py', 'python tools/runtests.py <tests>']);
+   assert.deepEqual(v.playbook.sources, ['cat CONTRIBUTING.md']);
+-  assert.equal(v.state, 'verified');
++  assert.equal(v.state, 'candidate');
+   assert.ok(saves(v));
+ });
+ 
+diff --git a/test/core/deliver.test.ts b/test/core/deliver.test.ts
+index 7f1535b..5105dde 100644
+--- a/test/core/deliver.test.ts
++++ b/test/core/deliver.test.ts
+@@ -12,6 +12,7 @@ import {
+   indexCards,
+   intentCards,
+   preActionCards,
++  readCards,
+   recoverCards,
+   refuted,
+ } from '../../src/core/deliver.ts';
+@@ -255,7 +256,7 @@ test('decide (v2): validate denies a goal whose verified recovery a probe sees,
+       { sh: 'docker compose up -d postgres', out: 'Started' },
+       { sh: 'pnpm test', out: '10 passed' },
+     ]);
+-  const ledger = ledgerOf([...pgFix('v1'), ...pgFix('v2'), ...pgFix('v3')]);
++  const ledger = ledgerOf([...pgFix('v1'), ...pgFix('v2'), ...pgFix('v3'), ...pgFix('v4')]);
+   const pre = (sid: string, probe: 'present' | 'absent', id = 't1') =>
+     decide(
+       ledger.db,
+@@ -287,3 +288,16 @@ test('decide (v2): validate denies a goal whose verified recovery a probe sees,
+   assert.doesNotMatch(JSON.stringify(pre('y1', 'absent').output ?? {}), /deny/);
+   ledger.close();
+ });
++
++test('cards: persisted cards from the old verification rules wait for re-derivation', () => {
++  const ledger = ledgerOf(sess('old-card', explore('admin_views')));
++  const { cards } = readCards(ledger.db, 'ws-a');
++  const card = cards[0];
++  assert.ok(card);
++  const { validationSupport: _, ...legacy } = card;
++  ledger.db
++    .prepare('UPDATE core_cards SET json = ? WHERE id = ?')
++    .run(JSON.stringify(legacy), card.id);
++  assert.deepEqual(readCards(ledger.db, 'ws-a').cards, []);
++  ledger.close();
++});
+diff --git a/test/core/verify.test.ts b/test/core/verify.test.ts
+new file mode 100644
+index 0000000..b49ece6
+--- /dev/null
++++ b/test/core/verify.test.ts
+@@ -0,0 +1,128 @@
++// V2 verification must attribute actual procedures, independently of their formation traces.
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { episodesOf, playbooksOf } from '../../src/core/compile.ts';
++import { tracesOf } from '../../src/core/trace.ts';
++import { saves, verify } from '../../src/core/verify.ts';
++import { type Act, sess } from './build.ts';
++
++const setup = 'python tools/setup.py alpha --mode=good';
++const generate = 'python tools/generate.py beta';
++const failure = 'Error: generated inputs missing';
++const repair = (commands = [setup, generate], testPath = 'test/a.test.js'): Act[] => [
++  { sh: `node --test ${testPath}`, fail: failure },
++  ...commands.map((sh) => ({ sh, out: 'ok' })),
++  { sh: `node --test ${testPath}`, out: '# tests 2\n# pass 2' },
++];
++const population = (later: Act[][] = []) => {
++  const source = [...sess('f1', repair()), ...sess('f2', repair())];
++  const formed = episodesOf(tracesOf(source));
++  const p = playbooksOf(formed.episodes).find((x) => x.trigger === 'recover');
++  assert.ok(p);
++  const all = [...source, ...later.flatMap((acts, i) => sess(`v${i}`, acts))];
++  return { p, events: all, attempts: episodesOf(tracesOf(all)).attempts };
++};
++
++test('verify: source sessions support a candidate but cannot verify their own procedure', () => {
++  const { p, attempts } = population();
++  const [v] = verify([p], attempts);
++  assert.ok(v);
++  assert.equal(v.support, 2);
++  assert.equal(v.state, 'candidate');
++  assert.equal(v.validationSupport, 0);
++});
++
++test('verify: reversed prerequisite execution is not credited', () => {
++  const { p, attempts } = population([repair([generate, setup]), repair([generate, setup])]);
++  const [v] = verify([p], attempts);
++  assert.ok(v);
++  assert.deepEqual(
++    v.trials.map((t) => t.session),
++    ['f1', 'f2'],
++  );
++  assert.equal(v.state, 'candidate');
++});
++
++test('verify: unlearned positional and flag substitutions are not credited', () => {
++  for (const wrong of [setup.replace('alpha', 'other'), setup.replace('good', 'wrong')]) {
++    const { p, attempts } = population([repair([wrong, generate]), repair([wrong, generate])]);
++    const [v] = verify([p], attempts);
++    assert.ok(v);
++    assert.deepEqual(
++      v.trials.map((t) => t.session),
++      ['f1', 'f2'],
++    );
++  }
++});
++
++test('verify: held-out test paths fill explicit test slots and can confirm the procedure', () => {
++  const { p, attempts } = population([
++    repair([setup, generate], 'test/b.test.js'),
++    repair([setup, generate], 'test/c.test.js test/d.test.js'),
++  ]);
++  const [v] = verify([p], attempts);
++  assert.ok(v);
++  assert.equal(v.support, 4);
++  assert.equal(v.validationSupport, 2);
++  assert.equal(v.state, 'verified');
++});
++
++test('verify: a slot learned during formation accepts a fresh argument', () => {
++  const source = [
++    ...sess('slot1', repair()),
++    ...sess('slot2', repair(['python tools/setup.py omega --mode=good', generate])),
++  ];
++  const { episodes } = episodesOf(tracesOf(source));
++  const p = playbooksOf(episodes).find((x) => x.trigger === 'recover');
++  assert.ok(p);
++  assert.match(p.steps[0]?.cmd ?? '', /<arg>/);
++  const later = [
++    ...sess('slot3', repair(['python tools/setup.py zeta --mode=good', generate])),
++    ...sess('slot4', repair(['python tools/setup.py eta --mode=good', generate])),
++  ];
++  const { attempts } = episodesOf(tracesOf([...source, ...later]));
++  const [v] = verify([p], attempts);
++  assert.ok(v);
++  assert.equal(v.state, 'verified');
++});
++
++test('verify: later episodes do not silently turn literal arguments into new slots', () => {
++  const source = [
++    ...sess('fixed1', repair()),
++    ...sess('fixed2', repair()),
++    ...sess('fixed3', repair(['python tools/setup.py wrong --mode=wrong', generate])),
++  ];
++  const p = playbooksOf(episodesOf(tracesOf(source)).episodes).find((x) => x.trigger === 'recover');
++  assert.ok(p);
++  assert.equal(p.steps[0]?.cmd, setup);
++});
++
++test('verify: no untreated baseline means no estimated savings', () => {
++  const { p, attempts } = population();
++  const treated = { ...p, episodes: p.episodes.map((e) => ({ ...e, delivered: [p.id] })) };
++  const [v] = verify([treated], attempts);
++  assert.ok(v);
++  assert.equal(v.baseCalls, 0);
++  assert.equal(saves(v), false);
++});
++
++test('verify: rejected delivered executions do not supply playbook cost estimates', () => {
++  const { p, events } = population();
++  const wrong = [
++    ...sess('wrong-treated', [
++      { deliver: p.id },
++      ...repair([setup.replace('good', 'wrong'), generate]).map((a) =>
++        'sh' in a ? { ...a, ms: 90_000 } : a,
++      ),
++    ]),
++  ];
++  const { episodes, attempts } = episodesOf(tracesOf([...events, ...wrong]));
++  const updated = playbooksOf(episodes).find((x) => x.id === p.id);
++  assert.ok(updated);
++  const [v] = verify([updated], attempts);
++  assert.ok(v);
++  assert.equal(v.support, 2);
++  assert.equal(v.calls, p.steps.length);
++  assert.equal(v.ms, p.episodes[0]?.ms);
++  assert.equal(v.deadEnds, 1);
++});

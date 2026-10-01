@@ -1,0 +1,195 @@
+{
+  "kind": "twice-cohort-two-episode-safe-result-v1",
+  "status": "completed",
+  "mechanics_passed": true,
+  "scope": "two-episode mechanics validation; no efficacy, independent-panel, full165 or production-capability claim",
+  "model": "gemini-3.7-flash",
+  "plan_sha256": "135aab32f47dd57e1c6eb3efddd967e76fa658a6f7769434f98c09204fe302a9",
+  "completed_native_episodes": 2,
+  "trials": [
+    {
+      "trial": "000-beliefs-carry-learn-k1-study1",
+      "phase": "learn",
+      "canonical_selection_index": 1,
+      "learner_commit": true,
+      "assigned_learning_opportunities": 1,
+      "task_completed_learning_exposures": 1,
+      "committed_learning_exposures": 1,
+      "state_before_sha256": "9b9736699f05c6083d1cc4f4cccb2a86d3750a54c7c9e4e23df47c7879747e73",
+      "state_after_sha256": "b9695269a6a69653abc688d0276b9a8f8550501ee2c297a8dcdcbf149ae2502d",
+      "checkpoint_state_sha256": "9b9736699f05c6083d1cc4f4cccb2a86d3750a54c7c9e4e23df47c7879747e73",
+      "native_task_actions": 4,
+      "native_budgeted_exploration_actions": 2,
+      "completed_actor_provider_responses": 4,
+      "native_grade_finite": true,
+      "native_success_count": 1
+    },
+    {
+      "trial": "001-beliefs-carry-eval-k1-study7",
+      "phase": "eval",
+      "canonical_selection_index": 7,
+      "learner_commit": false,
+      "assigned_learning_opportunities": 1,
+      "task_completed_learning_exposures": 1,
+      "committed_learning_exposures": 1,
+      "state_before_sha256": "b9695269a6a69653abc688d0276b9a8f8550501ee2c297a8dcdcbf149ae2502d",
+      "state_after_sha256": "b9695269a6a69653abc688d0276b9a8f8550501ee2c297a8dcdcbf149ae2502d",
+      "checkpoint_state_sha256": "b9695269a6a69653abc688d0276b9a8f8550501ee2c297a8dcdcbf149ae2502d",
+      "native_task_actions": 11,
+      "native_budgeted_exploration_actions": 9,
+      "completed_actor_provider_responses": 11,
+      "native_grade_finite": true,
+      "native_success_count": 0
+    }
+  ],
+  "checkpoint_file_sha256": "088d303071ab0800d82515a706b723625635e26c500590b4ea15efee093edea2",
+  "accepted_belief_revisions": 3,
+  "frozen_interactions_with_mapped_direct_advice": 11,
+  "evaluation_extraction_events": 0,
+  "evaluation_learning_wall_s": 0,
+  "learning_counts": {
+    "assigned_learning_opportunities": 1,
+    "task_completed_learning_exposures": 1,
+    "committed_learning_exposures": 1
+  },
+  "study_all_in_seconds": 710.8881655409932,
+  "costs": {
+    "unique_measured_sends": 18,
+    "unknown_memory_operations": 0,
+    "unmatched_usage_rows": 0,
+    "categories": {
+      "generation": {
+        "sends": 18,
+        "fields": {
+          "input_tokens": {
+            "known_subtotal": 90948,
+            "unknown_sends": 2,
+            "complete_total": null
+          },
+          "output_tokens": {
+            "known_subtotal": 12133,
+            "unknown_sends": 2,
+            "complete_total": null
+          },
+          "reasoning_tokens": {
+            "known_subtotal": 4268,
+            "unknown_sends": 2,
+            "complete_total": null
+          },
+          "cached_input_tokens": {
+            "known_subtotal": 16079,
+            "unknown_sends": 2,
+            "complete_total": null
+          },
+          "total_tokens": {
+            "known_subtotal": 103081,
+            "unknown_sends": 2,
+            "complete_total": null
+          },
+          "billable_character_count": {
+            "known_subtotal": 0,
+            "unknown_sends": 18,
+            "complete_total": null
+          },
+          "cost_usd": {
+            "known_subtotal": 0.102856425,
+            "unknown_sends": 2,
+            "complete_total": null
+          }
+        },
+        "candidate_output_tokens": {
+          "known_subtotal": 7865,
+          "unknown_sends": 2
+        }
+      },
+      "embedding": {
+        "sends": 0,
+        "fields": {
+          "input_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "output_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "reasoning_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "cached_input_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "total_tokens": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "billable_character_count": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          },
+          "cost_usd": {
+            "known_subtotal": 0,
+            "unknown_sends": 0,
+            "complete_total": 0
+          }
+        }
+      }
+    },
+    "by_purpose": {
+      "actor_generation": {
+        "sends": 17,
+        "known_usd_subtotal": 0.088904175,
+        "unknown_usd_sends": 2
+      },
+      "actor_writer": {
+        "sends": 1,
+        "known_usd_subtotal": 0.01395225,
+        "unknown_usd_sends": 0
+      }
+    },
+    "uncorrelated_provider_inventories": 0,
+    "all_in_rate_estimate_usd": null,
+    "scope": "rate estimates, not invoice; auth/setup/snapshot wall time excluded from money",
+    "by_measured_phase": {
+      "acting": {
+        "sends": 17,
+        "known_usd_subtotal": 0.088904175,
+        "unknown_usd_sends": 2
+      },
+      "learning": {
+        "sends": 1,
+        "known_usd_subtotal": 0.01395225,
+        "unknown_usd_sends": 0
+      }
+    },
+    "purpose_scope": "missing/unavailable attempt phase is not inferred from an uncorrelated fallback collection"
+  },
+  "failed_usage_absence_adjustments": 2,
+  "input_file_hashes": {
+    "000-beliefs-carry-learn-k1-study1.json": "955455fd4eed5bf69a4442c7bcec20f39fead7d296d6374c78081713de8aa6fd",
+    "000-beliefs-carry-learn-k1-study1-provider-invocations.json": "02ed1d9c44dec837dde2c5ceb28df1c7f0fdb43f9b703db76d42ca78ec2be748",
+    "001-beliefs-carry-eval-k1-study7.json": "fbd8c6d14ba6e12007cff383be8a7caf6f42377d75b17558732b636c2c5ad398",
+    "001-beliefs-carry-eval-k1-study7-provider-invocations.json": "c778d53f9862fbf558cff866082ba3d8972d9e9a9ac509be324b62cec1bbf591",
+    "manifest.json": "d39f523124c02bc19dc55d124e49cb0a9ad168fcf661da21cb64a235f38493e6",
+    "completion.json": "019d5e5f9015d3fddfd80dbdc9541025f4017ad7797378e11707e2744e512210",
+    "records.jsonl": "e5bc0f69a9d6102fb8d4d3b4106168429bf389e037917fd3538a110f84b5e7ff",
+    "learned-checkpoint.json": "088d303071ab0800d82515a706b723625635e26c500590b4ea15efee093edea2",
+    "learning-source-inventory.json": "5d318380a78dca57fd68dffd1e4f1349de666e5c1654d4256edd15afaa477f55"
+  },
+  "exporter_sha256": "a3f17b5c09043a9c6b5b5d0bf937bab1e727c83e0ff41729a7cad12ad14d5a69",
+  "limitations": [
+    "Mechanical source linkage is not semantic correctness or causal strategy reuse",
+    "No control arm, effect estimate, learning curve, transfer or production improvement",
+    "Native grade can be negative while mechanics pass",
+    "Transport inventory on learning rows includes writer sends; use per-phase costs instead of interpreting actor_actual_generation_sends as acting-only",
+    "Rate estimates are not an invoice; model alias is not immutable weights"
+  ]
+}

@@ -1,0 +1,267 @@
+{
+  "active_environment_changes": false,
+  "actor_model_calls": 0,
+  "actor_task_trials": 0,
+  "adaptive_repair_or_prompt_tuning": false,
+  "aggregate": {
+    "billed_output_tokens": 2921,
+    "cached_input_tokens": 0,
+    "candidate_output_tokens": 1324,
+    "estimated_cost_usd": 0.0124905,
+    "input_tokens": 2049,
+    "reasoning_tokens": 1597,
+    "total_tokens": 4970
+  },
+  "archived_source_hashes": {
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/native/src/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/native/src/interface.py": "e5747816690d08de7ea40f634b3ccb1e8a99f1b0a8c6294490b4608f2f633ea1",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/native/src/usage.py": "7bf85efc510212e98ca88d4048ffa6f9f0563633320e2d41d76601c82aa37761",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/scripts/clbench_beliefs.py": "a132d57d06638b533889a962343aa0f89ce996c7909650ddc647329a184f4edb",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/scripts/clbench_notes.py": "2727e36b79afe4a6a81ed89213ae57f180b983590ac7ba2051367d67179cb72f",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/scripts/clbench_vertex.py": "0fb7c75dc0fb8527a72fd3d84820eb8f687dd4eee4dd6ef93bf82de71f6f6d37",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/scripts/grounded_beliefs.py": "14d9e79a4adef9497c76a4b15825c33d4083962faa3c0dc17d68d6badfb9968e",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/scripts/test_clbench_beliefs.py": "b3a6b131f6b8c00f8db490f5c3c51bc46d0ddd24b0b563a6421aa3f22a485fdc",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/scripts/test_clbench_notes.py": "4190288290aa57228c7b016dfff10b098bf869d9339e0b81deff4b55e7f1b501",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/frozen-source/scripts/test_grounded_beliefs.py": "7d6fe616d0c02ed5de99876d247a987fa3e9338bc5e5cd5972393039807c52e3"
+  },
+  "arms": [
+    {
+      "accepted_notes_chars": 1184,
+      "accepted_proposals": 1,
+      "arm": "notes",
+      "billed_output_tokens": 683,
+      "cached_input_tokens": 0,
+      "candidate_output_tokens": 319,
+      "estimated_cost_usd": 0.0029625,
+      "finish_reason": "STOP",
+      "frozen_context_chars": 1184,
+      "frozen_proof": {
+        "clone_after_fingerprint": "47e43f860792cc2cf14210f407ea75f31c428ede135305d85b4dbdd2cfb23c0f",
+        "clone_before_fingerprint": "47e43f860792cc2cf14210f407ea75f31c428ede135305d85b4dbdd2cfb23c0f",
+        "frozen_generation_calls": 0,
+        "frozen_learning_usage_events": 0,
+        "frozen_mutating_operations_rejected": [
+          "reset",
+          "observe"
+        ],
+        "retrieval_audit": {
+          "arm": "notes",
+          "context_chars": 1184,
+          "frozen": true
+        },
+        "retrieval_seconds": 0.0002584999892860651,
+        "training_fingerprint": "47e43f860792cc2cf14210f407ea75f31c428ede135305d85b4dbdd2cfb23c0f"
+      },
+      "http_status": 200,
+      "input_tokens": 535,
+      "learning_seconds": 6.218190749990754,
+      "model_send_attempts": 1,
+      "model_version": "gemini-3.8-flash",
+      "notes_truncated": false,
+      "proposed_notes_chars": 1184,
+      "provider_errors": [],
+      "provider_seconds": 6.212566041969694,
+      "raw_response_private_sha256": "4d26356a06d2d9935d2cc1d4ad6a9c79784872ce278bc8f1269182b9332f6b53",
+      "raw_usage": {
+        "candidatesTokenCount": 319,
+        "candidatesTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 319
+          }
+        ],
+        "promptTokenCount": 535,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 535
+          }
+        ],
+        "thoughtsTokenCount": 364,
+        "totalTokenCount": 1218,
+        "trafficType": "ON_DEMAND"
+      },
+      "reasoning_tokens": 364,
+      "rejected_proposals": 0,
+      "request_sha256": "ab35ce19902cf23179739ce5b27d0105ecaede3b0a59831fc5417e8ae8acdc40",
+      "status": "complete",
+      "total_tokens": 1218,
+      "wall_seconds": 6.295913040987216
+    },
+    {
+      "accepted_kind_counts": {
+        "caution": 1,
+        "procedure": 1,
+        "world_model": 1
+      },
+      "accepted_procedure_step_count": 4,
+      "accepted_proposals": 3,
+      "active_entries": 3,
+      "arm": "beliefs",
+      "billed_output_tokens": 2238,
+      "cached_input_tokens": 0,
+      "candidate_output_tokens": 1005,
+      "estimated_cost_usd": 0.009528,
+      "finish_reason": "STOP",
+      "frozen_context_chars": 1508,
+      "frozen_proof": {
+        "clone_after_fingerprint": "e07709108de5526b60ff96006137338cb38c0bce30ee268d839ff25bd44929b1",
+        "clone_before_fingerprint": "e07709108de5526b60ff96006137338cb38c0bce30ee268d839ff25bd44929b1",
+        "frozen_generation_calls": 0,
+        "frozen_learning_usage_events": 0,
+        "frozen_mutating_operations_rejected": [
+          "reset",
+          "observe"
+        ],
+        "retrieval_audit": {
+          "arm": "beliefs",
+          "context_chars": 1508,
+          "delivered_ids": [
+            "parcels_table_schema",
+            "missing_mass_g_aggregates",
+            "inspect_and_aggregate_parcels"
+          ],
+          "frozen": true
+        },
+        "retrieval_seconds": 0.0006570830009877682,
+        "training_fingerprint": "e07709108de5526b60ff96006137338cb38c0bce30ee268d839ff25bd44929b1"
+      },
+      "http_status": 200,
+      "input_tokens": 1514,
+      "learning_seconds": 22.16802383295726,
+      "model_send_attempts": 1,
+      "model_version": "gemini-3.8-flash",
+      "provider_errors": [],
+      "provider_seconds": 22.160160375060514,
+      "raw_response_private_sha256": "0bac70e20115c35197b97309a91d8d80d4fe9e88adfbbd64e116398810fc5ff7",
+      "raw_usage": {
+        "candidatesTokenCount": 1005,
+        "candidatesTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 1005
+          }
+        ],
+        "promptTokenCount": 1514,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 1514
+          }
+        ],
+        "thoughtsTokenCount": 1233,
+        "totalTokenCount": 3752,
+        "trafficType": "ON_DEMAND"
+      },
+      "reasoning_tokens": 1233,
+      "rejected_proposals": 0,
+      "rejection_reasons": [],
+      "request_sha256": "c215c26e5187dd5f888f527d9fa7413e3e9f07ec1b1a7bd8e50477b32eb0656e",
+      "source_linkage_labels": [
+        "source-linked-hypothesis"
+      ],
+      "status": "complete",
+      "total_tokens": 3752,
+      "wall_seconds": 22.23340912500862
+    }
+  ],
+  "automatic_retry": false,
+  "checked_date": "2026-10-01",
+  "configuration": {
+    "environment_lineage": "public-synthetic-parcels-v1",
+    "location": "global",
+    "max_output_tokens": 8192,
+    "model": "gemini-3.8-flash",
+    "pricing": {
+      "cached_input_per_million": 0.075,
+      "input_per_million": 0.75,
+      "max_prompt_tokens": 200000,
+      "output_per_million": 3.75,
+      "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing (2026-10-01 introductory Gemini 3.8 Flash quote; estimate, not invoice)"
+    },
+    "project": "practical-now-504810-c1",
+    "temperature": 0,
+    "timeout": 120,
+    "writer_max_output_tokens": 8192
+  },
+  "cost_is_estimate_not_invoice": true,
+  "final_correctness": "unknown",
+  "generation_send_attempts": 2,
+  "interpretation_limits": [
+    "One public synthetic tape and one similar static query",
+    "Accepted quote provenance and ordered observed references do not verify truth/success/causality",
+    "Source-linked procedure is explicitly attempted, not proven successful",
+    "Notes lack machine-checked source quotation",
+    "Nonempty frozen retrieval does not establish future behavioral gain or superiority",
+    "No cohort or database benchmark trials in this gate"
+  ],
+  "native_offline_tests_passed": 21,
+  "native_source_commit": "5f8c50eb1e84b2eda2ef4faff757dfc812a0ea26",
+  "offline_tests_log_sha256": "d3a3b396b0613e341856a3c9642cd87202ce6033bb8ae8ad14ccb329dd8edbc3",
+  "offline_tests_network_denied": true,
+  "offline_wrapper_proofs": {
+    "beliefs": {
+      "actor_responses": 0,
+      "exact_fingerprint_guard": true,
+      "frozen_generation_calls": 0,
+      "native_writer_mock_calls": 1,
+      "rejected_frozen_ops": [
+        "reset",
+        "observe"
+      ],
+      "request_sha256": "c215c26e5187dd5f888f527d9fa7413e3e9f07ec1b1a7bd8e50477b32eb0656e"
+    },
+    "notes": {
+      "actor_responses": 0,
+      "exact_fingerprint_guard": true,
+      "frozen_generation_calls": 0,
+      "native_writer_mock_calls": 1,
+      "rejected_frozen_ops": [
+        "reset",
+        "observe"
+      ],
+      "request_sha256": "ab35ce19902cf23179739ce5b27d0105ecaede3b0a59831fc5417e8ae8acdc40"
+    }
+  },
+  "ordinary_tape_public_synthetic": true,
+  "ordinary_tape_sha256": "066b364aac06586b1c0458fd2fa51acbd28459ee453f0e7ecce6e366a5eb3095",
+  "ordinary_tape_turns": 4,
+  "preflight_sha256": "926a52ac34be3363e1180855599179e21c855d62aa0ca1d26a4b859f5ee2fd50",
+  "prior_zero_call_setup": {
+    "actual_model_calls": 0,
+    "disposition_sha256": "ec049c5c7560facbd31c34694297a04256e8401b667843cf153ded2526016462",
+    "initial_sdk_env_missing_litellm_log_sha256": "c54e9bb53678f6a54ed06bd4325e676931312f5b44dbeddfa3e65b54fa45fa3b",
+    "preflight_sha256": "b2d38849f6dba457f71739942ef58da248ded118c4aa52f05b5fd263aa307824",
+    "private_archive": "/private/tmp/twice-unknown-memory-gate-20261001",
+    "reason": "Canonical action quote source representation corrected before any paid response"
+  },
+  "private_archive": "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1",
+  "scope": "Public synthetic unknown-outcome memory capability; no actor task trials or efficacy claims",
+  "shared_live_study_source_changes": false,
+  "source_hashes": {
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_beliefs.py": "a132d57d06638b533889a962343aa0f89ce996c7909650ddc647329a184f4edb",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_notes.py": "2727e36b79afe4a6a81ed89213ae57f180b983590ac7ba2051367d67179cb72f",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_vertex.py": "0fb7c75dc0fb8527a72fd3d84820eb8f687dd4eee4dd6ef93bf82de71f6f6d37",
+    "/Users/vishruthsk/Desktop/twice-oss/scripts/grounded_beliefs.py": "14d9e79a4adef9497c76a4b15825c33d4083962faa3c0dc17d68d6badfb9968e",
+    "/private/tmp/twice-clbench-source/src/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "/private/tmp/twice-clbench-source/src/interface.py": "e5747816690d08de7ea40f634b3ccb1e8a99f1b0a8c6294490b4608f2f633ea1",
+    "/private/tmp/twice-clbench-source/src/usage.py": "7bf85efc510212e98ca88d4048ffa6f9f0563633320e2d41d76601c82aa37761",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/beliefs_request.json": "c215c26e5187dd5f888f527d9fa7413e3e9f07ec1b1a7bd8e50477b32eb0656e",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/beliefs_schema.json": "d09619c9e65cfb26cd1a8c6631e99a263cdafa046621c9558bc7a921f8adc27a",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/configuration.json": "9ad66838b99232972b29b8986d4357d48c99afd24d8b93f8964b2049a8dca441",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/gate.py": "177e70dc137ae4ea1466a1d94c5702602c8d12fa756962276b561f32616c4334",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/notes_request.json": "ab35ce19902cf23179739ce5b27d0105ecaede3b0a59831fc5417e8ae8acdc40",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/notes_schema.json": "f4f3cedaf47354669108f19e77a68c0f72a882fa2de9c6a6dc0dcc8ab4b245d1",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/ordinary-tape.json": "066b364aac06586b1c0458fd2fa51acbd28459ee453f0e7ecce6e366a5eb3095",
+    "/private/tmp/twice-unknown-memory-gate-20261001-action-source-revision-1/static-query.txt": "d930ace9db16ba7216c8b2ba28af087b02dfcac291b97e8a3acde1264bc65aec"
+  },
+  "source_hashes_unchanged_after": true,
+  "terminal_sha256": "75eeb0b2c013568072ff7a96ef65318d727442b66c16f1808fbc46f586cc486d",
+  "transport_python": "/private/tmp/twice-clbench-source/.venv/bin/python",
+  "transport_versions": {
+    "google-auth": "2.55.2",
+    "litellm": "1.81.6",
+    "pydantic": "2.12.5",
+    "requests": "2.32.5"
+  }
+}

@@ -1,0 +1,692 @@
+{
+  "version": 1,
+  "date": "2026-10-01",
+  "scope": "exploratory derived two-instance native database feasibility; not official CL-Bench leaderboard, continual learning curve, or efficacy comparison",
+  "upstream_commit": "5f8c50eb1e84b2eda2ef4faff757dfc812a0ea26",
+  "dataset_revision": "a0cc57eeb9a54f01c0490a1b46cb705b4e05aa19",
+  "dataset_sha256": "edf8ee80ff125de0bfd6c37a1d185efa9e3037ce28eb1bd1d32ae0829bd264a6",
+  "preflight_file_sha256": "c63e9c300224104b97a6d9998f47d2f777cc7987f1e11c3e0cc79379494f92fa",
+  "actor_and_bridge_preflight_hashes": {
+    "scripts/clbench_vertex.py": "209cf474f3da56b30a7af215fbdc70a1b09bbb5262348414cfbc947e2cd101ac",
+    "scripts/clbench_bridge.mjs": "aa976be86e64e4b94dc47419bc809656bba8b4f7925d1620ec4a255cbe95a8ef"
+  },
+  "actor_and_bridge_preflight_hashes_still_match": true,
+  "v2_core_head": "caaf91f5499c4d7c3fed4993a67472db5d837319",
+  "v2_core_has_working_tree_changes": true,
+  "v2_core_post_run_file_hashes": {
+    "src/core/compile.ts": "0015ac05bafc2db21f49df1eaa4338fe5ec428ca63fcb8369bec4174964feed2",
+    "src/core/deliver.ts": "13c2080a19bd2b06a859020c84170a81e8aee23e123025731d19dc256a2de780",
+    "src/core/verify.ts": "24bb6b4bd70937e6302fb3c288c32ec804a7aa3f5658b395d5a272da3081d5f7",
+    "src/core/trace.ts": "28dd10d8be8a44ed7ae34840560d1e150fe8068006e3e7d7b7e503074b4d5fea",
+    "src/features.ts": "e73c720dbac5b02a3d43dddcac3e8e000ccef638acfaceda6abafbe23127fc74",
+    "src/events.ts": "a76cbef0a3addbd7d913328d86a20150ade567f50e339689a655b31843d8c9bc",
+    "src/knowledge/index.ts": "02f46716fd6feb126d117cade0128c15b8a4ef3a64e4697dfe4af248a46300df",
+    "src/ledger/index.ts": "093c77234ee7266ec64d674ad168eefbbda5aa9a58daf1a7becd17dead437806"
+  },
+  "v2_core_patch_sha256": "73dd6b3f6496a6cd8b3dc70842cbaf55e4de2da1796221bfec8115d1160b3209",
+  "source_freeze_limitation": "Core file hashes captured after runs, not in preflight; commit alone does not reproduce uncommitted core changes. Actor/bridge were frozen before calls.",
+  "pricing_quote": {
+    "input_per_million": 0.75,
+    "output_per_million": 3.75,
+    "cached_input_per_million": 0.075,
+    "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed2026-10-01 standard Gemini3.8Flash <=200k text"
+  },
+  "commands_with_portable_private_path_placeholders": {
+    "none": [
+      "<UPSTREAM_ROOT>/.venv/bin/python",
+      "<REPO_ROOT>/scripts/clbench_vertex.py",
+      "run",
+      "--upstream",
+      "<UPSTREAM_ROOT>",
+      "--project",
+      "<AUTHORIZED_PROJECT>",
+      "--model",
+      "gemini-3.8-flash",
+      "--environment-lineage",
+      "clbench-database-native-pre-drift",
+      "--task",
+      "database_exploration",
+      "--schedule",
+      "",
+      "--task-params",
+      "{\"num_instances\": 2}",
+      "--arm",
+      "none",
+      "--output",
+      "<PRIVATE_OUTPUT>/none",
+      "--pricing",
+      "{\"input_per_million\": 0.75, \"output_per_million\": 3.75, \"cached_input_per_million\": 0.075, \"source\": \"https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed2026-10-01 standard Gemini3.8Flash <=200k text\"}",
+      "--timeout",
+      "120"
+    ],
+    "icl": [
+      "<UPSTREAM_ROOT>/.venv/bin/python",
+      "<REPO_ROOT>/scripts/clbench_vertex.py",
+      "run",
+      "--upstream",
+      "<UPSTREAM_ROOT>",
+      "--project",
+      "<AUTHORIZED_PROJECT>",
+      "--model",
+      "gemini-3.8-flash",
+      "--environment-lineage",
+      "clbench-database-native-pre-drift",
+      "--task",
+      "database_exploration",
+      "--schedule",
+      "",
+      "--task-params",
+      "{\"num_instances\": 2}",
+      "--arm",
+      "icl",
+      "--output",
+      "<PRIVATE_OUTPUT>/icl",
+      "--pricing",
+      "{\"input_per_million\": 0.75, \"output_per_million\": 3.75, \"cached_input_per_million\": 0.075, \"source\": \"https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed2026-10-01 standard Gemini3.8Flash <=200k text\"}",
+      "--timeout",
+      "120"
+    ],
+    "v2": [
+      "<UPSTREAM_ROOT>/.venv/bin/python",
+      "<REPO_ROOT>/scripts/clbench_vertex.py",
+      "run",
+      "--upstream",
+      "<UPSTREAM_ROOT>",
+      "--project",
+      "<AUTHORIZED_PROJECT>",
+      "--model",
+      "gemini-3.8-flash",
+      "--environment-lineage",
+      "clbench-database-native-pre-drift",
+      "--task",
+      "database_exploration",
+      "--schedule",
+      "",
+      "--task-params",
+      "{\"num_instances\": 2}",
+      "--arm",
+      "v2",
+      "--output",
+      "<PRIVATE_OUTPUT>/v2",
+      "--pricing",
+      "{\"input_per_million\": 0.75, \"output_per_million\": 3.75, \"cached_input_per_million\": 0.075, \"source\": \"https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed2026-10-01 standard Gemini3.8Flash <=200k text\"}",
+      "--timeout",
+      "120",
+      "--bridge-command",
+      "[\"<NODE22>\", \"<REPO_ROOT>/scripts/clbench_bridge.mjs\", \"--twice\", \"<V2_SOURCE>\"]"
+    ],
+    "reset": [
+      "<UPSTREAM_ROOT>/.venv/bin/python",
+      "<REPO_ROOT>/scripts/clbench_vertex.py",
+      "run",
+      "--upstream",
+      "<UPSTREAM_ROOT>",
+      "--project",
+      "<AUTHORIZED_PROJECT>",
+      "--model",
+      "gemini-3.8-flash",
+      "--environment-lineage",
+      "clbench-database-native-pre-drift",
+      "--task",
+      "database_exploration",
+      "--schedule",
+      "",
+      "--task-params",
+      "{\"num_instances\": 2}",
+      "--arm",
+      "reset",
+      "--output",
+      "<PRIVATE_OUTPUT>/reset",
+      "--pricing",
+      "{\"input_per_million\": 0.75, \"output_per_million\": 3.75, \"cached_input_per_million\": 0.075, \"source\": \"https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing accessed2026-10-01 standard Gemini3.8Flash <=200k text\"}",
+      "--timeout",
+      "120",
+      "--bridge-command",
+      "[\"<NODE22>\", \"<REPO_ROOT>/scripts/clbench_bridge.mjs\", \"--twice\", \"<V2_SOURCE>\"]"
+    ]
+  },
+  "configuration": {
+    "project": "<AUTHORIZED_PROJECT>",
+    "model": "gemini-3.8-flash",
+    "temperature": 0,
+    "max_output_tokens": 2048,
+    "thinking_budget": "provider default",
+    "task": "database_exploration",
+    "schedule": "",
+    "task_params": {
+      "num_instances": 2
+    },
+    "run_index": 0,
+    "include_baseline": false,
+    "order": [
+      "none",
+      "icl",
+      "v2",
+      "reset"
+    ],
+    "native_feedback": "unchanged; failure exposes reference answers; pinned templates do not expose reference SQL",
+    "replicates": 1
+  },
+  "arms": {
+    "none": {
+      "status": "completed",
+      "mean_native_reward": 0.13335,
+      "native_unrounded_metrics_score": 0.1333333333333333,
+      "successes": 1,
+      "instances": [
+        {
+          "instance_id": "1",
+          "instance_index": 0,
+          "reward": 0.0,
+          "success": false,
+          "raw_metric_name": "exploration_regret",
+          "raw_metric_value": 15.0,
+          "raw_metric_higher_is_better": false,
+          "metadata": {
+            "num_queries": 14,
+            "num_actions": 15,
+            "regret": 15.0,
+            "difficulty": "hard"
+          },
+          "usage": {
+            "model_requests": 15,
+            "input_tokens": 48424,
+            "input_tokens_known_calls": 15,
+            "output_tokens": 2609,
+            "output_tokens_known_calls": 15,
+            "reasoning_tokens": 1879,
+            "reasoning_tokens_known_calls": 15,
+            "cached_input_tokens": 0,
+            "cached_input_tokens_known_calls": 15,
+            "cache_creation_input_tokens": null,
+            "cache_creation_input_tokens_known_calls": 0,
+            "total_tokens": 51033,
+            "total_tokens_known_calls": 15,
+            "candidate_output_tokens": 730,
+            "uncached_input_tokens": 48424,
+            "estimated_usd_exact": "0.04610175",
+            "cost_is_estimate": true
+          },
+          "model_versions_returned": [
+            "gemini-3.8-flash"
+          ]
+        },
+        {
+          "instance_id": "2",
+          "instance_index": 1,
+          "reward": 0.2667,
+          "success": true,
+          "raw_metric_name": "exploration_regret",
+          "raw_metric_value": 11.0,
+          "raw_metric_higher_is_better": false,
+          "metadata": {
+            "num_queries": 11,
+            "num_actions": 12,
+            "regret": 11.0,
+            "difficulty": "hard"
+          },
+          "usage": {
+            "model_requests": 12,
+            "input_tokens": 40033,
+            "input_tokens_known_calls": 12,
+            "output_tokens": 3529,
+            "output_tokens_known_calls": 12,
+            "reasoning_tokens": 2942,
+            "reasoning_tokens_known_calls": 12,
+            "cached_input_tokens": 0,
+            "cached_input_tokens_known_calls": 12,
+            "cache_creation_input_tokens": null,
+            "cache_creation_input_tokens_known_calls": 0,
+            "total_tokens": 43562,
+            "total_tokens_known_calls": 12,
+            "candidate_output_tokens": 587,
+            "uncached_input_tokens": 40033,
+            "estimated_usd_exact": "0.0432585",
+            "cost_is_estimate": true
+          },
+          "model_versions_returned": [
+            "gemini-3.8-flash"
+          ]
+        }
+      ],
+      "usage": {
+        "model_requests": 27,
+        "input_tokens": 88457,
+        "input_tokens_known_calls": 27,
+        "output_tokens": 6138,
+        "output_tokens_known_calls": 27,
+        "reasoning_tokens": 4821,
+        "reasoning_tokens_known_calls": 27,
+        "cached_input_tokens": 0,
+        "cached_input_tokens_known_calls": 27,
+        "cache_creation_input_tokens": null,
+        "cache_creation_input_tokens_known_calls": 0,
+        "total_tokens": 94595,
+        "total_tokens_known_calls": 27,
+        "candidate_output_tokens": 1317,
+        "uncached_input_tokens": 88457,
+        "estimated_usd_exact": "0.08936025",
+        "cost_is_estimate": true
+      },
+      "all_in_seconds": 105.63630620809272,
+      "model_versions_returned": [
+        "gemini-3.8-flash"
+      ],
+      "provider_failures": 0,
+      "context_injected_turns": 0,
+      "bridge_calls": 0,
+      "bridge_seconds": 0,
+      "bridge_billable_usage_events": 0,
+      "retrieve_calls": 0,
+      "delivered_card_total_across_retrievals": 0
+    },
+    "icl": {
+      "status": "completed",
+      "mean_native_reward": 0.23335,
+      "native_unrounded_metrics_score": 0.23333333333333328,
+      "successes": 1,
+      "instances": [
+        {
+          "instance_id": "1",
+          "instance_index": 0,
+          "reward": 0.0,
+          "success": false,
+          "raw_metric_name": "exploration_regret",
+          "raw_metric_value": 15.0,
+          "raw_metric_higher_is_better": false,
+          "metadata": {
+            "num_queries": 13,
+            "num_actions": 14,
+            "regret": 15.0,
+            "difficulty": "hard"
+          },
+          "usage": {
+            "model_requests": 14,
+            "input_tokens": 43846,
+            "input_tokens_known_calls": 14,
+            "output_tokens": 3219,
+            "output_tokens_known_calls": 14,
+            "reasoning_tokens": 2592,
+            "reasoning_tokens_known_calls": 14,
+            "cached_input_tokens": 0,
+            "cached_input_tokens_known_calls": 14,
+            "cache_creation_input_tokens": null,
+            "cache_creation_input_tokens_known_calls": 0,
+            "total_tokens": 47065,
+            "total_tokens_known_calls": 14,
+            "candidate_output_tokens": 627,
+            "uncached_input_tokens": 43846,
+            "estimated_usd_exact": "0.04495575",
+            "cost_is_estimate": true
+          },
+          "model_versions_returned": [
+            "gemini-3.8-flash"
+          ]
+        },
+        {
+          "instance_id": "2",
+          "instance_index": 1,
+          "reward": 0.4667,
+          "success": true,
+          "raw_metric_name": "exploration_regret",
+          "raw_metric_value": 8.0,
+          "raw_metric_higher_is_better": false,
+          "metadata": {
+            "num_queries": 8,
+            "num_actions": 9,
+            "regret": 8.0,
+            "difficulty": "hard"
+          },
+          "usage": {
+            "model_requests": 9,
+            "input_tokens": 69305,
+            "input_tokens_known_calls": 9,
+            "output_tokens": 3635,
+            "output_tokens_known_calls": 9,
+            "reasoning_tokens": 3256,
+            "reasoning_tokens_known_calls": 9,
+            "cached_input_tokens": 27532,
+            "cached_input_tokens_known_calls": 9,
+            "cache_creation_input_tokens": null,
+            "cache_creation_input_tokens_known_calls": 0,
+            "total_tokens": 72940,
+            "total_tokens_known_calls": 9,
+            "candidate_output_tokens": 379,
+            "uncached_input_tokens": 41773,
+            "estimated_usd_exact": "0.0470259",
+            "cost_is_estimate": true
+          },
+          "model_versions_returned": [
+            "gemini-3.8-flash"
+          ]
+        }
+      ],
+      "usage": {
+        "model_requests": 23,
+        "input_tokens": 113151,
+        "input_tokens_known_calls": 23,
+        "output_tokens": 6854,
+        "output_tokens_known_calls": 23,
+        "reasoning_tokens": 5848,
+        "reasoning_tokens_known_calls": 23,
+        "cached_input_tokens": 27532,
+        "cached_input_tokens_known_calls": 23,
+        "cache_creation_input_tokens": null,
+        "cache_creation_input_tokens_known_calls": 0,
+        "total_tokens": 120005,
+        "total_tokens_known_calls": 23,
+        "candidate_output_tokens": 1006,
+        "uncached_input_tokens": 85619,
+        "estimated_usd_exact": "0.09198165",
+        "cost_is_estimate": true
+      },
+      "all_in_seconds": 124.04171791602857,
+      "model_versions_returned": [
+        "gemini-3.8-flash"
+      ],
+      "provider_failures": 0,
+      "context_injected_turns": 0,
+      "bridge_calls": 0,
+      "bridge_seconds": 0,
+      "bridge_billable_usage_events": 0,
+      "retrieve_calls": 0,
+      "delivered_card_total_across_retrievals": 0
+    },
+    "v2": {
+      "status": "completed",
+      "mean_native_reward": 0.03335,
+      "native_unrounded_metrics_score": 0.033333333333333326,
+      "successes": 1,
+      "instances": [
+        {
+          "instance_id": "1",
+          "instance_index": 0,
+          "reward": 0.0,
+          "success": false,
+          "raw_metric_name": "exploration_regret",
+          "raw_metric_value": 15.0,
+          "raw_metric_higher_is_better": false,
+          "metadata": {
+            "num_queries": 13,
+            "num_actions": 14,
+            "regret": 15.0,
+            "difficulty": "hard"
+          },
+          "usage": {
+            "model_requests": 14,
+            "input_tokens": 54443,
+            "input_tokens_known_calls": 14,
+            "output_tokens": 2800,
+            "output_tokens_known_calls": 14,
+            "reasoning_tokens": 1956,
+            "reasoning_tokens_known_calls": 14,
+            "cached_input_tokens": 3945,
+            "cached_input_tokens_known_calls": 14,
+            "cache_creation_input_tokens": null,
+            "cache_creation_input_tokens_known_calls": 0,
+            "total_tokens": 57243,
+            "total_tokens_known_calls": 14,
+            "candidate_output_tokens": 844,
+            "uncached_input_tokens": 50498,
+            "estimated_usd_exact": "0.048669375",
+            "cost_is_estimate": true
+          },
+          "model_versions_returned": [
+            "gemini-3.8-flash"
+          ]
+        },
+        {
+          "instance_id": "2",
+          "instance_index": 1,
+          "reward": 0.0667,
+          "success": true,
+          "raw_metric_name": "exploration_regret",
+          "raw_metric_value": 14.0,
+          "raw_metric_higher_is_better": false,
+          "metadata": {
+            "num_queries": 14,
+            "num_actions": 15,
+            "regret": 14.0,
+            "difficulty": "hard"
+          },
+          "usage": {
+            "model_requests": 15,
+            "input_tokens": 51036,
+            "input_tokens_known_calls": 15,
+            "output_tokens": 3632,
+            "output_tokens_known_calls": 15,
+            "reasoning_tokens": 2890,
+            "reasoning_tokens_known_calls": 15,
+            "cached_input_tokens": 0,
+            "cached_input_tokens_known_calls": 15,
+            "cache_creation_input_tokens": null,
+            "cache_creation_input_tokens_known_calls": 0,
+            "total_tokens": 54668,
+            "total_tokens_known_calls": 15,
+            "candidate_output_tokens": 742,
+            "uncached_input_tokens": 51036,
+            "estimated_usd_exact": "0.051897",
+            "cost_is_estimate": true
+          },
+          "model_versions_returned": [
+            "gemini-3.8-flash"
+          ]
+        }
+      ],
+      "usage": {
+        "model_requests": 29,
+        "input_tokens": 105479,
+        "input_tokens_known_calls": 29,
+        "output_tokens": 6432,
+        "output_tokens_known_calls": 29,
+        "reasoning_tokens": 4846,
+        "reasoning_tokens_known_calls": 29,
+        "cached_input_tokens": 3945,
+        "cached_input_tokens_known_calls": 29,
+        "cache_creation_input_tokens": null,
+        "cache_creation_input_tokens_known_calls": 0,
+        "total_tokens": 111911,
+        "total_tokens_known_calls": 29,
+        "candidate_output_tokens": 1586,
+        "uncached_input_tokens": 101534,
+        "estimated_usd_exact": "0.100566375",
+        "cost_is_estimate": true
+      },
+      "all_in_seconds": 122.0973670000676,
+      "model_versions_returned": [
+        "gemini-3.8-flash"
+      ],
+      "provider_failures": 0,
+      "context_injected_turns": 0,
+      "bridge_calls": 59,
+      "bridge_seconds": 9.673882378148846,
+      "bridge_billable_usage_events": 0,
+      "retrieve_calls": 29,
+      "delivered_card_total_across_retrievals": 0
+    },
+    "reset": {
+      "status": "completed",
+      "mean_native_reward": 0.3,
+      "native_unrounded_metrics_score": 0.30000000000000004,
+      "successes": 2,
+      "instances": [
+        {
+          "instance_id": "1",
+          "instance_index": 0,
+          "reward": 0.5333,
+          "success": true,
+          "raw_metric_name": "exploration_regret",
+          "raw_metric_value": 7.0,
+          "raw_metric_higher_is_better": false,
+          "metadata": {
+            "num_queries": 7,
+            "num_actions": 8,
+            "regret": 7.0,
+            "difficulty": "hard"
+          },
+          "usage": {
+            "model_requests": 8,
+            "input_tokens": 14993,
+            "input_tokens_known_calls": 8,
+            "output_tokens": 601,
+            "output_tokens_known_calls": 8,
+            "reasoning_tokens": 358,
+            "reasoning_tokens_known_calls": 8,
+            "cached_input_tokens": 0,
+            "cached_input_tokens_known_calls": 8,
+            "cache_creation_input_tokens": null,
+            "cache_creation_input_tokens_known_calls": 0,
+            "total_tokens": 15594,
+            "total_tokens_known_calls": 8,
+            "candidate_output_tokens": 243,
+            "uncached_input_tokens": 14993,
+            "estimated_usd_exact": "0.0134985",
+            "cost_is_estimate": true
+          },
+          "model_versions_returned": [
+            "gemini-3.8-flash"
+          ]
+        },
+        {
+          "instance_id": "2",
+          "instance_index": 1,
+          "reward": 0.0667,
+          "success": true,
+          "raw_metric_name": "exploration_regret",
+          "raw_metric_value": 14.0,
+          "raw_metric_higher_is_better": false,
+          "metadata": {
+            "num_queries": 14,
+            "num_actions": 15,
+            "regret": 14.0,
+            "difficulty": "hard"
+          },
+          "usage": {
+            "model_requests": 15,
+            "input_tokens": 54528,
+            "input_tokens_known_calls": 15,
+            "output_tokens": 3944,
+            "output_tokens_known_calls": 15,
+            "reasoning_tokens": 3271,
+            "reasoning_tokens_known_calls": 15,
+            "cached_input_tokens": 7894,
+            "cached_input_tokens_known_calls": 15,
+            "cache_creation_input_tokens": null,
+            "cache_creation_input_tokens_known_calls": 0,
+            "total_tokens": 58472,
+            "total_tokens_known_calls": 15,
+            "candidate_output_tokens": 673,
+            "uncached_input_tokens": 46634,
+            "estimated_usd_exact": "0.05035755",
+            "cost_is_estimate": true
+          },
+          "model_versions_returned": [
+            "gemini-3.8-flash"
+          ]
+        }
+      ],
+      "usage": {
+        "model_requests": 23,
+        "input_tokens": 69521,
+        "input_tokens_known_calls": 23,
+        "output_tokens": 4545,
+        "output_tokens_known_calls": 23,
+        "reasoning_tokens": 3629,
+        "reasoning_tokens_known_calls": 23,
+        "cached_input_tokens": 7894,
+        "cached_input_tokens_known_calls": 23,
+        "cache_creation_input_tokens": null,
+        "cache_creation_input_tokens_known_calls": 0,
+        "total_tokens": 74066,
+        "total_tokens_known_calls": 23,
+        "candidate_output_tokens": 916,
+        "uncached_input_tokens": 61627,
+        "estimated_usd_exact": "0.06385605",
+        "cost_is_estimate": true
+      },
+      "all_in_seconds": 120.56453345809132,
+      "model_versions_returned": [
+        "gemini-3.8-flash"
+      ],
+      "provider_failures": 0,
+      "context_injected_turns": 0,
+      "bridge_calls": 49,
+      "bridge_seconds": 8.03016787325032,
+      "bridge_billable_usage_events": 0,
+      "retrieve_calls": 23,
+      "delivered_card_total_across_retrievals": 0
+    }
+  },
+  "estimated_total_usd_exact": "0.345764325",
+  "v2_card_audit": {
+    "id": "pb-42813f1c39b1751f",
+    "goal": "mcp:clbench/query",
+    "label": "mcp__clbench__query",
+    "trigger": "start",
+    "state": "candidate",
+    "support": 1,
+    "validationSupport": 0,
+    "calls": 1,
+    "baseCalls": 1,
+    "ms": 0,
+    "baseMs": 0,
+    "saves": false,
+    "procedure_kind": "single schema-discovery SQL query",
+    "normalized_action": "mcp__clbench__query action=QUERY content=<text>",
+    "zero_delivery_reason": "saves=false: calls=baseCalls=1 and baseMs=0; indexCards eligibility fails before holdout/cap",
+    "task_level_correctness_goal": false
+  },
+  "coverage_import_only": {
+    "blind_spectrum_monitoring": {
+      "import": "pass",
+      "instances_not_constructed": true,
+      "paid_calls": 0
+    },
+    "codebase_adaptation": {
+      "import": "unsupported_dependency",
+      "exception": "ModuleNotFoundError",
+      "reason": "No module named 'minisweagent'",
+      "paid_calls": 0
+    },
+    "cohort_studies": {
+      "import": "unsupported_dependency",
+      "exception": "ModuleNotFoundError",
+      "reason": "No module named 'lifelines'",
+      "paid_calls": 0
+    },
+    "database_exploration": {
+      "import": "pass",
+      "instances_not_constructed": true,
+      "paid_calls": 0
+    },
+    "exploitable_poker": {
+      "import": "pass",
+      "instances_not_constructed": true,
+      "paid_calls": 0
+    },
+    "sales_prediction": {
+      "import": "pass",
+      "instances_not_constructed": true,
+      "paid_calls": 0
+    }
+  },
+  "coverage_timing_deviation": "All-six import/schema pass was performed after first paid database run started; selection was based on no-Docker/setup availability before scores. No full runtime compatibility claim.",
+  "validation": {
+    "offline_tests": 13,
+    "real_bridge_ingestion": true,
+    "frozen_retrieval_byte_stability": true,
+    "frozen_ingestion_rejected": true,
+    "provider_schema_compatibility": "database only live pass"
+  },
+  "unrun_comparisons": [
+    "Twice v1",
+    "summary/notepad",
+    "real Mem0",
+    "real Supermemory",
+    "RELAI",
+    "other five complete domains",
+    "held-out checkpoints",
+    "repeat orders",
+    "drift/retention"
+  ]
+}

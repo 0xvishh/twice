@@ -1,0 +1,107 @@
+{
+  "manifest_sha256": "055ee18a860c1395eda85ef046d449e7a8db3955ab1ee75845529065c92abb4e",
+  "audit": {
+    "missing": 0,
+    "scope": "Only complete k0:21/21 eval; full study incomplete39/175",
+    "planned": 21,
+    "observed": 21,
+    "original_study_planned": 175,
+    "original_study_observed": 39,
+    "original_study_missing": 136
+  },
+  "inference_scope": "Cold-start only: 21/21 k0 trials; original study 39/175, missing136. No learning curve or gain.",
+  "summary": [
+    {
+      "panel": "cold_start_only_no_learning_curve",
+      "arm": "none",
+      "exposures": 0,
+      "n": 3,
+      "reward": 0.1778,
+      "tool_calls": 13.333333333333334,
+      "training_plus_panel_cost": 0.134385,
+      "input_tokens": 47368.0,
+      "output_tokens": 3183.3333333333335,
+      "cache_read_tokens": 3953.3333333333335,
+      "cache_write_tokens": null
+    },
+    {
+      "panel": "cold_start_only_no_learning_curve",
+      "arm": "icl",
+      "exposures": 0,
+      "n": 3,
+      "reward": 0.17776666666666666,
+      "tool_calls": 12.666666666666666,
+      "training_plus_panel_cost": 0.12583245,
+      "input_tokens": 47879.666666666664,
+      "output_tokens": 2793.3333333333335,
+      "cache_read_tokens": 6578.666666666667,
+      "cache_write_tokens": null
+    },
+    {
+      "panel": "cold_start_only_no_learning_curve",
+      "arm": "v2",
+      "exposures": 0,
+      "n": 3,
+      "reward": 0.2,
+      "tool_calls": 12.666666666666666,
+      "training_plus_panel_cost": 0.1154175,
+      "input_tokens": 39256.666666666664,
+      "output_tokens": 2408.0,
+      "cache_read_tokens": 0.0,
+      "cache_write_tokens": null
+    },
+    {
+      "panel": "cold_start_only_no_learning_curve",
+      "arm": "reset",
+      "exposures": 0,
+      "n": 3,
+      "reward": 0.19999999999999998,
+      "tool_calls": 13.0,
+      "training_plus_panel_cost": 0.153640425,
+      "input_tokens": 50790.0,
+      "output_tokens": 4445.666666666667,
+      "cache_read_tokens": 5259.666666666667,
+      "cache_write_tokens": null
+    },
+    {
+      "panel": "cold_start_only_no_learning_curve",
+      "arm": "experience",
+      "exposures": 0,
+      "n": 3,
+      "reward": 0.26666666666666666,
+      "tool_calls": 11.666666666666666,
+      "training_plus_panel_cost": 0.122492025,
+      "input_tokens": 42493.666666666664,
+      "output_tokens": 2625.6666666666665,
+      "cache_read_tokens": 1312.3333333333333,
+      "cache_write_tokens": null
+    },
+    {
+      "panel": "cold_start_only_no_learning_curve",
+      "arm": "mem0_fact",
+      "exposures": 0,
+      "n": 3,
+      "reward": 0.13333333333333333,
+      "tool_calls": 14.0,
+      "training_plus_panel_cost": null,
+      "input_tokens": 57054.0,
+      "output_tokens": 3074.3333333333335,
+      "cache_read_tokens": null,
+      "cache_write_tokens": null
+    },
+    {
+      "panel": "cold_start_only_no_learning_curve",
+      "arm": "mem0_procedural",
+      "exposures": 0,
+      "n": 3,
+      "reward": 0.13333333333333333,
+      "tool_calls": 13.666666666666666,
+      "training_plus_panel_cost": null,
+      "input_tokens": 49708.333333333336,
+      "output_tokens": 3037.6666666666665,
+      "cache_read_tokens": null,
+      "cache_write_tokens": null
+    }
+  ],
+  "paired_all_in_effects": []
+}

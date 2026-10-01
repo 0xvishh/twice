@@ -1,0 +1,349 @@
+{
+  "kind": "pre-call-registration-not-results",
+  "manifest": {
+    "version": 1,
+    "track": "derived",
+    "title": "Gemini native database frozen-panel pilot",
+    "model": "gemini-3.8-flash",
+    "harness_revision": "5f8c50eb1e84b2eda2ef4faff757dfc812a0ea26",
+    "dataset_revision": "a0cc57eeb9a54f01c0490a1b46cb705b4e05aa19",
+    "protocol_sha256": "2890a58f6a071009add5e5e54b320ecb9dfef09ab25b715f59afc74bd61884e2",
+    "actor_config_sha256": "106d97c8ee21d7ae3192521d0896e02d55e0aa62d781dc01f6b3a93be4ae65bb",
+    "budget_usd": null,
+    "inference_scope": "One fixed database environment, one order, one repeat; development pilot only",
+    "checkpoints": [
+      0,
+      1,
+      2,
+      5,
+      10
+    ],
+    "repeats": 1,
+    "baseline": "none",
+    "secondary_baselines": [
+      "icl"
+    ],
+    "arms": [
+      {
+        "id": "none",
+        "persistent": false,
+        "implementation": "stateless native Vertex actor",
+        "config_sha256": "6c010cb0b54e3ae1406692665a9bd318ba9259e44547ba31f3ba0f36b4117607"
+      },
+      {
+        "id": "icl",
+        "persistent": true,
+        "implementation": "measured native Vertex actor + actual learner",
+        "config_sha256": "797cff328ce6226f959df2ce5c744764522fe2e61bd23143776047c466759b06"
+      },
+      {
+        "id": "v2",
+        "persistent": true,
+        "implementation": "measured native Vertex actor + actual learner",
+        "config_sha256": "2fc908efafe3e2158686f081fd66561205e74454792a02e227695b98d347b2ca"
+      },
+      {
+        "id": "reset",
+        "persistent": false,
+        "implementation": "measured native Vertex actor + actual learner",
+        "config_sha256": "e1571441c31a56fd21d221a130591cf9278a4b3b627a4d30c363117734fb4149"
+      },
+      {
+        "id": "experience",
+        "persistent": true,
+        "implementation": "measured native Vertex actor + actual learner",
+        "config_sha256": "ab8983544957d63c356ddf74be8ce4dbb60d80f8acdf8e18ab759f95c090c0e0"
+      },
+      {
+        "id": "mem0_fact",
+        "persistent": true,
+        "implementation": "measured native Vertex actor + actual learner",
+        "config_sha256": "49c5fcb858d8617e78cbdaff3c4dffc2fe523fe2b3c87323c66ad927fc770f2f"
+      },
+      {
+        "id": "mem0_procedural",
+        "persistent": true,
+        "implementation": "measured native Vertex actor + actual learner",
+        "config_sha256": "c034ae212574dda3a7e27915fafb3b1ee2fe5e98906a0a9e29b9fb53ada702e0"
+      }
+    ],
+    "streams": [
+      {
+        "id": "products-order0",
+        "cluster": "products",
+        "environment": "products",
+        "family": "native-database-exploration",
+        "order": 0,
+        "learn": [
+          {
+            "id": "3",
+            "index": 2,
+            "content_sha256": "784da048e44ad1d82349d740cf8bfd0ec0e5f190193fb46d9423943e964581cc",
+            "split_group": "c536f86ff20263e233eef5144709f790d857887348c27e094c48fba29c9f4854"
+          },
+          {
+            "id": "4",
+            "index": 3,
+            "content_sha256": "6738853232957fa751f5c5e5001982e0861931665fb33c66e929c72dfa20e849",
+            "split_group": "ce9bd4ecdb0c4eba9b2e597ee0e5db7cc2628d2fc865d132439dc5c3593aa06c"
+          },
+          {
+            "id": "5",
+            "index": 4,
+            "content_sha256": "503fce6fd9ed4175258e35eb6e8aac0fbd64ca352743e3cb416452d1b858accc",
+            "split_group": "2f46313edd002637e4e78e351f8da0f6742c76b5959514f6543dd72e113e6d7f"
+          },
+          {
+            "id": "6",
+            "index": 5,
+            "content_sha256": "24c07ad6d34ade58ea6f039f9cdbcf819d09438acc54a6a06fa54ceec0dfc0d0",
+            "split_group": "4622d48e9923d8099a16b4595d2f93a45f1de4f8a70d29e8b0152cecfd2f646d"
+          },
+          {
+            "id": "7",
+            "index": 6,
+            "content_sha256": "4ce729aa7c79d6a458ff75864375befef25c599e1a734f33fbb84e8185ccf2b1",
+            "split_group": "4dd72403961ebc4a4ffa312bfab6da3d0258211567ec2093695c0c220046b478"
+          },
+          {
+            "id": "8",
+            "index": 7,
+            "content_sha256": "ddce0b662eca63737a5c99e05aacdde2616c24416c07acad960ccae0957899d4",
+            "split_group": "ea6ff63e83126a81c14f900516d97b2a439bf22bb6cbe781669c661a90a276d7"
+          },
+          {
+            "id": "9",
+            "index": 8,
+            "content_sha256": "5d9bbc39d54999d70bb8a53628d76a62c854ebf077aa109facac6e75611b88fb",
+            "split_group": "58f5af06ad8c6d08ae2f3e37552834effe3c808ab1ca18d9be1be074dc2da925"
+          },
+          {
+            "id": "10",
+            "index": 9,
+            "content_sha256": "576885c3a1949fc33ab4a4aa0df9d6dafefb9b793c1a8573c5880519190de032",
+            "split_group": "dbef8d259a40297a653c10e8259a779cc6053df103f52dc2222885c8a00acc4a"
+          },
+          {
+            "id": "11",
+            "index": 10,
+            "content_sha256": "67c81097ab54ae6c4c73445cd18a2dc3d1d0066bf66ad1855c53adafb335278d",
+            "split_group": "00fc525ecf1a71e8312cd5662e50315d2f24698429027a90f13b494cd7d5d4c1"
+          },
+          {
+            "id": "12",
+            "index": 11,
+            "content_sha256": "996d1218050db6fce2f2d8ebb6b98d658b0e0a6d7dc63d405c237cb01f3bc90f",
+            "split_group": "5c62aef90d836a6f7ac824abc230b40e6612861959eba6de693a2d24d7ed433c"
+          }
+        ],
+        "panels": {
+          "same_environment": [
+            {
+              "id": "13",
+              "index": 12,
+              "content_sha256": "a3f5b68701b0ad6924f0e580f334661dbd120d430b400b4e6c4c938f12305af4",
+              "split_group": "827b32c25c3c894cd5a9d69ae7af9f250a3274983d70d416875e0d434c3bf888"
+            },
+            {
+              "id": "14",
+              "index": 13,
+              "content_sha256": "fea937a8fdaa874afc26e559bddb5c0dad281e5b72573589f9bd7adb4a4ad9bf",
+              "split_group": "137d986b969eaa0134678d5643e1d4da0758ab0e1ac88d6fbdca4ed4fc906964"
+            },
+            {
+              "id": "15",
+              "index": 14,
+              "content_sha256": "9149f0a4a670b6e416b35999ef6a24d538468ce78ec2941adaaca35efd94f525",
+              "split_group": "0d9b7daa5d0419fddd4ccc543edb4b6d86e063406c1428ec33e74a998b1beab1"
+            }
+          ]
+        }
+      }
+    ],
+    "native_task_params": {
+      "schedule": "",
+      "num_instances": 30
+    },
+    "configuration": {
+      "project": "practical-now-504810-c1",
+      "model": "gemini-3.8-flash",
+      "location": "global",
+      "environment_lineage": "clbench-products-pinned-v1",
+      "max_output_tokens": 8192,
+      "temperature": 0,
+      "timeout": 120,
+      "pricing": {
+        "input_per_million": 0.75,
+        "output_per_million": 3.75,
+        "cached_input_per_million": 0.075,
+        "max_prompt_tokens": 200000,
+        "source": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing (2026-10-01 introductory Gemini 3.8 Flash quote; estimate, not invoice)"
+      },
+      "bridge_command": [
+        "/Users/vishruthsk/.nvm/versions/node/v22.22.0/bin/node",
+        "/Users/vishruthsk/Desktop/twice-oss/scripts/clbench_bridge.mjs",
+        "--twice",
+        "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss"
+      ]
+    },
+    "mem0_configuration": {
+      "sdk_python": "/private/tmp/twice-memory-sdk-venv/bin/python",
+      "sdk_cache": "/private/tmp/twice-memory-sdk-cache",
+      "embedding_model": "gemini-embedding-001",
+      "embedding_pricing": null,
+      "sdk_rpc_timeout": 180
+    },
+    "source_hashes": {
+      "clbench_vertex.py": "0fb7c75dc0fb8527a72fd3d84820eb8f687dd4eee4dd6ef93bf82de71f6f6d37",
+      "clbench_bridge.mjs": "ef17bd1d9bb9ef64f9812043d898a0b610f2944a47a693731f72b5a9f8e4d894",
+      "clbench_checkpoints.py": "196391b4a3013758cd34338529e1b1c69d0873a28696a435f115c11baf639881",
+      "continual_bench.py": "52456747c463298829a2b29a404cee0d473862e976bad4f8a0d18b839d9b4d36",
+      "clbench_experience.py": "708c39a1461c95404167a4c84c6f6b8f902182584773fb42b129aa5854a6b99e",
+      "experience_memory.py": "20d470ebac6c605d99937521a25115c2554f4f700d4a4face5590cde84892cd0",
+      "clbench_mem0.py": "f7edd88297efcade49c466aefbdfbb482d143e001ebb43c7bbe9cd7132e84bdd",
+      "clbench_mem0_worker.py": "45c61614abdaa924cad43440059543477bd15f3a7914825bf7ceddc6bb9a972d",
+      "clbench_mem0_system.py": "7e4550e445b7276bc4be799220ce462d400cd93de48384ce19d459a4f6d6788f",
+      "requirements/memory-sdk.lock.txt": "76d2e83d829b2d827b967390d53365712fccd9fbd5f1919b0a320e66ca3c111a"
+    },
+    "external_source_hashes": {
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/adapters/claude-code.ts": "9c53cabdb89522b73c0d283d40411bd1eb78a56a6e0b67184b15c3db71117655",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/adapters/codex.ts": "a577cd3c8433a28de1b9bb932db7b5b42e57267b4be48d4f6053aabf1e702f7e",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/adapters/gemini.ts": "4cde122eba92d549d8098147faf93981b107b4d8d6b986f4c65dd53ce1320e3f",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/adapters/hooks.ts": "4c89fe0c75fcf26b304d0618021003a00d5f2f106d8d3f4fcf47dbebc1e9449c",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/adapters/live.ts": "68bd3c432bd880c59ab6d8575b7cac788b2f373a54efc6b6097b383e9b67e16e",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/cli.ts": "9e185bddf633f332ac48e4ed3d6811be58a6d99f3fac952079efdec4aa49922d",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/commands/govern.ts": "d1a0a1df20b59fc74b9afdd4179d3ae66f7817314997d75296359c0c732e4404",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/core/compile.ts": "0015ac05bafc2db21f49df1eaa4338fe5ec428ca63fcb8369bec4174964feed2",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/core/deliver.ts": "13c2080a19bd2b06a859020c84170a81e8aee23e123025731d19dc256a2de780",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/core/trace.ts": "28dd10d8be8a44ed7ae34840560d1e150fe8068006e3e7d7b7e503074b4d5fea",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/core/verify.ts": "24bb6b4bd70937e6302fb3c288c32ec804a7aa3f5658b395d5a272da3081d5f7",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/detect.ts": "e76730956c8b98b98f9ac1234deb9d7a63c94961b8e3a5c242a22a081680df56",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/events.ts": "a76cbef0a3addbd7d913328d86a20150ade567f50e339689a655b31843d8c9bc",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/experience/index.ts": "dd15a48438c4bc936d23c294eb93dbff243a7b0b19c6864c824f51c7a23677be",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/experience/shell.ts": "e82739acd2089512e0d672a592e1475e9aa005bbec6fe76ee74c515225d9002d",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/features.ts": "e73c720dbac5b02a3d43dddcac3e8e000ccef638acfaceda6abafbe23127fc74",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/hook.ts": "1562affe242cb58fb1540b746f13579ad8788dc9632b2398cc84b68548ac5676",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/install.ts": "8e533cdf9a5c00691cbc069c60612054921bef69bf16b2d221213f73b50623a7",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/intervene/index.ts": "e05981de1d4ca53fff98b8d5b1e726161e8b5a7d8347988e0c0cb460401c597d",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/knowledge/index.ts": "02f46716fd6feb126d117cade0128c15b8a4ef3a64e4697dfe4af248a46300df",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/arms.ts": "5eaed7436831193951310800f1417d7bd6d5973c95efa087d51ed35abfad59f2",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/bench.ts": "abd60ae825136560110e1c239fc00b8e734a182b8044a113eeb9b27e0e866273",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/demo.ts": "2ad9d3cc7eed6621f2e1746e85b8a650934327f9972d64a5f6940e2b5e3ea392",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/external.ts": "e4cf8543b938f3188b3b133922be0bd01a1bbe845134f01f9052c770295c4acd",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/live-arms.ts": "e38006fa2f899da1d65b2b84ff73138f19d9412aa0213568a9760a97ef478809",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/llm-agent.ts": "0a38f6ca3240bfa111eb4bcd3df8e095ad5cd405d8a30219d37949a012befe76",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/sim.ts": "54d6254646d5a827ffabdb638d416a48ba0c4b78e3a6bff6d71dc89ffb5b931a",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/tau2.ts": "1432c2cb3bedc11eaaf4f40629e74c27061a21fbb1e1cfbf210fa3bf75c1d915",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/v2.ts": "97bc68318037219f3d9e57350d989b2ed8b106715b64d36c674ad05caf6717b2",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/world.ts": "57704227ae1500a98417a3d309e95844df746aea6f6b56f8aa95ea28cf9bff7a",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/worlds/index.ts": "9bd75462b91cc25937b05b72318870e8eab8e5a816c4de8fa80e5b32d753a514",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/worlds/ops.ts": "76e98f04823135d40c1f98b5d165e4a195d122a35345ba73fa15431b2b53d18b",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/worlds/studio.ts": "8bf4e1ba5e895db069bd6350e6da86e2a3662d33126f523e0bad12846ee44a5d",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/lab/worlds/support.ts": "08ff54be32544fca1d11ab3abc2735f10ce4fa0e53775c0f6abf041d63374a46",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/learn/checks.ts": "3f92237da351ff5c02eab7431eedb4f3feffa3e70dff38c9795491af91130497",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/learn/conversation.ts": "0fa034d8d70a4b916d831164b6585dcdfefcad7df72a64af7e5d77e9c5e0d662",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/learn/exposure.ts": "4d44a320523cb6bd6ef44c3938dc819ac246829560e0ea2d6ebb8916c1943a1e",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/learn/gate.ts": "0c13b834192e9609204a49cf8d639dc62a0d3a69655a9623558c28058c25b125",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/learn/index.ts": "f86adc5fef362111a71915ee309074c7329d8b1de3261c128bfdb85f66a92987",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/learn/lessons.ts": "c6f1eba615bedd500756d789b61af474d6a11a786e1d57539a0c70e33ec56784",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/learn/replay.ts": "b435bda0777be4886dd2a03a28d3431d01a83220657edb60fed29b305cc4e0d6",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/learn/strategy.ts": "90b5eab6b002498d47599156ad5b9248dd6c47c517dfcd25f7e576240a12a252",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/ledger/index.ts": "093c77234ee7266ec64d674ad168eefbbda5aa9a58daf1a7becd17dead437806",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/mcp.ts": "94267e78795aa6f7e019a626bd9268bb7404337f36aa9d07746bc8986d9131d6",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/mine.ts": "83bff036c793e50ff2a0db2bcddacc4a8333ec312a01c00fadf66512fa463129",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/proxy.ts": "3524cd2540cfc8a54fad4e90d8ee8f9fdeae2b87b7a00967017ddda55559e344",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/render.ts": "c8d07f03a185e4792bfe6d7286d9583bf97699abb7f1582ed0efff2e2c3e3c07",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/report.ts": "d4cbf4f0f135cc9e25e5b44791a77ec2a5c2ebe36a5f162c5e354262c7e58e0a",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/scan.ts": "7a01375b085fa80aef84377049cccda0bc4dd0d3b1120182b0786955fa8e6d93",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/sdk.ts": "8c1070d80cc700422854fc08cd59a7f1877f0ee1b2afba4756ccb80f609fb2d0",
+      "/Users/vishruthsk/.codex/worktrees/learning-evaluation/twice-oss/src/text.ts": "7cb3307b8329629171efac0d2ec4730858308fce6a1c2438790a47edb5c5cbbf"
+    },
+    "external_source_archive_hashes": {
+      "src/adapters/claude-code.ts": "9c53cabdb89522b73c0d283d40411bd1eb78a56a6e0b67184b15c3db71117655",
+      "src/adapters/codex.ts": "a577cd3c8433a28de1b9bb932db7b5b42e57267b4be48d4f6053aabf1e702f7e",
+      "src/adapters/gemini.ts": "4cde122eba92d549d8098147faf93981b107b4d8d6b986f4c65dd53ce1320e3f",
+      "src/adapters/hooks.ts": "4c89fe0c75fcf26b304d0618021003a00d5f2f106d8d3f4fcf47dbebc1e9449c",
+      "src/adapters/live.ts": "68bd3c432bd880c59ab6d8575b7cac788b2f373a54efc6b6097b383e9b67e16e",
+      "src/cli.ts": "9e185bddf633f332ac48e4ed3d6811be58a6d99f3fac952079efdec4aa49922d",
+      "src/commands/govern.ts": "d1a0a1df20b59fc74b9afdd4179d3ae66f7817314997d75296359c0c732e4404",
+      "src/core/compile.ts": "0015ac05bafc2db21f49df1eaa4338fe5ec428ca63fcb8369bec4174964feed2",
+      "src/core/deliver.ts": "13c2080a19bd2b06a859020c84170a81e8aee23e123025731d19dc256a2de780",
+      "src/core/trace.ts": "28dd10d8be8a44ed7ae34840560d1e150fe8068006e3e7d7b7e503074b4d5fea",
+      "src/core/verify.ts": "24bb6b4bd70937e6302fb3c288c32ec804a7aa3f5658b395d5a272da3081d5f7",
+      "src/detect.ts": "e76730956c8b98b98f9ac1234deb9d7a63c94961b8e3a5c242a22a081680df56",
+      "src/events.ts": "a76cbef0a3addbd7d913328d86a20150ade567f50e339689a655b31843d8c9bc",
+      "src/experience/index.ts": "dd15a48438c4bc936d23c294eb93dbff243a7b0b19c6864c824f51c7a23677be",
+      "src/experience/shell.ts": "e82739acd2089512e0d672a592e1475e9aa005bbec6fe76ee74c515225d9002d",
+      "src/features.ts": "e73c720dbac5b02a3d43dddcac3e8e000ccef638acfaceda6abafbe23127fc74",
+      "src/hook.ts": "1562affe242cb58fb1540b746f13579ad8788dc9632b2398cc84b68548ac5676",
+      "src/install.ts": "8e533cdf9a5c00691cbc069c60612054921bef69bf16b2d221213f73b50623a7",
+      "src/intervene/index.ts": "e05981de1d4ca53fff98b8d5b1e726161e8b5a7d8347988e0c0cb460401c597d",
+      "src/knowledge/index.ts": "02f46716fd6feb126d117cade0128c15b8a4ef3a64e4697dfe4af248a46300df",
+      "src/lab/arms.ts": "5eaed7436831193951310800f1417d7bd6d5973c95efa087d51ed35abfad59f2",
+      "src/lab/bench.ts": "abd60ae825136560110e1c239fc00b8e734a182b8044a113eeb9b27e0e866273",
+      "src/lab/demo.ts": "2ad9d3cc7eed6621f2e1746e85b8a650934327f9972d64a5f6940e2b5e3ea392",
+      "src/lab/external.ts": "e4cf8543b938f3188b3b133922be0bd01a1bbe845134f01f9052c770295c4acd",
+      "src/lab/live-arms.ts": "e38006fa2f899da1d65b2b84ff73138f19d9412aa0213568a9760a97ef478809",
+      "src/lab/llm-agent.ts": "0a38f6ca3240bfa111eb4bcd3df8e095ad5cd405d8a30219d37949a012befe76",
+      "src/lab/sim.ts": "54d6254646d5a827ffabdb638d416a48ba0c4b78e3a6bff6d71dc89ffb5b931a",
+      "src/lab/tau2.ts": "1432c2cb3bedc11eaaf4f40629e74c27061a21fbb1e1cfbf210fa3bf75c1d915",
+      "src/lab/v2.ts": "97bc68318037219f3d9e57350d989b2ed8b106715b64d36c674ad05caf6717b2",
+      "src/lab/world.ts": "57704227ae1500a98417a3d309e95844df746aea6f6b56f8aa95ea28cf9bff7a",
+      "src/lab/worlds/index.ts": "9bd75462b91cc25937b05b72318870e8eab8e5a816c4de8fa80e5b32d753a514",
+      "src/lab/worlds/ops.ts": "76e98f04823135d40c1f98b5d165e4a195d122a35345ba73fa15431b2b53d18b",
+      "src/lab/worlds/studio.ts": "8bf4e1ba5e895db069bd6350e6da86e2a3662d33126f523e0bad12846ee44a5d",
+      "src/lab/worlds/support.ts": "08ff54be32544fca1d11ab3abc2735f10ce4fa0e53775c0f6abf041d63374a46",
+      "src/learn/checks.ts": "3f92237da351ff5c02eab7431eedb4f3feffa3e70dff38c9795491af91130497",
+      "src/learn/conversation.ts": "0fa034d8d70a4b916d831164b6585dcdfefcad7df72a64af7e5d77e9c5e0d662",
+      "src/learn/exposure.ts": "4d44a320523cb6bd6ef44c3938dc819ac246829560e0ea2d6ebb8916c1943a1e",
+      "src/learn/gate.ts": "0c13b834192e9609204a49cf8d639dc62a0d3a69655a9623558c28058c25b125",
+      "src/learn/index.ts": "f86adc5fef362111a71915ee309074c7329d8b1de3261c128bfdb85f66a92987",
+      "src/learn/lessons.ts": "c6f1eba615bedd500756d789b61af474d6a11a786e1d57539a0c70e33ec56784",
+      "src/learn/replay.ts": "b435bda0777be4886dd2a03a28d3431d01a83220657edb60fed29b305cc4e0d6",
+      "src/learn/strategy.ts": "90b5eab6b002498d47599156ad5b9248dd6c47c517dfcd25f7e576240a12a252",
+      "src/ledger/index.ts": "093c77234ee7266ec64d674ad168eefbbda5aa9a58daf1a7becd17dead437806",
+      "src/mcp.ts": "94267e78795aa6f7e019a626bd9268bb7404337f36aa9d07746bc8986d9131d6",
+      "src/mine.ts": "83bff036c793e50ff2a0db2bcddacc4a8333ec312a01c00fadf66512fa463129",
+      "src/proxy.ts": "3524cd2540cfc8a54fad4e90d8ee8f9fdeae2b87b7a00967017ddda55559e344",
+      "src/render.ts": "c8d07f03a185e4792bfe6d7286d9583bf97699abb7f1582ed0efff2e2c3e3c07",
+      "src/report.ts": "d4cbf4f0f135cc9e25e5b44791a77ec2a5c2ebe36a5f162c5e354262c7e58e0a",
+      "src/scan.ts": "7a01375b085fa80aef84377049cccda0bc4dd0d3b1120182b0786955fa8e6d93",
+      "src/sdk.ts": "8c1070d80cc700422854fc08cd59a7f1877f0ee1b2afba4756ccb80f609fb2d0",
+      "src/text.ts": "7cb3307b8329629171efac0d2ec4730858308fce6a1c2438790a47edb5c5cbbf"
+    },
+    "dependency_manifests": {
+      "/Users/vishruthsk/Desktop/twice-oss/results/research/memory_sdk_setup_20261001.json": "380bdd4d940d059fd9f4c1869d4a94cfd07bbc1262e24944f93b2bcc4cce7c28",
+      "/Users/vishruthsk/Desktop/twice-oss/results/research/memory_sdk_checkpoint_revision_20261001.json": "66a4ec607cd16450eca22c0c65edd66b1e8b46fda05329d0e9ee6e32876fcc16",
+      "/Users/vishruthsk/Desktop/twice-oss/results/research/mem0_wrapper_setup_repair_20261001.json": "83b09bb4391aac37321f1636b97114fd7515a6efab1c94cee77c04bed3cb78b1"
+    },
+    "question_file_sha256": "f98e515c14b74f4d30c29401fb79cca9ceeb15fe9ee2432b10265a4a649d1771",
+    "db_sha256": "edf8ee80ff125de0bfd6c37a1d185efa9e3037ce28eb1bd1d32ae0829bd264a6",
+    "execution_order_seed": 7321,
+    "cache_policy": "No explicit cache resources; implicit provider caching is recorded and may cross arms. Randomized interleaving reduces order bias but does not remove this interference.",
+    "limitations": [
+      "No untouched developer-final panel or cross-domain transfer yet",
+      "Supermemory and RELAI are not included in this study",
+      "Mem0 SDK extraction preserves its native top_p=0.1; the actor uses the provider default",
+      "Mem0 embedding costs remain unknown until an applicable billing unit/rate is verified",
+      "Costs are rate-based estimates from measured usage, not invoices"
+    ],
+    "manifest_sha256": "6d097dcb6234d1fbe0da6ae965370da99940c4b0dcf143449cb7a860030a4814"
+  },
+  "prior_zero_call_setup_failure": {
+    "manifest_sha256": "a24f571e990e1d03d49b420cf3c36675b6111efa89e3fe35a69a04510cb90cc3",
+    "cause": "venv interpreter symlink resolution selected base Python",
+    "model_requests": 0,
+    "native_task_instances": 0,
+    "repair_proof": "results/research/mem0_wrapper_setup_repair_20261001.json"
+  },
+  "run_command_argv": [
+    "/private/tmp/twice-clbench-source/.venv/bin/python",
+    "scripts/clbench_checkpoints.py",
+    "run",
+    "--upstream",
+    "/private/tmp/twice-clbench-source",
+    "--output",
+    "/private/tmp/twice-native-checkpoints-seven-wrapper-revision-1-20261001"
+  ],
+  "expected_trials": 175
+}

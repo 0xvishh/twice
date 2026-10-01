@@ -1,0 +1,38 @@
+{
+  "kind": "offline provenance: actual pinned public CL-Bench task replay",
+  "upstream_commit": "5f8c50eb1e84b2eda2ef4faff757dfc812a0ea26",
+  "upstream_tracked_clean": true,
+  "dataset_public_repository": "continual-learning-bench/database-exploration",
+  "dataset_revision": "a0cc57eeb9a54f01c0490a1b46cb705b4e05aa19",
+  "database_sha256": "edf8ee80ff125de0bfd6c37a1d185efa9e3037ce28eb1bd1d32ae0829bd264a6",
+  "questions_sha256": "f98e515c14b74f4d30c29401fb79cca9ceeb15fe9ee2432b10265a4a649d1771",
+  "database_unchanged_and_sql_query_only_enforced": true,
+  "donor_sha256": "72c0f25203ee18a17f0843e1bdecbab2b801b150c5f63e21adc2c02805c1f0ca",
+  "historical_trace_sha256": "ca85f5f2beb5d3b68c5bb15027e8ebd1a05d265fb9fb6ee78bd7a84482238f52",
+  "historical_manifest_sha256": "63bf67f77afdddbbd77cc1f8d9bb252080afd3eba542e649baf415fc461e8f67",
+  "instance_id": "1",
+  "actions": 15,
+  "prompt_matches": 15,
+  "ordinary_observation_matches": 15,
+  "completion_flag_matches": 15,
+  "whitelisted_donor_trace_matches": 15,
+  "payload_fields": [
+    "prompt",
+    "action",
+    "ordinary observation"
+  ],
+  "no_hidden_query_or_feedback_metadata_in_payload": true,
+  "historical_arm": "none",
+  "historical_memory_bridge": null,
+  "historical_provider": {
+    "project": "practical-now-504810-c1",
+    "location": "global",
+    "model": "gemini-3.8-flash"
+  },
+  "historical_actor_recorded_hash": "209cf474f3da56b30a7af215fbdc70a1b09bbb5262348414cfbc947e2cd101ac",
+  "current_archived_actor_sha256": "0fb7c75dc0fb8527a72fd3d84820eb8f687dd4eee4dd6ef93bf82de71f6f6d37",
+  "actor_source_limitation": "Historical actor hash was recorded; no historical source archive exists. Current actor was inspected: none arm cannot retrieve a memory bridge, task prompt and ordinary feedback only; every transferred prompt and observation was independently reproduced from public task data.",
+  "provider_calls_in_proof": 0,
+  "scored_tasks_in_proof": 0,
+  "script_sha256": "85f8b4d9449eefd6e7ac205d1f3092465d7bc55dc4528b468776acc22fd091de"
+}
