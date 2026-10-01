@@ -112,6 +112,49 @@ That is 22 learning rollouts in all, against RELAI's 400. Arms that learn nothin
 
 The comparison that counts is within this harness: each arm against `none` with the same model.
 
+## Pre-registered: Terminal-Bench 4.0 track (registered 2026-10-01, before any code or run)
+
+Terminal-Bench 4.0 is the current release:
+- **Released** 2026-08-28: 66 tasks, an 8 h agent timeout and at least 5 trials per task on the leaderboard.
+- **Dataset** `terminal-bench/terminal-bench@4.0.0` on Harbor Hub. The sources are `harbor-framework/terminal-bench` tag `v4.0.0` (`452bf305`); the leaderboard pins the dataset digest `sha256:39d9f44b…7732`.
+- **Harness:** Harbor 0.23.0. The verifier runs in its own container.
+
+TB2/RELAI stays as the comparability run; this track is the current benchmark. Everything below is fixed now. Any change after the first run is reported as a deviation, with the reason.
+
+**Subset: the Operations workflows, 7 tasks.** All share a skill set: reading a dense domain rulebook, reconciling records across services, and writing audited results back. Each needs no GPU and fits this machine (2 CPUs and 4-8 GB per task). None is on Epoch's list of gameable graders ([review](https://epoch.ai/benchmarks/terminal-bench-4/review)), so no arm can learn a grader exploit. `cargo-flight-dispatch` is on its list of graders that fail correct work, a cost every arm pays alike.
+
+| phase | tasks |
+|---|---|
+| T1 (learn) | `production-planning`, `cargo-flight-dispatch`, `fin-saccr-rwa`, `ctr-optimization` |
+| T2 (learn) | `freight-dispatch-shift`, `heat-pump-warranty`, `intrastat-meldung` |
+
+Pairs that share most:
+- `cargo-flight-dispatch` → `freight-dispatch-shift`: logistics dispatch under regulatory rules;
+- `production-planning` → `heat-pump-warranty` and `intrastat-meldung`: ERP and multi-service workflows.
+
+**Excluded from Operations:**
+- `legacy-utility-triage`: a VNC GUI task, which a headless agent can't drive;
+- `medical-claims-processing`, `payments-pipeline-fix` and `live-database-cutover`: over this machine's CPU and memory.
+
+**Protocol:** the same as TB2's. Learn on T1 (one pass, in the order above), freeze A1 and evaluate it on T1∪T2; learn on T2 from A1, freeze A2 and evaluate it on T1∪T2. This reports Phase-1, Transfer, Final and the lifelong average, with the arms and frozen evaluation as above.
+
+**Kept from the leaderboard's rules:**
+- the 8 h agent timeout;
+- no resource or timeout overrides;
+- errored trials count as reward 0;
+- infrastructure errors are retried up to 3 times.
+
+**Cut, and why:**
+- **2 trials per task in each evaluation, not 5.** That is 14 trials per evaluation, for budget; the 95% intervals will be wide.
+- **A $20 budget per trial** (`--max-budget-usd`). The leaderboard has no dollar cap.
+- **Claude Code's default effort.** The maintainers' Claude Code runs use effort max. Every arm here gets the same default.
+- **7 of 66 tasks**, so the numbers are not the leaderboard's.
+
+**Reporting, as the leaderboard does:** the pass rate of "agent + model", meaning the mean reward over trials with a 95% interval. Here the agent is Claude Code, bare or with one learning layer installed, and the model is held fixed at Sonnet 5.5. The difference between arms is the layer's effect. The no-memory arm is sanity-checked against published numbers, all on the full 66 tasks:
+- Sonnet 5.5 with mini-swe-agent: 64.1% (Vals);
+- Sonnet 5.5, self-reported: 70.6%;
+- Sonnet 5 with Claude Code: 12.4% (official).
+
 ## Pre-registered: the recurring task-type track (registered 2026-10-01, before any code or run)
 
 This was asked for in V2_CORE §9 (`claude/twice-playbooks`). Benchmark tasks are each new problems; real work repeats one kind of task with fresh parameters in one environment. This track measures that, and is built **identically for every arm, from public data only, with nothing Twice-specific in it**. Everything below is fixed now. Any change after the first run is reported as a deviation, with the reason.
