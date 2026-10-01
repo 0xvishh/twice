@@ -44,6 +44,11 @@ class HostClaudeCode(BaseAgent):
         workdir = info["Config"]["WorkingDir"] or "/app"
         image_path = next((e[5:] for e in info["Config"]["Env"] or [] if e.startswith("PATH=")), "")
         _docker("exec", ctr, "touch", "/etc/rb-env")
+        if subprocess.run(["docker", "exec", ctr, "test", "-d", "/opt/miniconda3/envs/testbed/bin"]).returncode == 0:
+            # SWE-bench images: the task's tests run in the conda env `testbed`
+            _docker("exec", ctr, "bash", "-c", "echo 'source /opt/miniconda3/etc/profile.d/conda.sh && conda activate "
+                    "testbed' > /etc/rb-env && ln -sf /etc/rb-env /etc/profile.d/zz-rb-env.sh")
+            image_path = f"/opt/miniconda3/envs/testbed/bin:{image_path}"
         Path(workdir).mkdir(parents=True, exist_ok=True)  # the mount point on this host
         env = {**spec["env"], "RB_CTR": ctr, "PATH": f"{image_path}:{spec['env']['PATH']}"}
         root = f"/var/lib/docker/rootfs/overlayfs/{ctr}{workdir}"

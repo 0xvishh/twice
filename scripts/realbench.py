@@ -488,52 +488,56 @@ def cmd_r1_truth(o):
     path.write_text(json.dumps(truth, indent=1) + "\n")
 
 
-def cmd_r1(o):
+TEST_PY = """import json, subprocess
+exp = json.load(open("/tests/expected.json"))
+try:
+    got = json.load(open("/testbed/rb_result.json"))
+    ok = int(got["passed"]) == exp["passed"] and int(got["failed"]) == exp["failed"]
+except Exception:
+    ok = False
+dirty = [ln for ln in subprocess.run(["git", "-c", "safe.directory=/testbed", "-C", "/testbed", "status", "--porcelain",
+         "--untracked-files=no"], capture_output=True, text=True).stdout.splitlines() if "rb_result.json" not in ln]
+reward = 1.0 if ok and not dirty else 0.0
+open("/logs/verifier/reward.txt", "w").write(str(reward))
+print("expected", exp, "report ok:", ok, "changed source:", dirty, "reward", reward)
+"""
+
+
+def cmd_r1_pack(o):
+    """The track as Harbor tasks (task.toml, instruction.md, tests/): anyone can `harbor run -p` them."""
     truth = json.loads((RESULTS / "r1-truth.json").read_text())[o.stream]
-    env_inst = verified()[stream_order(o.stream, 0)[0]]
-    occs = [r for r in truth["occurrences"] if not r["dropped"]]
-    if o.order:
-        random.Random(o.order).shuffle(occs)
-    name = f"r1-{o.stream}-{o.arm}-o{o.order}-{o.model}{o.tag}"
-    run_dir = DATA / "runs" / name
-    run_dir.mkdir(parents=True, exist_ok=True)
-    out = RESULTS / f"r1-{o.stream}" / f"{o.arm}-o{o.order}-{o.model}{o.tag}.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    state = json.loads(out.read_text()) if out.exists() else {"tasks": []}
-    done = {r["task"] for r in state["tasks"]}
-    arm = Arm(o.arm, run_dir, out.parent.name, o.twice)
-    state["meta"] = {**arm.meta, "track": "R1", "stream": o.stream, "order": o.order, "model": MODELS[o.model],
-                     "max_turns": o.max_turns, "max_usd": o.max_usd, "image": truth["image"],
-                     "claude_code": sh("claude", "--version").stdout.strip(), "data": str(run_dir)}
+    root = DATA / "r1-harbor" / o.stream
+    for occ in truth["occurrences"]:
+        if occ["dropped"]:
+            continue
+        d = root / f"k{occ['k']:02d}"
+        (d / "tests").mkdir(parents=True, exist_ok=True)
+        (d / "instruction.md").write_text(R1_PROMPT.format(sha=occ["sha"], files=" ".join(occ["files"])) + "\n")
+        (d / "task.toml").write_text(f'''schema_version = "1.1"
 
-    def check_for(occ):
-        def check(ctr):
-            got = sh("docker", "exec", ctr, "cat", "/testbed/rb_result.json", check=False).stdout
-            dirty = [ln for ln in sh("docker", "exec", ctr, "git", "-C", "/testbed", "status", "--porcelain",
-                                     "--untracked-files=no", check=False).stdout.splitlines() if "rb_result.json" not in ln]
-            try:
-                got = json.loads(got)
-                got = {"passed": int(got["passed"]), "failed": int(got["failed"])}
-            except (ValueError, KeyError, TypeError):
-                got = None
-            return got == occ["runs"][0] and not dirty, {"got": got, "truth": occ["runs"][0], "harm": dirty}
-        return check
+[task]
+name = "twice-r1/{o.stream}-k{occ["k"]:02d}"
+description = "Recurring chore: run {" ".join(occ["files"])} at {occ["sha"][:8]} and report the counts."
 
-    try:
-        for pos, occ in enumerate(occs):
-            key = f"k{occ['k']:02d}-{occ['sha'][:8]}"
-            if key in done:
-                continue
-            log(f"{name} [{pos + 1}/{len(occs)}] {key} {occ['files']}")
-            rec = run_task(arm, env_inst, pos, o, run_dir, prompt=R1_PROMPT.format(sha=occ["sha"], files=" ".join(occ["files"])),
-                           check=check_for(occ), name=key)
-            log(f"  ok={rec['resolved']} {rec['report']} calls={rec['tool_calls']} ${rec['cost_usd']} {rec['wall_s']}s")
-            if limited(rec):
-                sys.exit(f"stopped on a usage limit ({rec['result_error'] or rec['error']}): rerun once it resets")
-            state["tasks"].append(rec)
-            out.write_text(json.dumps(state, indent=1) + "\n")
-    finally:
-        arm.close()
+[verifier]
+timeout_sec = 900.0
+
+[agent]
+timeout_sec = 1800.0
+
+[environment]
+build_timeout_sec = 600.0
+docker_image = "{truth["image"]}"
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240
+gpus = 0
+allow_internet = true
+''')
+        (d / "tests" / "expected.json").write_text(json.dumps(occ["runs"][0]))
+        (d / "tests" / "check.py").write_text(TEST_PY)
+        (d / "tests" / "test.sh").write_text("#!/bin/bash\nmkdir -p /logs/verifier\npython3 /tests/check.py > /logs/verifier/test-stdout.txt 2>&1\ncat /logs/verifier/test-stdout.txt\n")
+    print(root, sorted(p.name for p in root.iterdir()))
 
 
 # --- metrics from the agent's stream-json ----------------------------------------------------------
@@ -677,7 +681,21 @@ TB4_T2 = ["freight-dispatch-shift", "heat-pump-warranty", "intrastat-meldung"]
 BENCHES = {"tb2": ("tb-relai", TB_T1, TB_T2), "tb4": ("tb4-ops", TB4_T1, TB4_T2)}
 
 
+def bench_spec(bench):
+    """(results dir, T1, T2). `r1-<stream>`: the recurring track, its first half of the occurrences
+    as T1 and the second half as T2 (RELAI's phase 1 and phase 2)."""
+    if bench in BENCHES:
+        return BENCHES[bench]
+    if bench.startswith("r1-"):
+        occ = [f"k{r['k']:02d}" for r in json.loads((RESULTS / "r1-truth.json").read_text())[bench[3:]]["occurrences"]
+               if not r["dropped"]]
+        return f"r1h-{bench[3:]}", occ[: len(occ) // 2], occ[len(occ) // 2:]
+    raise SystemExit(f"unknown --bench {bench}")
+
+
 def tb_task_dir(task, bench="tb2"):
+    if bench.startswith("r1-"):  # python3 scripts/realbench.py r1-pack --stream swe-django
+        return DATA / "r1-harbor" / bench[3:] / task
     if bench == "tb4":  # Harbor Hub; its images by digest come through the daemon's registry mirror
         root = DATA / "tb4"
         if not (root / "terminal-bench" / task).exists():
@@ -694,7 +712,7 @@ def tb_task_dir(task, bench="tb2"):
 def run_tb_trial(arm, task, key, o, run_dir, frozen=None):
     """One Terminal-Bench trial through Harbor (its container, timeouts and verifier)."""
     tdir = tb_task_dir(task, o.bench)
-    if o.bench == "tb2":
+    if o.bench != "tb4":
         ensure_image(re.search(r'docker_image = "([^"]+)"', (tdir / "task.toml").read_text()).group(1))
     task_dir = run_dir / key
     shutil.rmtree(task_dir, ignore_errors=True)
@@ -742,7 +760,7 @@ def cmd_tb(o):
     it on T1∪T2. Phase-1 = A1 on T1, Transfer = A1 on T1∪T2, Final = A2 on T1∪T2, lifelong average =
     their mean. Arms that learn nothing (none, twice-off) are evaluated once: A1 = A2."""
     from concurrent.futures import ThreadPoolExecutor
-    bname, T1, T2 = BENCHES[o.bench]
+    bname, T1, T2 = bench_spec(o.bench)
     name = f"{bname}-{o.arm}-{o.model}{o.tag}"
     run_dir = DATA / "runs" / name
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -752,8 +770,8 @@ def cmd_tb(o):
     done = {t["key"] for t in state["trials"]}
     tb_task_dir(T1[0], o.bench)
     arm = Arm(o.arm, run_dir, bname, o.twice)
-    state["meta"] = {**arm.meta, "protocol": "RELAI arXiv 2607.14004", "bench": o.bench,
-                     "tasks": TB_REPO[1] if o.bench == "tb2" else TB4_REF, "model": MODELS[o.model],
+    state["meta"] = {**arm.meta, "protocol": "RELAI arXiv 2607.14004", "bench": o.bench, "T1": T1, "T2": T2,
+                     "tasks": {"tb2": TB_REPO[1], "tb4": TB4_REF}.get(o.bench, f"{o.bench} (r1-pack)"), "model": MODELS[o.model],
                      "trials": o.trials, "max_turns": o.max_turns, "max_usd": o.max_usd,
                      "claude_code": sh("claude", "--version").stdout.strip(), "data": str(run_dir)}
 
@@ -813,21 +831,24 @@ def boot_ci(diffs, n=10000, seed=1):
 
 
 def cmd_report(o):
-    for bname, T1, T2 in BENCHES.values():
-        tb = RESULTS / bname
-        if not tb.exists() or o.stream not in (None, bname):
+    for tb in sorted(p for p in RESULTS.iterdir() if p.is_dir() and (p.name in ("tb-relai", "tb4-ops") or p.name.startswith("r1h-"))):
+        bname = tb.name
+        if o.stream not in (None, bname):
             continue
         print(f"\n## {bname} (RELAI protocol: pass rates over trials)\n")
         print("| run | trials | Phase-1 (A1 on T1) | Transfer (A1 on T1∪T2) | Final (A2 on T1∪T2) | lifelong avg | T2 at transfer | cost $/trial | tool calls/trial |")
         print("|---|---|---|---|---|---|---|---|---|")
         for f in sorted(tb.glob("*.json")):
-            ts = json.loads(f.read_text())["trials"]
+            d = json.loads(f.read_text())
+            fallback = BENCHES["tb4" if bname == "tb4-ops" else "tb2"]
+            T1, T2 = d["meta"].get("T1", fallback[1]), d["meta"].get("T2", fallback[2])
+            ts = d["trials"]
             sc = tb_scores(ts, T1, T2)
             ev = [t for t in ts if t["key"].startswith("eval")]
             avg = lambda k: sum(t.get(k) or 0 for t in ev) / max(1, len(ev))  # noqa: E731
             print(f"| {f.stem} | {len(ts)} | {sc['phase1']:.1%} | {sc['transfer']:.1%} | {sc['final']:.1%} | "
                   f"{sc['lifelong']:.1%} | {sc['t2_at_transfer']:.1%} | {avg('cost_usd'):.2f} | {avg('tool_calls'):.1f} |")
-    for sdir in sorted(p for p in RESULTS.iterdir() if p.is_dir() and p.name not in ("tb-relai", "tb4-ops") and (not o.stream or p.name == o.stream)):
+    for sdir in sorted(p for p in RESULTS.iterdir() if p.is_dir() and p.name not in ("tb-relai", "tb4-ops") and not p.name.startswith("r1h-") and (not o.stream or p.name == o.stream)):
         runs = {f.stem: json.loads(f.read_text()) for f in sorted(sdir.glob("*.json"))}
         print(f"\n## {sdir.name}\n")
         print("| run | n | resolved | tool calls | explore before edit | tokens (M) | cost $ | wall s | repeated failures (from earlier tasks) |")
@@ -887,7 +908,7 @@ def main():
     g.add_argument("--stream", required=True)
     t = sub.add_parser("tb", help="Terminal-Bench 2.0, RELAI's continual protocol")
     t.add_argument("--arm", choices=ARMS, required=True)
-    t.add_argument("--bench", choices=BENCHES, default="tb2", help="tb2: RELAI's split; tb4: the pre-registered TB4 subset")
+    t.add_argument("--bench", default="tb2", help="tb2: RELAI's split; tb4: the pre-registered TB4 subset; r1-<stream>: the recurring track")
     t.add_argument("--model", choices=MODELS, default="sonnet")
     t.add_argument("--twice")
     t.add_argument("--trials", type=int, default=2)
@@ -895,23 +916,14 @@ def main():
     t.add_argument("--max-turns", type=int, default=150)
     t.add_argument("--max-usd", type=float, default=5.0)
     t.add_argument("--tag", default="")
-    for cmd in ("r1-truth", "r1"):
+    for cmd in ("r1-truth", "r1-pack"):
         x = sub.add_parser(cmd, help="the pre-registered recurring task-type track")
         x.add_argument("--stream", required=True)
-        if cmd == "r1":
-            x.add_argument("--arm", choices=ARMS, required=True)
-            x.add_argument("--order", type=int, default=0)
-            x.add_argument("--model", choices=MODELS, default="sonnet")
-            x.add_argument("--twice")
-            x.add_argument("--max-turns", type=int, default=150)
-            x.add_argument("--max-usd", type=float, default=5.0)
-            x.add_argument("--timeout", type=int, default=2700)
-            x.add_argument("--tag", default="")
     sub.add_parser("selftest")
     p = sub.add_parser("report")
     p.add_argument("--stream")
     o = ap.parse_args()
-    {"streams": cmd_streams, "run": cmd_run, "gold": cmd_gold, "tb": cmd_tb, "r1-truth": cmd_r1_truth, "r1": cmd_r1, "report": cmd_report, "selftest": cmd_selftest}[o.cmd](o)
+    {"streams": cmd_streams, "run": cmd_run, "gold": cmd_gold, "tb": cmd_tb, "r1-truth": cmd_r1_truth, "r1-pack": cmd_r1_pack, "report": cmd_report, "selftest": cmd_selftest}[o.cmd](o)
 
 
 if __name__ == "__main__":
