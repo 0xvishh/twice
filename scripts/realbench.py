@@ -176,28 +176,61 @@ class Arm:
         if name == "mem0":
             self.plugin = plugin_clone(*MEM0_PLUGIN)
             self.port = 8765 + int(hashlib.sha256(run_dir.name.encode()).hexdigest(), 16) % 200
-            self.server = subprocess.Popen(
-                [MEM0_PY, str(ROOT / "scripts" / "mem0-local.py"), "--port", str(self.port),
-                 "--data", str(run_dir / "mem0-data")],
-                env={**os.environ, "MEM0_LLM_MODEL": os.environ.get("RB_MEM0_LLM", MODELS["sonnet"])},
-                stdout=open(run_dir / "mem0-local.log", "a"), stderr=subprocess.STDOUT)
-            end = time.time() + 300  # loads its embedder on the first request: before any hook's timeout
-            while time.time() < end:
-                try:
-                    urllib.request.urlopen(urllib.request.Request(
-                        f"http://127.0.0.1:{self.port}/v3/memories/search/", method="POST",
-                        data=json.dumps({"query": "warm-up", "filters": {"user_id": "warm-up"}}).encode()), timeout=300)
-                    break
-                except OSError:
-                    time.sleep(2)
+            self.server, self.frozen_server = self.mem0_server(run_dir / "mem0-data", self.port), None
             self.meta.update(plugin=MEM0_PLUGIN, mem0_llm=os.environ.get("RB_MEM0_LLM", MODELS["sonnet"]))
 
+    def mem0_server(self, data, port, read_only=False):
+        p = subprocess.Popen(
+            [MEM0_PY, str(ROOT / "scripts" / "mem0-local.py"), "--port", str(port), "--data", str(data),
+             *(["--read-only"] if read_only else [])],
+            env={**os.environ, "MEM0_LLM_MODEL": os.environ.get("RB_MEM0_LLM", MODELS["sonnet"])},
+            stdout=open(self.run_dir / "mem0-local.log", "a"), stderr=subprocess.STDOUT)
+        end = time.time() + 300  # loads its embedder on the first request: before any hook's timeout
+        while time.time() < end:
+            try:
+                urllib.request.urlopen(urllib.request.Request(
+                    f"http://127.0.0.1:{port}/v3/memories/search/", method="POST",
+                    data=json.dumps({"query": "warm-up", "filters": {"user_id": "warm-up"}}).encode()), timeout=300)
+                break
+            except OSError:
+                time.sleep(2)
+        return p
+
+    def freeze(self, phase):
+        """The store after a learning phase, for frozen evaluation: trials read it and change nothing.
+        Twice: a copy per trial. mem0: a read-only server on a copy. Supermemory (hosted, no copies):
+        the stream's documents now; what a frozen trial adds is deleted after it (rollback)."""
+        snap = self.run_dir / f"store-{phase}"
+        if self.name == "twice" and not snap.exists():
+            shutil.copytree(self.run_dir / "twice-home", snap)
+        if self.name == "mem0":
+            self.server.terminate()
+            self.server.wait()
+            if not snap.exists():
+                shutil.copytree(self.run_dir / "mem0-data", snap)
+            self.frozen_server = self.mem0_server(snap, self.port + 1, read_only=True)
+        if self.name == "supermemory" and not snap.exists():
+            snap.write_text(json.dumps(sorted(supermemory_docs(self.tag))))
+        return snap
+
+    def thaw(self):
+        if self.name == "mem0":
+            self.frozen_server.terminate()
+            self.frozen_server.wait()
+            self.server = self.mem0_server(self.run_dir / "mem0-data", self.port)
+
+    def rollback(self, snap):
+        if self.name == "supermemory":
+            keep = set(json.loads(snap.read_text()))
+            wait_supermemory(self.tag, 120)
+            for d in supermemory_docs(self.tag) - keep:
+                supermemory_api(f"/v3/documents/{d}", method="DELETE")
+                log("  supermemory rollback: deleted", d)
+
     def setup(self, cfg, home, tmp, ctr, frozen=None):
-        """Installs the arm into a fresh config dir; returns the env for `claude`. `frozen`: a copy of
-        this store snapshot serves the task and is thrown away (the protocol's frozen evaluation)."""
+        """Installs the arm into a fresh config dir; returns the env for `claude`. `frozen`: the store
+        snapshot (freeze) serves the task, and nothing the task does is kept."""
         settings(cfg)
-        if frozen and self.name != "twice":
-            raise SystemExit(f"frozen evaluation is implemented for twice only, not {self.name}")
         if self.name.startswith("twice"):
             th = self.run_dir / "twice-home" if self.name == "twice" and not frozen else tmp / "twice-home"
             if frozen and frozen.exists():
@@ -216,7 +249,8 @@ class Arm:
             self.plugin_install(env, "supermemory@supermemory-plugins")
             return env
         if self.name == "mem0":
-            env = claude_env(cfg, home, tmp, ctr, {"MEM0_API_KEY": "local", "MEM0_API_URL": f"http://127.0.0.1:{self.port}",
+            port = self.port + 1 if frozen else self.port
+            env = claude_env(cfg, home, tmp, ctr, {"MEM0_API_KEY": "local", "MEM0_API_URL": f"http://127.0.0.1:{port}",
                                                     "MEM0_TELEMETRY": "false", "MEM0_USER_ID": f"rb-{self.run_dir.name}",
                                                     "MEM0_PROJECT_ID": f"rb-{self.run_dir.name}"})
             self.plugin_install(env, "mem0@mem0-plugins")
@@ -252,7 +286,9 @@ class Arm:
 
     def close(self):
         if self.name == "mem0":
-            self.server.terminate()
+            for p in (self.server, self.frozen_server):
+                if p:
+                    p.terminate()
 
 
 def wait_procs(pattern, limit):
@@ -261,16 +297,35 @@ def wait_procs(pattern, limit):
         time.sleep(3)
 
 
+def supermemory_api(path, body=None, method="POST"):
+    req = urllib.request.Request(f"https://api.supermemory.ai{path}", method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Bearer {os.environ['SUPERMEMORY_API_KEY']}",
+                                          "Content-Type": "application/json"})
+    raw = urllib.request.urlopen(req, timeout=30).read()
+    return json.loads(raw) if raw.strip() else {}
+
+
+def supermemory_list(tag):
+    docs, page = [], 1
+    while True:
+        r = supermemory_api("/v3/documents/list", {"containerTags": [tag], "limit": 100, "page": page})
+        docs += r.get("memories", [])
+        if page >= (r.get("pagination") or {}).get("totalPages", 1):
+            return docs
+        page += 1
+
+
+def supermemory_docs(tag):
+    return {d["id"] for d in supermemory_list(tag)}
+
+
 def wait_supermemory(tag, limit=600):
     """Documents are `done` before their memories are extracted ("dreaming")."""
     end = time.time() + limit
     while time.time() < end:
-        req = urllib.request.Request("https://api.supermemory.ai/v3/documents/list", method="POST",
-                                     data=json.dumps({"containerTags": [tag], "limit": 50}).encode(),
-                                     headers={"Authorization": f"Bearer {os.environ['SUPERMEMORY_API_KEY']}",
-                                              "Content-Type": "application/json"})
         try:
-            docs = json.loads(urllib.request.urlopen(req, timeout=30).read()).get("memories", [])
+            docs = supermemory_list(tag)
         except Exception as e:  # noqa: BLE001 - the next task starts anyway; recorded in the log
             log("supermemory list failed:", str(e)[:200])
             return
@@ -539,7 +594,9 @@ def run_tb_trial(arm, task, key, o, run_dir, frozen=None):
            env={**os.environ, "PYTHONPATH": str(ROOT / "scripts")})
     wall = time.time() - t0
     (task_dir / "harbor.log").write_text(p.stdout[-20000:] + p.stderr[-20000:])
-    if not frozen:
+    if frozen:
+        arm.rollback(frozen)
+    else:
         arm.settle(cfg, env)
     for f in [slot / "agent.jsonl", slot / "agent.stderr", *cfg.glob("projects/*/*.jsonl")]:
         if f.exists():
@@ -586,16 +643,13 @@ def cmd_tb(o):
             if key not in done:
                 log(f"{name} {key}")
                 save(run_tb_trial(arm, t, key, o, run_dir))
-        snap = run_dir / f"store-{phase}"
-        if o.arm == "twice" and not snap.exists():
-            shutil.copytree(run_dir / "twice-home", snap)
-        return snap
+        return arm.freeze(phase)
 
     def evaluate(phase, snap):
         keys = [(f"{phase}-t{r}-{t}", t) for r in range(o.trials) for t in TB_T1 + TB_T2]
         todo = [(k, t) for k, t in keys if k not in done]
         log(f"{name} {phase}: {len(todo)} trials, {o.parallel} at a time")
-        frozen = snap if o.arm == "twice" else None
+        frozen = snap
         with ThreadPoolExecutor(o.parallel) as ex:
             for rec in ex.map(lambda kt: run_tb_trial(arm, kt[1], kt[0], o, run_dir, frozen), todo):
                 save(rec)
@@ -605,6 +659,7 @@ def cmd_tb(o):
             evaluate("eval1", None)
         else:
             evaluate("eval1", learn("learn1", TB_T1))
+            arm.thaw()
             evaluate("eval2", learn("learn2", TB_T2))
     finally:
         arm.close()

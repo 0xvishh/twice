@@ -36,6 +36,7 @@ args = argparse.ArgumentParser()
 args.add_argument("--port", type=int, default=8765)
 args.add_argument("--data", default=os.path.join(tempfile.gettempdir(), "twice-mem0-local"))
 args.add_argument("--check", action="store_true", help="add one session, print what was stored, exit")
+args.add_argument("--read-only", action="store_true", help="adds are accepted and dropped (a frozen store)")
 opts = args.parse_args()
 
 os.environ.setdefault("MEM0_TELEMETRY", "False")  # mem0 phones home (PostHog) by default
@@ -168,6 +169,8 @@ class Handler(BaseHTTPRequestHandler):
             ns = user_of(b)
             mem, lock = store(ns)
             with lock:
+                if path == "/v3/memories/add/" and opts.read_only:
+                    return self.reply({"results": [], "event_id": "local"})
                 if path == "/v3/memories/add/":
                     t = time.time()
                     # a client's own extraction instructions win, as on the platform: the plugin's
