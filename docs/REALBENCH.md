@@ -229,6 +229,18 @@ Nothing about the SWE-bench issue itself is shown.
 
 ## Results
 
+### TB2 / RELAI, Sonnet 5.5: `none`, and why the old Twice was stopped after phase 1
+
+`none` (44 trials, 2 per task): **Phase-1 75.0%, Transfer 77.3%, Final 77.3%, lifelong 76.5%**, 9.1 tool calls and $0.20 per trial. RELAI's baseline is 58.7%, with GPT-5.5 in Terminus, so it is a reference, not a like-for-like.
+
+**Twice v1 (this repo's `main` core) learned nothing in phase 1, so its evaluation was not run.**
+- After the 12 phase-1 learning trials its ledger held 303 events, 74 actions, 12 episodes and 13 incidents, but 0 lessons, 0 policies, 0 facts and 0 interventions. `twice report`: 0 deliveries of every kind. The hooks injected 0 characters in all 12 trials.
+- The pipeline works; it has nothing it is allowed to learn. The 13 incidents are 13 different failures across 12 different tasks, and v1 promotes a failure only when it recurs with a fix that cleared it (precision over recall).
+- A frozen store with no lessons and no hook output cannot change the agent, so the A1 evaluation would only replicate `twice-off`. About $20 and a few hours were not spent confirming that. The 12 learning trials are kept in `realbench/tb-relai/twice-sonnet.json`: 8 of 12 passed, in line with `none` on the same tasks.
+- This agrees with the playbooks session's own prediction (V2_CORE §1): on tasks that are new in a new environment, a learner gets about 1×.
+
+The rebuilt core (`claude/twice-playbooks`, `--core v2`) goes through the same phase-1 learning, and what it learned is inspected before any evaluation is paid for.
+
 ### `swe-django` (Sonnet 5.5, chronological order, 5 arms run concurrently)
 
 `python3 scripts/realbench.py report --stream swe-django`, verbatim (cost in $ per task):
