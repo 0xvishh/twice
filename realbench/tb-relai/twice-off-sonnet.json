@@ -1,0 +1,65 @@
+{
+ "trials": [
+  {
+   "task": "cancel-async-tasks",
+   "key": "eval1-t0-cancel-async-tasks",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 58.1,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 0,
+   "edited": true,
+   "failures": [],
+   "tokens": 32652,
+   "output_tokens": 1918,
+   "cost_usd": 0.0313,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 14423,
+   "hook_chars": 0,
+   "result_error": ""
+  }
+ ],
+ "meta": {
+  "arm": "twice-off",
+  "twice_commit": "28545bf00d32e6cf21f8ebb1d7b9e1312a77b656",
+  "twice_path": "/home/user/twice",
+  "protocol": "RELAI arXiv 2607.14004",
+  "bench": "tb2",
+  "T1": [
+   "cancel-async-tasks",
+   "configure-git-webserver",
+   "fix-code-vulnerability",
+   "gpt2-codegolf",
+   "make-doom-for-mips",
+   "model-extraction-relu-logits",
+   "password-recovery",
+   "polyglot-rust-c",
+   "sparql-university",
+   "torch-pipeline-parallelism",
+   "torch-tensor-parallelism",
+   "write-compressor"
+  ],
+  "T2": [
+   "dna-assembly",
+   "extract-moves-from-video",
+   "feal-differential-cryptanalysis",
+   "feal-linear-cryptanalysis",
+   "llm-inference-batching-scheduler",
+   "make-mips-interpreter",
+   "mcmc-sampling-stan",
+   "path-tracing",
+   "path-tracing-reverse",
+   "protein-assembly"
+  ],
+  "tasks": "69671fbaac6d67a7ef0dfec016cc38a64ef7a77c",
+  "model": "claude-sonnet-5-5",
+  "trials": 2,
+  "max_turns": 150,
+  "max_usd": 5.0,
+  "claude_code": "2.1.286 (Claude Code)",
+  "data": "/root/realbench-data/runs/tb-relai-twice-off-sonnet"
+ }
+}
