@@ -163,9 +163,9 @@ def settings(cfg):
 class Arm:
     """Per-arm setup of one task's Claude Code, and what carries over between tasks."""
 
-    def __init__(self, name, run_dir, stream, twice_spec):
-        self.name, self.run_dir, self.stream = name, run_dir, stream
-        self.meta = {"arm": name}
+    def __init__(self, name, run_dir, stream, twice_spec, core=None):
+        self.name, self.run_dir, self.stream, self.core = name, run_dir, stream, core
+        self.meta = {"arm": name, **({"twice_core": core} if core else {})}
         if name.startswith("twice"):
             self.twice, self.meta["twice_commit"] = twice_build(twice_spec)
             self.meta["twice_path"] = str(self.twice)
@@ -236,7 +236,8 @@ class Arm:
             if frozen and frozen.exists():
                 shutil.copytree(frozen, th)
             th.mkdir(parents=True, exist_ok=True)
-            sh("node", str(self.twice / "dist" / "cli.js"), "install", "--settings", str(cfg / "settings.json"))
+            sh("node", str(self.twice / "dist" / "cli.js"), "install", "--settings", str(cfg / "settings.json"),
+               *(["--core", self.core] if self.core else []))
             return claude_env(cfg, home, tmp, ctr, {"TWICE_HOME": str(th)})
         if self.name == "supermemory":
             # HOME is the arm's own: the plugin keeps state in ~/.supermemory-claude. Tool calls are
