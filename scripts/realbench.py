@@ -114,7 +114,10 @@ def twice_build(spec):
             sh("git", "-C", str(ROOT), "worktree", "add", "--detach", str(path), ref)
             sh("pnpm", "install", "--frozen-lockfile", cwd=path)
     if not (path / "dist" / "cli.js").exists() or spec is None:
-        sh("pnpm", "build", cwd=path)
+        import fcntl
+        with open(DATA / "twice-build.lock", "w") as lock:  # twice and twice-off start together
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            sh("pnpm", "build", cwd=path)
     commit = sh("git", "-C", str(path), "rev-parse", "HEAD").stdout.strip()
     dirty = bool(sh("git", "-C", str(path), "status", "--porcelain", "--untracked-files=no").stdout.strip())
     return path, commit + ("+dirty" if dirty else "")
