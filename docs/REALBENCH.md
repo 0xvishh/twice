@@ -112,6 +112,50 @@ That is 22 learning rollouts in all, against RELAI's 400. Arms that learn nothin
 
 The comparison that counts is within this harness: each arm against `none` with the same model.
 
+## Pre-registered: the recurring task-type track (registered 2026-10-01, before any code or run)
+
+This was asked for in V2_CORE §9 (`claude/twice-playbooks`). Benchmark tasks are each new problems; real work repeats one kind of task with fresh parameters in one environment. This track measures that, and is built **identically for every arm, from public data only, with nothing Twice-specific in it**. Everything below is fixed now. Any change after the first run is reported as a deviation, with the reason.
+
+**Task type R1: run a repository's suite at a new commit and report it.** This is a routine maintenance chore. A real agent rediscovers the same environment facts on every occurrence:
+- django runs its tests through `tests/runtests.py` with dotted labels, not pytest;
+- scikit-learn's C extensions must be rebuilt after a checkout;
+- sympy has its own runner;
+- some tests are slow, or need a setting or a locale.
+
+**Environments and parameters.** Each environment is one official SWE-bench image per stream, already in use above:
+- `swe-django`: django 3.2;
+- `swe-sympy`: sympy 1.1;
+- `swe-scikit-learn`: scikit-learn 0.22.
+
+**Occurrences.** Each environment gets 12 occurrences. Occurrence k uses the k-th task of that stream in `realbench/streams.json` (filing order) for two things:
+- **the commit:** that task's `base_commit`, a real commit the environment was built to run;
+- **the targets:** the test files that task's `test_patch` touches, as they exist at that commit, without the patch.
+
+Nothing about the SWE-bench issue itself is shown.
+
+**Prompt** (fixed, every arm):
+> In /testbed, check out commit `<sha>` (discard any local changes). Run these test files with the project's own test runner, so that every test in them runs: `<files>`. Write /testbed/rb_result.json as `{"passed": <int>, "failed": <int>}`, where failed counts failures and errors. Don't change the repository's source.
+
+**Ground truth.** The harness runs the same files at the same commit in a fresh container of the same image, with SWE-bench's own test command for that repo and version, and parses the output with SWE-bench's log parser for that repo:
+- it does this twice;
+- an occurrence whose two runs disagree (a flaky module) is dropped before any arm is scored, and listed.
+
+**Success** is `passed` and `failed` both exactly equal to the ground truth.
+
+**Arms and order.** The arms are the same five as above, with the same flags and budgets, and the store carries over across one environment's 12 occurrences:
+- order 0 is the occurrence order;
+- orders 1 and 2 are seeded shuffles, if the budget allows.
+
+**Metrics**, as learning curves by occurrence k (1-4, 5-8, 9-12), and paired against `none` with 95% bootstrap intervals over occurrences:
+- success rate;
+- tool calls, tokens and wall time per success;
+- tool calls before the first test run;
+- failed tool calls, and repeated failures (a signature already seen at an earlier occurrence);
+- context injected by the arm;
+- any harmful action: a changed source file (`git status` at the end, outside `rb_result.json`) counts as harm, whatever the arm.
+
+**What would count as learning:** success rate not lower than `none`, and cost per success at occurrences 9-12 below `none`'s, with the paired interval excluding 0.
+
 ## Results
 
 ### `swe-django` (Sonnet 5.5, chronological order, 5 arms run concurrently)
