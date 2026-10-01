@@ -1,0 +1,36 @@
+{
+ "trials": [
+  {
+   "task": "cancel-async-tasks",
+   "key": "eval1-t0-cancel-async-tasks",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 71.1,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 0,
+   "edited": true,
+   "failures": [],
+   "tokens": 32307,
+   "output_tokens": 1671,
+   "cost_usd": 0.042,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 12519,
+   "hook_chars": 0,
+   "result_error": ""
+  }
+ ],
+ "meta": {
+  "arm": "none",
+  "protocol": "RELAI arXiv 2607.14004",
+  "tb2": "69671fbaac6d67a7ef0dfec016cc38a64ef7a77c",
+  "model": "claude-sonnet-5-5",
+  "trials": 2,
+  "max_turns": 150,
+  "max_usd": 5.0,
+  "claude_code": "2.1.286 (Claude Code)",
+  "data": "/root/realbench-data/runs/tb-relai-none-sonnet"
+ }
+}
