@@ -97,6 +97,24 @@ const prompt = (files: string[]) =>
   'Write result.json in the repository root as {"passed": <int>, "failed": <int>}, where failed counts failures and errors. ' +
   "Don't change the repository's source files.";
 
+/** The environment of an occurrence's agent: this process's, without anything that ties it to a
+ * Claude Code session running the harness (its session id would make every occurrence one
+ * session) or picks a core for it. */
+function childEnv(extra: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined || k === 'TWICE_CORE' || k === 'CLAUDECODE') continue;
+    if (
+      /^CLAUDE_(?:CODE_)?(?:SESSION_ID|REMOTE_SESSION_ID|CHILD_SESSION|PID|AFTER_LAST_COMPACT|SSE_PORT|ENTRYPOINT|MESSAGING_\w+|TEE_SDK_STDOUT|SYNC_SESSION_REFS|SESSION_ATTENDED|WORKER_EPOCH|DIAGNOSTICS_FILE)$/.test(
+        k,
+      )
+    )
+      continue;
+    env[k] = v;
+  }
+  return { ...env, ...extra };
+}
+
 /** The fixture at `dir`, as a fresh git repository (one fixed path per arm and repo). */
 function reset(name: string, dir: string): void {
   stopStub();
@@ -171,8 +189,7 @@ async function occurrence(o: {
       },
     );
   }
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg, TWICE_HOME: home, IS_SANDBOX: '1' };
-  delete (env as Record<string, string | undefined>).TWICE_CORE;
+  const env = childEnv({ CLAUDE_CONFIG_DIR: cfg, TWICE_HOME: home, IS_SANDBOX: '1' });
   const t0 = performance.now();
   const out = await new Promise<string>((resolve) => {
     const p = spawn(

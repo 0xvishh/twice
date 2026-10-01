@@ -60,7 +60,22 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
         (p.trigger === 'start' ||
           (sameFailure(a.sig, p.sig) && (!regimed || sameNums(a.nums, p.nums)))),
     );
-    const followed = (a: Attempt) => p.steps.every((s) => a.ran.has(s.key));
+    // minimality (V2_CORE §7.1): where another playbook of this goal adds steps to this one, a
+    // session is evidence for the shorter one only if it skipped those steps and still passed;
+    // one that ran them proves nothing about whether they can be left out
+    const keys = new Set(p.steps.map((s) => s.key));
+    const extras = new Set<string>();
+    for (const q of playbooks) {
+      if (q === p || q.workspace !== p.workspace || q.goal !== p.goal || q.trigger !== p.trigger) {
+        continue;
+      }
+      const qk = q.steps.map((s) => s.key);
+      if (qk.length > keys.size && [...keys].every((k) => qk.includes(k))) {
+        for (const k of qk) if (!keys.has(k)) extras.add(k);
+      }
+    }
+    const followed = (a: Attempt) =>
+      p.steps.every((s) => a.ran.has(s.key)) && ![...extras].some((k) => a.ran.has(k));
     const trials = mine
       .filter(followed)
       .map((a) => ({

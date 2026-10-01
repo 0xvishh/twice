@@ -225,10 +225,7 @@ test('parts: what the agent learned from a read is the procedure; the read and t
   const v = vs.find((x) => x.playbook.trigger === 'start');
   assert.ok(v);
   assert.equal(v.playbook.goal, 'python tools/runtests.py');
-  assert.deepEqual(cmds(v), [
-    'python tools/build_grammar.py',
-    'python tools/runtests.py <arg> <arg>',
-  ]);
+  assert.deepEqual(cmds(v), ['python tools/build_grammar.py', 'python tools/runtests.py <tests>']);
   assert.deepEqual(v.playbook.sources, ['cat CONTRIBUTING.md']);
   assert.equal(v.state, 'verified');
   assert.ok(saves(v));
@@ -248,4 +245,22 @@ test('parts: a runner that ran the tests reached its goal, whatever they reporte
     vs.map((v) => [v.playbook.goal, v.playbook.trigger]),
     [['node --test', 'start']],
   );
+});
+
+// V2_CORE §7.1: a step is skippable only when sessions that skipped it still passed.
+test('minimality: a shorter playbook is evidenced only by sessions that skipped the extra steps', () => {
+  const full: Act[] = [
+    { sh: 'cat CONTRIBUTING.md', out: 'run make gen first' },
+    { sh: 'make gen; make test', out: 'gen ok\nRan 5 tests in 0.1s\n\nOK' },
+  ];
+  const bare: Act[] = [{ sh: 'make test', out: 'Ran 5 tests in 0.1s\n\nOK' }];
+  const support = (acts: Act[][]) => {
+    const vs = learn(acts.flatMap((a, i) => sess(`m${i}-${acts.length}`, a)));
+    const v = vs.find((x) => x.playbook.trigger === 'start' && x.playbook.steps.length === 1);
+    return v?.support ?? 0;
+  };
+  // every passing session also ran `make gen`: nothing shows it can be left out
+  assert.equal(support([full, full, full]), 0);
+  // a session that skipped it and passed is evidence
+  assert.equal(support([full, full, bare]), 1);
 });

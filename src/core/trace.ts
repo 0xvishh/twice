@@ -81,7 +81,7 @@ const URL_TOKEN = /^[a-z][a-z\d+.-]*:\/\//i;
 const DISPATCH = new Set(['run', 'exec', 'run-script', 'x', 'compose', 'workspace']);
 
 /** A test file or directory a runner is pointed at: the run's target, not its identity. */
-const TEST_PATH =
+export const TEST_PATH =
   /(?:^|\/)(?:tests?|specs?|checks?|__tests__)\/|[._-](?:test|spec)\.[a-z]+$|(?:^|\/)(?:test_|t_|check_)\w*\.py$|::/;
 
 /** Goal identity of a call (V2_CORE §3): program plus its first positional (two for a

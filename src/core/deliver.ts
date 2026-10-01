@@ -159,7 +159,7 @@ export function heldOut(sessionId: string, objectId: string): boolean {
   return BigInt(`0x${d}`) % 10n === 0n;
 }
 
-const deliverable = (c: Card) => c.state !== 'degraded' && c.saves;
+const deliverable = (c: Card) => c.state !== 'degraded' && c.saves && c.support > 0;
 const sameNums = (a: string[], b: string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 const better = (a: Card, b: Card) =>

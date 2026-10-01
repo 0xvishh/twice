@@ -7,7 +7,7 @@ import { h } from '../experience/index.ts';
 import { TEST_RUNNER } from '../features.ts';
 import { SKIPS_CHECK } from '../learn/strategy.ts';
 import { tokenDiff } from '../text.ts';
-import { goalOf, type Step, type Trace, tracesOf } from './trace.ts';
+import { goalOf, type Step, TEST_PATH, type Trace, tracesOf } from './trace.ts';
 
 /** A goal by kind: a check that verifies work (tests, build, lint, typecheck). Generic tool
  * vocabulary, not per benchmark; any other call is a goal only once it failed and then passed. */
@@ -79,9 +79,10 @@ const ms = (lts: string) => {
 };
 
 export const keyOf = (s: Pick<Step, 'goal' | 'cmdNorm'>): string => {
+  const inGoal = new Set(s.goal.split(' '));
   const flags = s.cmdNorm
     .split(/\s+/)
-    .filter((t) => /^--?[a-zA-Z]/.test(t))
+    .filter((t) => /^--?[a-zA-Z]/.test(t) && !inGoal.has(t))
     .map((t) => t.replace(/=.*$/, '='))
     .sort();
   return [s.goal, ...new Set(flags)].join(' ');
@@ -336,8 +337,12 @@ export { median };
 function unify(cmds: string[]): string {
   const toks = cmds.map((c) => c.split(/\s+/).filter(Boolean));
   const last = toks.at(-1) ?? [];
-  if (toks.some((t) => t.length !== last.length)) return cmds.at(-1) ?? '';
-  return last.map((tok, i) => (toks.every((t) => t[i] === tok) ? tok : '<arg>')).join(' ');
+  const same = !toks.some((t) => t.length !== last.length);
+  const out = last.map((tok, i) =>
+    // the test files a runner is given are the task's, never the procedure's
+    TEST_PATH.test(tok) ? '<tests>' : same && !toks.every((t) => t[i] === tok) ? '<arg>' : tok,
+  );
+  return out.filter((t, i) => t !== '<tests>' || out[i - 1] !== '<tests>').join(' ');
 }
 
 /** Playbooks: episodes grouped by (workspace, goal, trigger, signature, step keys). */
