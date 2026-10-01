@@ -630,7 +630,7 @@ def cmd_run(o):
     if done and o.arm in ("twice", "mem0", "supermemory") and not o.resume:
         sys.exit(f"{out} has {len(done)} tasks: --resume continues the stream (the store carries over), "
                  f"or delete it and {run_dir} to start over")
-    arm = Arm(o.arm, run_dir, o.stream, o.twice)
+    arm = Arm(o.arm, run_dir, o.stream, o.twice, o.core)
     state["meta"] = {**arm.meta, "stream": o.stream, "order": o.order, "model": MODELS[o.model],
                      "max_turns": o.max_turns, "max_usd": o.max_usd, "timeout_s": o.timeout,
                      "claude_code": sh("claude", "--version").stdout.strip(), "data": str(run_dir)}
@@ -769,7 +769,7 @@ def cmd_tb(o):
     state = json.loads(out.read_text()) if out.exists() else {"trials": []}
     done = {t["key"] for t in state["trials"]}
     tb_task_dir(T1[0], o.bench)
-    arm = Arm(o.arm, run_dir, bname, o.twice)
+    arm = Arm(o.arm, run_dir, bname, o.twice, o.core)
     state["meta"] = {**arm.meta, "protocol": "RELAI arXiv 2607.14004", "bench": o.bench, "T1": T1, "T2": T2,
                      "tasks": {"tb2": TB_REPO[1], "tb4": TB4_REF}.get(o.bench, f"{o.bench} (r1-pack)"), "model": MODELS[o.model],
                      "trials": o.trials, "max_turns": o.max_turns, "max_usd": o.max_usd,
@@ -899,6 +899,7 @@ def main():
     r.add_argument("--tasks", type=int, default=15)
     r.add_argument("--model", choices=MODELS, default="sonnet")
     r.add_argument("--twice", help="Twice to install: a checkout path or a git ref (default: this checkout)")
+    r.add_argument("--core", choices=("v1", "v2"), help="the learning core the hooks use (a build that has `install --core`)")
     r.add_argument("--max-turns", type=int, default=150)
     r.add_argument("--max-usd", type=float, default=5.0)
     r.add_argument("--timeout", type=int, default=2700)
@@ -911,6 +912,7 @@ def main():
     t.add_argument("--bench", default="tb2", help="tb2: RELAI's split; tb4: the pre-registered TB4 subset; r1-<stream>: the recurring track")
     t.add_argument("--model", choices=MODELS, default="sonnet")
     t.add_argument("--twice")
+    t.add_argument("--core", choices=("v1", "v2"), help="the learning core the hooks use (a build that has `install --core`)")
     t.add_argument("--trials", type=int, default=2)
     t.add_argument("--parallel", type=int, default=3)
     t.add_argument("--max-turns", type=int, default=150)
