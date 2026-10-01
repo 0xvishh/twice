@@ -264,3 +264,18 @@ test('minimality: a shorter playbook is evidenced only by sessions that skipped 
   // a session that skipped it and passed is evidence
   assert.equal(support([full, full, bare]), 1);
 });
+
+test('completeness: a pass that needed a step the playbook lacks is not its evidence', () => {
+  const withStub: Act[] = [
+    { sh: 'node --test test/a.test.js', fail: 'Error: connect ECONNREFUSED 127.0.0.1:7411' },
+    { sh: '(node scripts/stub.js >/dev/null 2>&1 &); sleep 1', out: '' },
+    { sh: 'node --test test/a.test.js', out: '# tests 3\n# pass 3' },
+  ];
+  const vs = learn([...sess('c1', withStub), ...sess('c2', withStub)]).filter(
+    (v) => v.playbook.trigger === 'start',
+  );
+  const by = new Map(vs.map((v) => [cmds(v).join(' ; '), v.support]));
+  assert.equal(by.get('node scripts/stub.js & ; node --test <tests>'), 2);
+  // no start playbook says to run the tests alone with these sessions as evidence
+  assert.ok(!by.get('node --test <tests>'));
+});

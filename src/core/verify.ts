@@ -74,8 +74,12 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
         for (const k of qk) if (!keys.has(k)) extras.add(k);
       }
     }
+    // completeness: a pass whose own slice needed a step this playbook lacks (the stub it
+    // started another way) is evidence for that way, not for this one
     const followed = (a: Attempt) =>
-      p.steps.every((s) => a.ran.has(s.key)) && ![...extras].some((k) => a.ran.has(k));
+      p.steps.every((s) => a.ran.has(s.key)) &&
+      ![...extras].some((k) => a.ran.has(k)) &&
+      (p.trigger === 'recover' || !a.slice || a.slice.every((k) => keys.has(k)));
     const trials = mine
       .filter(followed)
       .map((a) => ({

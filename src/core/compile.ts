@@ -65,6 +65,8 @@ export interface Attempt {
   ran: Set<string>;
   sig: string | null;
   nums: string[];
+  /** Passed: the step keys of its own slice from the session's start (what it needed). */
+  slice: string[] | null;
   delivered: string[];
   heldOut: string[];
 }
@@ -261,6 +263,7 @@ export function episodesOf(traces: Trace[]): { episodes: Episode[]; attempts: At
       }
       const ran = new Set<string>([keyOf(g)]);
       for (let j = 0; j < end; j++) if (usable(steps[j] as Step)) ran.add(keyOf(steps[j] as Step));
+      const own = okAt >= 0 && !safetyBar(g) ? slice(steps, 0, end, s.goal).kept : null;
       attempts.push({
         session: t.session,
         workspace: t.workspace,
@@ -270,6 +273,7 @@ export function episodesOf(traces: Trace[]): { episodes: Episode[]; attempts: At
         ran,
         sig: lastFail ? sigOf(lastFail) : null,
         nums: lastFail?.errNums ?? [],
+        slice: own ? own.map(keyOf) : null,
         delivered: before(g.lts, true),
         heldOut: before(g.lts, false),
       });
