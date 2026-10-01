@@ -6,6 +6,7 @@ import type { Features } from '../events.ts';
 import { h } from '../experience/index.ts';
 import { TEST_RUNNER } from '../features.ts';
 import { SKIPS_CHECK } from '../learn/strategy.ts';
+import { tokenDiff } from '../text.ts';
 import { goalOf, readOnlyOf, rendered, type Step, type Trace } from './trace.ts';
 
 /** A goal by kind: a check that verifies work (tests, build, lint, typecheck). Generic tool
@@ -30,6 +31,8 @@ export interface Episode {
   workspace: string;
   lts: string;
   goal: string;
+  /** The goal as the agent typed it (`pnpm test:e2e`), for words; `goal` is normalized. */
+  label: string;
   trigger: Trigger;
   /** recover: the last failure's signature and the numbers of its error line. */
   sig: string | null;
@@ -38,9 +41,11 @@ export interface Episode {
   steps: StepForm[];
   /** Read-only calls whose output fed the slice (what the agent explored for). */
   sources: string[];
-  /** Calls and failures from the window's start to the goal; time to the goal (ms). */
+  /** What reaching the goal cost this session: the slice's steps plus its waste (the goal's own
+   * failures, the explorations whose answers it carries, and in a recovery every failed call),
+   * never the task's other work; and the time to the goal (ms). */
   calls: number;
-  fails: number;
+  waste: number;
   ms: number;
   words: string[];
   /** Twice objects delivered in the session before the goal passed (live), or held out. */
@@ -59,11 +64,13 @@ export interface Attempt {
   ran: Set<string>;
   sig: string | null;
   nums: string[];
-  calls: number;
-  ms: number;
   delivered: string[];
   heldOut: string[];
 }
+
+/** A variant changes at most this many tokens of the failed call (the v1 learner's bound): a
+ * different call of the same program (`curl …/health`) is not a fix of `curl …/v1/invoices`. */
+const VARIANT_TOKENS = 4;
 
 const ms = (lts: string) => {
   const t = Date.parse(lts);
@@ -99,6 +106,14 @@ export function stepOf(
 const form = (s: Step): StepForm => ({ cmd: s.cmd, cmdNorm: s.cmdNorm, key: keyOf(s) });
 export const sigOf = (s: Pick<Step, 'causeClass' | 'causeDetail' | 'errNorm'>): string =>
   [s.causeClass ?? '', s.causeDetail ?? '', s.errNorm ?? ''].join('|');
+/** Same failure: the same cause class and detail when there is a detail (`:6379 redis`); the
+ * error text itself only when there is none (it differs between a hook's and a transcript's). */
+export function sameFailure(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return a === b;
+  const [ca = '', da = ''] = a.split('|');
+  const [cb = '', db = ''] = b.split('|');
+  return da ? ca === cb && da === db : a === b;
+}
 
 /** A step that can be part of a playbook: it did something, safely, and it worked. Code edits are
  * the task's own work, never a procedure (V2_CORE §4.2). */
@@ -118,7 +133,7 @@ export function slice(
   from: number,
   to: number,
   target = (steps[to] as Step).goal,
-): { kept: Step[]; sources: Step[] } {
+): { kept: Step[]; sources: Step[]; waste: number } {
   const goal = steps[to] as Step;
   const seenBefore = (i: number): Set<string> => {
     const s = new Set<string>();
@@ -148,11 +163,16 @@ export function slice(
     }
     if (!usable(s)) continue;
     if ((firstFail >= 0 && i > firstFail) || fed) {
-      kept.unshift(s);
+      if (keyOf(s) !== keyOf(kept[0] as Step)) kept.unshift(s); // a repeat counts once
       for (const t of [...s.flowIn, ...s.runs]) uses.add(t);
     }
   }
-  return { kept, sources };
+  let fails = 0;
+  for (let i = from; i < to; i++) {
+    const s = steps[i] as Step;
+    if (s.outcome === 'fail' && (s.goal === target || (firstFail >= 0 && i > firstFail))) fails++;
+  }
+  return { kept, sources, waste: fails + sources.length };
 }
 
 /** Episodes and attempts of every goal of every trace. */
@@ -183,8 +203,14 @@ export function episodesOf(traces: Trace[]): { episodes: Episode[]; attempts: At
       const last = steps.findLastIndex((x) => x.goal === s.goal);
       let okAt = steps.findIndex((x, j) => j >= i && x.goal === s.goal && x.outcome === 'ok');
       if (okAt < 0 && (steps[last] as Step).outcome === 'fail') {
+        const failed = (steps[last] as Step).cmdNorm;
         okAt = steps.findIndex(
-          (x, j) => j > last && x.actionKey === s.actionKey && x.outcome === 'ok' && !x.edit,
+          (x, j) =>
+            j > last &&
+            x.actionKey === s.actionKey &&
+            x.outcome === 'ok' &&
+            !x.edit &&
+            tokenDiff(failed, x.cmdNorm).split(' ').length <= VARIANT_TOKENS,
         );
       }
       const end = okAt >= 0 ? okAt : last;
@@ -201,7 +227,6 @@ export function episodesOf(traces: Trace[]): { episodes: Episode[]; attempts: At
       }
       const ran = new Set<string>([keyOf(g)]);
       for (let j = 0; j < end; j++) if (usable(steps[j] as Step)) ran.add(keyOf(steps[j] as Step));
-      const first = steps[0] as Step;
       attempts.push({
         session: t.session,
         workspace: t.workspace,
@@ -211,27 +236,26 @@ export function episodesOf(traces: Trace[]): { episodes: Episode[]; attempts: At
         ran,
         sig: lastFail ? sigOf(lastFail) : null,
         nums: lastFail?.errNums ?? [],
-        calls: end + 1,
-        ms: ms(g.end) - ms(first.lts),
         delivered: before(g.lts, true),
         heldOut: before(g.lts, false),
       });
       if (okAt < 0 || safetyBar(g)) continue;
       const make = (trigger: Trigger, from: number): Episode => {
-        const { kept, sources } = slice(steps, from, end, s.goal);
+        const { kept, sources, waste } = slice(steps, from, end, s.goal);
         const start = steps[from] as Step;
         return {
           session: t.session,
           workspace: t.workspace,
           lts: g.lts,
           goal: s.goal,
+          label: s.toolClass === 'shell' ? goalOf('shell', s.actionKey, s.cmd) : s.tool,
           trigger,
           sig: trigger === 'recover' && lastFail ? sigOf(lastFail) : null,
           nums: trigger === 'recover' && lastFail ? lastFail.errNums : [],
           steps: kept.map(form),
           sources: sources.map((x) => x.cmdNorm),
-          calls: end - from + 1,
-          fails: steps.slice(from, end).filter((x) => x.outcome === 'fail').length,
+          calls: kept.length + waste,
+          waste,
           ms: ms(g.end) - ms(start.lts),
           words: t.words,
           delivered: before(g.lts, true),
@@ -252,6 +276,7 @@ export interface Playbook {
   id: string;
   workspace: string;
   goal: string;
+  label: string;
   trigger: Trigger;
   sig: string | null;
   /** The error numbers of the most recent supporting episode (its regime). */
@@ -303,6 +328,7 @@ export function playbooksOf(episodes: Episode[]): Playbook[] {
       id: h('pb-', ...JSON.parse(k)),
       workspace: latest.workspace,
       goal: latest.goal,
+      label: latest.label,
       trigger: latest.trigger,
       sig: latest.sig,
       nums: latest.nums,

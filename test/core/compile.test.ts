@@ -43,7 +43,7 @@ test('compile: the slice keeps the goal and drops the exploration, the install a
   // the reads whose output the goal used are its sources (what the agent explored for)
   assert.deepEqual(v.playbook.sources, ['cat tests/README.rst', 'find . -name runtests.py', 'ls']);
   assert.equal(v.state, 'candidate');
-  assert.equal(v.baseCalls, 7); // seven calls to reach it alone
+  assert.equal(v.baseCalls, 4); // the run plus the three reads it took to find it
   assert.equal(v.calls, 1);
   assert.ok(saves(v));
 });

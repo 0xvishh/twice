@@ -247,3 +247,43 @@ test('cards: a tampered session teaches nothing', () => {
   ]);
   assert.deepEqual(cardsOf(events), [] as Card[]);
 });
+
+test('decide (v2): validate denies a goal whose verified recovery a probe sees, once', () => {
+  const pgFix = (id: string) =>
+    sess(id, [
+      { sh: 'pnpm test', fail: pg },
+      { sh: 'docker compose up -d postgres', out: 'Started' },
+      { sh: 'pnpm test', out: '10 passed' },
+    ]);
+  const ledger = ledgerOf([...pgFix('v1'), ...pgFix('v2'), ...pgFix('v3')]);
+  const pre = (sid: string, probe: 'present' | 'absent', id = 't1') =>
+    decide(
+      ledger.db,
+      {
+        ...hook('PreToolUse', {
+          tool_name: 'Bash',
+          tool_use_id: id,
+          tool_input: { command: 'pnpm test' },
+        }),
+        session_id: sid,
+      },
+      { now: NOW, workspace: 'ws-a', probe: () => probe },
+    );
+  // a session that is not this card's holdout
+  const sid = ['x1', 'x2', 'x3', 'x4'].find((s) => {
+    const d = pre(s, 'present');
+    return d.events.some((e) => e.payload.mode === 'live');
+  });
+  assert.ok(sid, 'some session is not held out');
+  const d = pre(sid, 'present');
+  ledger.append(d.events, { now: NOW });
+  const out = JSON.stringify(d.output);
+  assert.match(out, /deny/);
+  assert.match(out, /docker compose up -d postgres/);
+  assert.match(out, /nothing is listening on :5432/);
+  // once per session
+  assert.doesNotMatch(JSON.stringify(pre(sid, 'present', 't2').output ?? {}), /deny/);
+  // the condition absent: no deny
+  assert.doesNotMatch(JSON.stringify(pre('y1', 'absent').output ?? {}), /deny/);
+  ledger.close();
+});

@@ -32,6 +32,7 @@ import {
   preActionCards,
   readCards,
   recoverCards,
+  validateCards,
 } from '../core/deliver.ts';
 import { type Event, FEAT_VER, type Features, type Runtime } from '../events.ts';
 import { h, type ResolutionStep } from '../experience/index.ts';
@@ -393,6 +394,28 @@ function handleV2(c: Ctx, event: string): HookOutput | undefined {
       const call = callOf(c);
       if (!call) return undefined;
       const s = stepOf(call.tool, call.features, call.toolInput);
+      // validate (as v1, LEARNING_MODEL §7): a verified recovery of this goal whose cause a probe
+      // sees right now denies the call and names its fix; never read-suggested, never twice
+      for (const card of validateCards(cards, s.goal)) {
+        if (said.has(card.id)) continue;
+        const [causeClass = '', causeDetail = ''] = (card.sig ?? '').split('|');
+        const p = probeFor(
+          { actionKey: call.features.actionKey ?? '', causeClass, causeDetail },
+          c,
+        );
+        if (!p || probeOnce(c, p.probe) !== 'present') continue;
+        said.add(card.id);
+        const line = `${cardLine(card)} Right now ${p.what}.`;
+        const held = heldOut(c.sid, card.id);
+        intervention(c, event, ref, card.id, {
+          level: 'validate',
+          at: 'pre_action',
+          mode: held ? 'holdout' : 'live',
+          message: line,
+          probe: 'present',
+        });
+        if (!held) return deny(line);
+      }
       return context('PreToolUse', say('pre_action', playbooks(preActionCards(cards, s))));
     }
     case 'PostToolUseFailure': {
@@ -434,10 +457,11 @@ function display(actionKey: string): string {
 
 /** The cause detail Twice may repeat or probe: extraction keeps only SAFE_DETAIL; a ledger from
  * before that rule may still hold shell text, which is never echoed or probed. */
-const detailOf = (l: LessonView) =>
+type CauseOf = Pick<LessonView, 'actionKey' | 'causeClass' | 'causeDetail'>;
+const detailOf = (l: CauseOf) =>
   l.causeDetail && SAFE_DETAIL.test(l.causeDetail) ? l.causeDetail : '';
 
-const causeText = (l: LessonView) =>
+const causeText = (l: CauseOf) =>
   `${!l.causeClass || l.causeClass === 'unknown' ? 'an unknown cause' : l.causeClass}${detailOf(l) ? ` (${detailOf(l)})` : ''}`;
 
 /** A step as the agent typed it: the command it ran (redacted at ingest), so a path or a
@@ -1518,7 +1542,7 @@ function uniqueFile(root: string, name: string): string | undefined {
 // Probes (VERIFICATION rung 3): a live check that the lesson's condition holds.
 
 function probeFor(
-  l: LessonView,
+  l: CauseOf,
   c: Ctx,
   /** The file the call names (a wrong-location lesson probes it). */
   path = '',

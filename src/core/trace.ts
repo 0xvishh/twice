@@ -4,6 +4,7 @@
 
 import type { Event } from '../events.ts';
 import { shellKind } from '../experience/shell.ts';
+import { unwrapShell } from '../features.ts';
 import { READS } from '../learn/checks.ts';
 import { commandTokens, normalize, redactSecrets } from '../text.ts';
 
@@ -96,7 +97,7 @@ export function readOnlyOf(toolClass: string, tool: string, cmd: string): boolea
 /** The input as an agent would type it again: a shell command, or tool + JSON arguments. */
 export function rendered(tool: string, toolClass: string, input: unknown): string {
   if (!isObj(input)) return tool;
-  if (toolClass === 'shell') return redactSecrets(String(input.command ?? ''));
+  if (toolClass === 'shell') return unwrapShell(redactSecrets(String(input.command ?? '')));
   return redactSecrets(`${tool} ${JSON.stringify(input)}`).slice(0, 400);
 }
 

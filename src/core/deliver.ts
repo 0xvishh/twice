@@ -11,7 +11,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Event } from '../events.ts';
 import type { PolicyRow } from '../learn/conversation.ts';
 import { extract, takes } from '../learn/conversation.ts';
-import { episodesOf, playbooksOf, type StepForm } from './compile.ts';
+import { episodesOf, playbooksOf, type StepForm, sameFailure } from './compile.ts';
 import { type Trace, tracesOf } from './trace.ts';
 import { type PbState, saves, verify } from './verify.ts';
 
@@ -31,6 +31,7 @@ export interface Card {
   id: string;
   workspace: string;
   goal: string;
+  label: string;
   trigger: 'start' | 'recover';
   sig: string | null;
   nums: string[];
@@ -63,6 +64,7 @@ export function cardsOf(events: Event[]): Card[] {
     id: v.playbook.id,
     workspace: v.playbook.workspace,
     goal: v.playbook.goal,
+    label: v.playbook.label,
     trigger: v.playbook.trigger,
     sig: v.playbook.sig,
     nums: v.playbook.nums,
@@ -248,18 +250,34 @@ export function recoverCards(
   failure: { goal: string; sig: string; nums: string[] },
 ): Card[] {
   const mine = cards.filter(
-    (c) => c.trigger === 'recover' && c.goal === failure.goal && c.sig === failure.sig,
+    (c) => c.trigger === 'recover' && c.goal === failure.goal && sameFailure(c.sig, failure.sig),
   );
   const exact = mine.filter((c) => sameNums(c.nums, failure.nums));
   const pool = (exact.length ? exact : mine).filter(deliverable);
   return pool.sort(better).slice(0, 1);
 }
 
+/** Recoveries of this goal that may act before the call when a probe sees their cause: verified
+ * and not read-suggested (THREAT_MODEL: context at most). A deny that heads off a failure the
+ * probe sees saves the failed attempt whatever the fix costs, so no saving is asked of it. */
+export function validateCards(cards: Card[], goal: string): Card[] {
+  return cards
+    .filter(
+      (c) =>
+        c.trigger === 'recover' &&
+        c.goal === goal &&
+        c.state === 'verified' &&
+        !c.readSuggested &&
+        c.steps.length > 1,
+    )
+    .sort(better);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Words.
 
 const n = (x: number) => (x === 1 ? '1 session' : `${x} sessions`);
-const steps = (c: Card) => c.steps.map((s) => `\`${s.cmd}\``).join(' then ');
+const list = (xs: StepForm[]) => xs.map((s) => `\`${s.cmd}\``).join(' then ');
 const saving = (c: Card) =>
   c.baseCalls > c.calls
     ? `; alone, agents took ~${Math.round(c.baseCalls)} calls to get there`
@@ -275,10 +293,17 @@ function cause(sig: string | null): string {
   return detail ? `${cls} (${detail})` : cls;
 }
 
+/** The fix is named last: what an agent (and the lab's advice reader) acts on. */
 export function cardLine(c: Card): string {
-  const head =
+  const prep = c.steps.slice(0, -1);
+  const last = c.steps.at(-1)?.cmd ?? '';
+  const how =
     c.trigger === 'recover'
-      ? `If \`${c.goal}\` fails with ${cause(c.sig)}, what fixed it here:`
-      : `To get \`${c.goal}\` passing here:`;
-  return `[twice:${c.id}] ${head} ${steps(c)} (worked in ${n(c.support)}${saving(c)}).`;
+      ? prep.length
+        ? `If \`${c.label}\` fails with ${cause(c.sig)}: run ${list(prep)}, then retry`
+        : `If \`${c.label}\` fails with ${cause(c.sig)}, use \`${last}\` instead`
+      : prep.length
+        ? `Before \`${last}\` here, run ${list(prep)}`
+        : `To run \`${c.label}\` here, use \`${last}\``;
+  return `[twice:${c.id}] ${how} (worked in ${n(c.support)}${saving(c)}).`;
 }

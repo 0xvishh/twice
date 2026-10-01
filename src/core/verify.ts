@@ -4,7 +4,7 @@
 // back with its next passing trial (A -> B -> A, LOSSES L1/L11). Trials of a recovery playbook
 // count only in its regime when a sibling for the same error needs another fix.
 
-import { type Attempt, median, type Playbook } from './compile.ts';
+import { type Attempt, median, type Playbook, sameFailure } from './compile.ts';
 
 export type PbState = 'candidate' | 'verified' | 'degraded';
 
@@ -57,7 +57,8 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
       (a) =>
         a.workspace === p.workspace &&
         a.goal === p.goal &&
-        (p.trigger === 'start' || (a.sig === p.sig && (!regimed || sameNums(a.nums, p.nums)))),
+        (p.trigger === 'start' ||
+          (sameFailure(a.sig, p.sig) && (!regimed || sameNums(a.nums, p.nums)))),
     );
     const followed = (a: Attempt) => p.steps.every((s) => a.ran.has(s.key));
     const trials = mine
@@ -79,26 +80,47 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
         : okSessions.size >= VERIFIED_SUPPORT && fails * 4 <= okSessions.size
           ? 'verified'
           : 'candidate';
+    // what agents spent reaching this goal the same way (trigger, error) when nothing was said,
+    // over every playbook's episodes; time only over the other ways' clean passes (a strategy is
+    // the same result, cheaper: LOSSES T3)
+    const peers = playbooks.filter(
+      (q) =>
+        q.workspace === p.workspace &&
+        q.goal === p.goal &&
+        q.trigger === p.trigger &&
+        (p.trigger === 'start' || sameFailure(q.sig, p.sig)),
+    );
+    // untreated: nothing about this goal was said (any of its playbooks, either trigger)
+    const about = new Set(
+      playbooks.filter((q) => q.workspace === p.workspace && q.goal === p.goal).map((q) => q.id),
+    );
+    const untreated = (q: Playbook) =>
+      q.episodes.filter((e) => !e.delivered.some((d) => about.has(d)));
+    // once Twice speaks about a goal in every session nothing untreated is left (holdouts are
+    // per playbook): then every episode of it, so speaking never erases its own baseline
+    const pool = peers.flatMap(untreated);
+    const baseCalls = mean(
+      (pool.length ? pool : peers.flatMap((q) => q.episodes)).map((e) => e.calls),
+    );
+    const baseMs = mean(
+      peers
+        .filter((q) => q !== p)
+        .flatMap(untreated)
+        .filter((e) => e.waste === 0)
+        .map((e) => e.ms),
+    );
     const treated = p.episodes.filter((e) => e.delivered.includes(p.id));
     const own = treated.length ? treated : p.episodes;
-    // untreated: passes of this goal where no playbook of it was delivered
-    const untreated = mine.filter((a) => a.ok && !a.delivered.some((d) => d.startsWith('pb-')));
-    // time is compared with the other ways agents reached the goal (a strategy, LOSSES T3)
-    const others = untreated.filter((a) => !followed(a));
-    const episodeCost = (k: 'calls' | 'ms') =>
-      p.trigger === 'recover'
-        ? mean(p.episodes.filter((e) => !e.delivered.length).map((e) => e[k]))
-        : mean((k === 'ms' ? others : untreated).map((a) => a[k]));
     return {
       playbook: p,
       state,
       trials,
-      calls: treated.length ? median(own.map((e) => e.calls)) : p.steps.length,
+      calls: treated.length ? mean(own.map((e) => e.calls)) : p.steps.length,
       ms: median(own.map((e) => e.ms)),
-      baseCalls: episodeCost('calls'),
-      baseMs: episodeCost('ms'),
+      baseCalls,
+      baseMs,
       support: okSessions.size,
-      deadEnds: mean(p.episodes.map((e) => e.calls)) - p.steps.length,
+      deadEnds: mean(p.episodes.map((e) => e.waste)),
     };
   });
 }

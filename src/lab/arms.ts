@@ -3,7 +3,7 @@
 // baseline; 'oracle' knows the ground truth and exists to sanity-check the metric code. The Twice
 // arm plugs in through the same interface.
 
-import { readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseTranscript } from '../adapters/claude-code.ts';
 import { unwrapShell } from '../features.ts';
@@ -416,6 +416,27 @@ export function twiceArm(ctx: ArmContext): Arm & { ledger: Ledger } {
   };
 }
 
+/** The same pipeline with the v2 learning core speaking (docs/research/V2_CORE.md). */
+export function twiceV2Arm(ctx: ArmContext): Arm & { ledger: Ledger } {
+  const dir = join(ctx.dir, 'v2');
+  mkdirSync(dir, { recursive: true });
+  const arm = twiceArm({ ...ctx, dir });
+  return {
+    ...arm,
+    name: 'twice-v2',
+    hook(event, input) {
+      const prev = process.env.TWICE_CORE;
+      process.env.TWICE_CORE = 'v2';
+      try {
+        return arm.hook(event, input);
+      } finally {
+        if (prev === undefined) delete process.env.TWICE_CORE;
+        else process.env.TWICE_CORE = prev;
+      }
+    },
+  };
+}
+
 export const BUILTIN_ARMS: Record<string, ArmFactory> = {
   none: noneArm,
   memory: () => memoryArm(),
@@ -424,4 +445,5 @@ export const BUILTIN_ARMS: Record<string, ArmFactory> = {
   'memory-post': () => memoryArm({ situational: 'post' }),
   oracle: oracleArm,
   twice: twiceArm,
+  'twice-v2': twiceV2Arm,
 };
