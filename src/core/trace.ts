@@ -74,7 +74,7 @@ const URL_TOKEN = /^[a-z][a-z\d+.-]*:\/\//i;
 const DISPATCH = new Set(['run', 'exec', 'run-script', 'x', 'compose', 'workspace']);
 
 /** Goal identity of a call (V2_CORE §3): program plus its first positional (two for a
- * dispatcher), or program plus the URL. Finer than the action key, so `curl …/v1/invoices` and
+ * dispatcher), or program plus the URL. Finer than the action key, so `curl …/v1/orders` and
  * `curl …/v1/rates` are different goals (LOSSES T2). */
 export function goalOf(toolClass: string, actionKey: string, cmdNorm: string): string {
   if (toolClass !== 'shell') return actionKey;

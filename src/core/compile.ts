@@ -31,7 +31,7 @@ export interface Episode {
   workspace: string;
   lts: string;
   goal: string;
-  /** The goal as the agent typed it (`pnpm test:e2e`), for words; `goal` is normalized. */
+  /** The goal as the agent typed it (`npm run test:unit`), for words; `goal` is normalized. */
   label: string;
   trigger: Trigger;
   /** recover: the last failure's signature and the numbers of its error line. */
@@ -69,7 +69,7 @@ export interface Attempt {
 }
 
 /** A variant changes at most this many tokens of the failed call (the v1 learner's bound): a
- * different call of the same program (`curl …/health`) is not a fix of `curl …/v1/invoices`. */
+ * different call of the same program (`curl …/health`) is not a fix of `curl …/v1/orders`. */
 const VARIANT_TOKENS = 4;
 
 const ms = (lts: string) => {
