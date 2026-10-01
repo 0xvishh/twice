@@ -12,8 +12,12 @@ import { goalOf, type Step, TEST_PATH, type Trace, tracesOf } from './trace.ts';
 /** A goal by kind: a check that verifies work (tests, build, lint, typecheck). Generic tool
  * vocabulary, not per benchmark; any other call is a goal only once it failed and then passed. */
 const VERIFIER =
-  /\b(?:test|tests|runtests|unittest|spec|check|lint|build|typecheck|tsc|compile|tox|nox)\b/;
-export const isVerifier = (goal: string): boolean => VERIFIER.test(goal) || TEST_RUNNER.test(goal);
+  /^(?:test|tests|runtests|unittest|pytest|spec|check|lint|build|typecheck|tsc|compile|tox|nox)(?:[:.]\w+)*$/;
+/** By whole words of the goal (`pnpm test:unit`, `python tools/runtests.py`), so a name that only
+ * contains one (`git check-ignore`, `build_grammar.py`) is not a verifier. */
+export const isVerifier = (goal: string): boolean =>
+  TEST_RUNNER.test(goal) ||
+  goal.split(' ').some((t) => VERIFIER.test(t.split('/').pop() ?? '') || t === '--test');
 
 const API = /:\/\//;
 

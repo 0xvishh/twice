@@ -142,6 +142,23 @@ export function splitShell(cmd: string): string[] {
   return out.map((x) => x.trim()).filter(Boolean);
 }
 
+const ENV_CAUSES = new Set([
+  'service-unavailable',
+  'missing-dependency',
+  'auth',
+  'stale-state',
+  'wrong-location',
+  'flag-or-syntax',
+  'stated-precondition',
+  'policy-denial',
+  'conflict',
+]);
+
+/** A test runner, by the generic vocabulary (node:test, pytest, unittest, a `runtests` script, a
+ * package `test` script, go, cargo, jest, vitest). */
+export const isRunner = (cmd: string): boolean =>
+  TEST_RUNNER.test(cmd) || /\b(?:runtests(?:\.py)?|unittest|py\.test|tox|nox)\b/.test(cmd);
+
 /** Pipe stages that only filter what a command printed: dropped from the step a playbook says. */
 const FILTER = /^(?:tail|head|grep|egrep|rg|sort|uniq|wc|cat|less|more|tee|cut|awk|sed|jq)\b/;
 
@@ -204,7 +221,9 @@ function partsOf(
   id: string,
   cmd: string,
   outcome: string | null,
-  testsRan: boolean,
+  testsRan: boolean | null,
+  /** The call failed for a cause in the environment, not in the code under test. */
+  envFail: boolean,
   unsafe: boolean,
   call: CallPart,
   ord: number,
@@ -224,9 +243,10 @@ function partsOf(
     const cmdNorm = normalize(text, 200);
     const actionKey = `shell:${commandKey(shaped)}`;
     const goal = goalOf('shell', actionKey, cmdNorm);
-    const readOnly = shellKind(shaped) !== 'mutating';
+    // ponytail: `tar t…` lists an archive; the shell rules count every tar as a writer
+    const readOnly = shellKind(shaped) !== 'mutating' || /^tar\s+-?t\w*\b/.test(shaped);
     const last = i === parts.length - 1;
-    const runner = TEST_RUNNER.test(shaped) || /\b(?:runtests|unittest)\b/.test(shaped);
+    const runner = isRunner(shaped);
     const effects = fileEffects(shaped);
     out.push({
       ...call,
@@ -236,8 +256,23 @@ function partsOf(
       cmd: text,
       cmdNorm,
       goal,
-      outcome:
-        runner && testsRan ? 'ok' : outcome === 'ok' ? 'ok' : outcome && last ? outcome : null,
+      // a runner reached its goal when its summary shows tests passed and the call did not fail
+      // for an environment cause (a service down, a missing module): assertion failures are the
+      // code's state, not the procedure's (a pipe or a later part hides the exit code anyway)
+      outcome: runner
+        ? testsRan === true && !envFail
+          ? 'ok'
+          : testsRan === false || envFail || (outcome && outcome !== 'ok' && last)
+            ? 'fail'
+            : // no summary: the exit code, if it is this part's (last, not piped)
+              outcome === 'ok' && last && !/(?<!\|)\|(?!\|)/.test(part)
+              ? 'ok'
+              : null
+        : outcome === 'ok'
+          ? 'ok'
+          : outcome && last
+            ? outcome
+            : null,
       readOnly,
       unsafe: isUnsafeCommand(shaped) || (unsafe && !readOnly),
       flowIn: flowTokens(text, 60),
@@ -341,16 +376,10 @@ export function tracesOf(events: Event[]): Trace[] {
           });
           continue;
         }
+        const ran = typeof rf.testsRan === 'boolean' ? rf.testsRan : null;
+        const envFail = outcome === 'fail' && ENV_CAUSES.has(str(rf.causeClass) ?? '');
         steps.push(
-          ...partsOf(
-            e.id,
-            cmd,
-            outcome,
-            rf.testsRan === true,
-            f.unsafe === true,
-            call,
-            steps.length,
-          ),
+          ...partsOf(e.id, cmd, outcome, ran, envFail, f.unsafe === true, call, steps.length),
         );
       }
     }

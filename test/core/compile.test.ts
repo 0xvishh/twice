@@ -231,19 +231,23 @@ test('parts: what the agent learned from a read is the procedure; the read and t
   assert.ok(saves(v));
 });
 
-test('parts: a runner that ran the tests reached its goal, whatever they reported', () => {
-  const vs = learn(
-    sess('n1', [
+test('parts: a runner reached its goal when tests passed, whatever else they reported', () => {
+  const goals = (acts: Act[]) =>
+    learn(sess(`n-${acts.length}`, acts)).map((v) => [v.playbook.goal, v.playbook.trigger]);
+  // assertion failures are the code's state: the suite ran
+  assert.deepEqual(
+    goals([{ sh: 'node --test test/a.test.js', fail: '# tests 6\n# pass 4\n# fail 2' }]),
+    [['node --test', 'start']],
+  );
+  // none passed (a missing token fails them all), even piped through tail: it did not run
+  assert.deepEqual(
+    goals([
       {
-        sh: 'node --test test/a.test.js',
-        fail: 'Error: RELAY_TOKEN is not set\n# tests 6\n# pass 0\n# fail 6',
+        sh: 'node --test test/a.test.js 2>&1 | tail -5',
+        out: 'Error: RELAY_TOKEN is not set\n# tests 6\n# pass 0\n# fail 6',
       },
     ]),
-  );
-  // a failing run with a summary still ran; there is no recovery to learn, the goal was reached
-  assert.deepEqual(
-    vs.map((v) => [v.playbook.goal, v.playbook.trigger]),
-    [['node --test', 'start']],
+    [],
   );
 });
 

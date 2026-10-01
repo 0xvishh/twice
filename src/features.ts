@@ -423,9 +423,31 @@ function shellCause(
 export const TEST_RUNNER =
   /\b(?:(?:pnpm|npm|yarn|bun)(?: run)? test|vitest|jest|pytest|go test|cargo test|node --test)\b/;
 const TEST_FAILED = /\d+ (?:failed|failing)|\bFAIL\b|failures?:/i;
-/** A test runner's summary line (unittest, node:test/TAP, pytest, jest/vitest, go, cargo). */
-const TESTS_RAN =
-  /^Ran [1-9]\d* tests? in |^# tests [1-9]\d*|\b\d+ (?:passed|failed)\b.* in [\d.]+m?s|^Tests?:? +\d+ (?:passed|failed)|^(?:ok|FAIL)\s+\S+\s+[\d.]+s$|^test result: (?:ok|FAILED)\./m;
+/**
+ * Tests a runner's summary says passed (unittest, node:test/TAP, pytest, jest/vitest, go, cargo),
+ * or undefined when there is no summary. A run where none passed (an import error, a missing
+ * token that fails every test) did not get the suite running.
+ */
+export function testsPassed(text: string): number | undefined {
+  const ran = /^Ran (\d+) tests? in /m.exec(text);
+  if (ran) {
+    const bad = (k: string) => Number(new RegExp(`${k}=(\\d+)`).exec(text)?.[1] ?? 0);
+    return Number(ran[1]) - bad('failures') - bad('errors');
+  }
+  const tap = /^# pass (\d+)/m.exec(text);
+  if (tap) return Number(tap[1]);
+  const n = /\b(\d+) passed\b/.exec(text);
+  if (
+    n &&
+    /\b\d+ passed\b.* in [\d.]+m?s|^\s*Tests?:?\s+.*\d+ passed|^\s*\d+ passed \(|^test result: /m.test(
+      text,
+    )
+  ) {
+    return Number(n[1]);
+  }
+  if (/^ok\s+\S+\s+[\d.]+s$/m.test(text)) return 1;
+  return undefined;
+}
 /**
  * Features of a tool result. `call` is the matching call's features (undefined when the call was
  * never seen); they are copied onto the result so derivation can read one row.
@@ -451,7 +473,10 @@ export function resultFeatures(
       f.testFailed = TEST_FAILED.test(redacted);
     }
   }
-  if (outcome !== 'censored' && TESTS_RAN.test(redacted)) f.testsRan = true;
+  if (outcome !== 'censored') {
+    const passed = testsPassed(redacted);
+    if (passed !== undefined) f.testsRan = passed > 0;
+  }
   if (outcome !== 'censored') {
     const stream = tokenStream(redacted);
     if (stream) f.textTokens = stream;

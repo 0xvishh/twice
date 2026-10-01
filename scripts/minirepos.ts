@@ -115,12 +115,20 @@ function childEnv(extra: Record<string, string>): Record<string, string> {
   return { ...env, ...extra };
 }
 
+/** `--undocumented`: the same repositories without their setup notes (README and CONTRIBUTING
+ * say only what the project is); everything is still discoverable from the code. */
+let undocumented = false;
+
 /** The fixture at `dir`, as a fresh git repository (one fixed path per arm and repo). */
 function reset(name: string, dir: string): void {
   stopStub();
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dirname(dir), { recursive: true });
   cpSync(join(FIXTURES, name), dir, { recursive: true });
+  if (undocumented) {
+    rmSync(join(dir, 'CONTRIBUTING.md'), { force: true });
+    writeFileSync(join(dir, 'README.md'), `# ${name}\n`);
+  }
   const git = (...a: string[]) =>
     execFileSync('git', a, {
       cwd: dir,
@@ -357,8 +365,10 @@ const { values } = parseArgs({
     out: { type: 'string', default: join(tmpdir(), 'minirepos') },
     parallel: { type: 'string', default: '3' },
     report: { type: 'string' },
+    undocumented: { type: 'boolean', default: false },
   },
 });
+undocumented = values.undocumented;
 
 if (values.report) {
   console.log(report(values.report));
