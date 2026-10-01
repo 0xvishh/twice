@@ -112,6 +112,27 @@ That is 22 learning rollouts in all, against RELAI's 400. Arms that learn nothin
 
 The comparison that counts is within this harness: each arm against `none` with the same model.
 
+## The headline test: Terminal-Bench 2.0, RELAI's protocol (decided 2026-10-01, before any learning arm ran)
+
+This is the test that carries the claim. The SWE-bench streams, the TB4 track and the recurring-chore track (built, unused) are set aside: on them the no-memory agent leaves a layer too little to fix, so they could not show a difference.
+
+**Fixed now:**
+- **Tasks:** RELAI's exact 12 + 10 (`terminal-bench-2` at `69671fba`), graded by each task's own verifier through Harbor.
+- **Agent:** Claude Code with Sonnet 5.5, identical in every arm: flags, budgets, 2 trials per task, order of the learning phase. The agent is never changed, only the layer around it.
+- **Arms:** `none`, `twice`, `twice-off` (the same hooks with the store reset every trial, which isolates learning from the channel), `mem0` and `supermemory` (their official plugins, as above).
+- **Scores:** as RELAI. Phase-1 = A1 on T1; Transfer = A1 on T1∪T2; Final = A2 on T1∪T2; lifelong average = their mean.
+- **Noise floor:** a second `none` run on the same tasks. A difference smaller than the gap between the two `none` runs is noise.
+- **Order:** the learning phase runs in the listed order. If any arm shows a gain, the same arm and `none` are repeated on two seeded shuffles of each phase, because a single order proves nothing.
+- **Headline model:** Sonnet 5.5 for the full study. Opus 5.5 is run only for the arms that show an effect.
+
+**What counts as a win for a layer:**
+- its lifelong average beats `none`'s by more than the `none`-vs-`none` gap, and the paired 95% bootstrap interval over tasks of that difference excludes 0;
+- it does not lose to `twice-off` (the hooks alone), so the gain is learning and not the channel;
+- no task that `none` always passes is lost (a regression count is reported);
+- cost (tool calls and tokens per trial) is reported beside it, because a layer that holds the pass rate and cuts cost is also a result.
+
+**What is reported either way:** every arm's table, ties and losses included. `extract-moves-from-video` fails for every arm here because YouTube blocks the download, so each score is also given without it.
+
 ## Pre-registered: Terminal-Bench 4.0 track (registered 2026-10-01, before any code or run)
 
 Terminal-Bench 4.0 is the current release:
