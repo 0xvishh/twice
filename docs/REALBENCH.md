@@ -235,3 +235,26 @@ A first run of this stream hit Claude Code's session limit mid-stream: 6-9 tasks
 - **Paired:** twice − none, resolved +0 [−0.2, +0.2], with every interval including 0.
 - **Twice delivered nothing again** (0 hook characters). "1-4 hours" for a human is still about 5 tool calls for Sonnet 5.5, with almost no failed calls to learn from.
 - The memory arms on this stream follow Terminal-Bench, under the one-or-two-arms-at-a-time rule.
+
+### TB2 (RELAI split): is a gain possible? (from the `none` trials, before any learning arm)
+
+This uses 46 no-memory trials: the 2-trial evaluation in progress plus the earlier one-trial smoke pass. The smoke pass's `torch-pipeline-parallelism` "cancel" was the smoke run's own 20-minute wrapper, not a task failure, and is excluded.
+
+| phase | task | `none` passes | failure |
+|---|---|---|---|
+| T1 | make-doom-for-mips | 0/3 | `test_vm_execution`: the built binary does not run in the VM |
+| T1 | polyglot-rust-c | 0/3 | `test_fibonacci_polyglot`; no tool errors, a reasoning miss |
+| T1 | configure-git-webserver | 1/3 | `test_hello_html_exists`: the git user and hook setup went wrong |
+| T2 | extract-moves-from-video | 0/2 | YouTube refuses the download here ("Sign in to confirm you're not a bot"): unsolvable for every arm in this sandbox |
+| T2 | dna-assembly | 1/2 | `test_primers` |
+
+The other 17 tasks pass every trial.
+
+- **Failure causes shared between T1 and T2: none.** Every failing task fails for its own reason. The one domain pair, MIPS (`make-doom-for-mips` → `make-mips-interpreter`), already passes on the T2 side.
+- **Transfer (T2 at A1) has at most one task of headroom.** `dna-assembly`'s primer mistake has no T1 counterpart.
+- **One tool-level mistake recurs:** calling `python` in images that have only `python3`. It shows up in 4 tasks: gpt2-codegolf, sparql-university and torch-pipeline-parallelism in T1, and dna-assembly in T2. An outcome learner can remove it, but only as a cost saving: it never decides pass or fail.
+- **The real headroom is RELAI's Phase-1 score**, which evaluates the T1 tasks the learner has just seen:
+  - make-doom-for-mips, polyglot-rust-c and configure-git-webserver are the only room;
+  - their failures are solution quality, not a failing command with a known fix;
+  - so an outcome learner that keys on failed commands, as Twice does today, has little to learn there.
+- **Expectation, set before the learning arms run:** pass-rate differences on TB2 will be small, and intervals at 2 trials per task will include 0. Any measurable effect is likelier in cost (tool calls, tokens) than in pass rate.
