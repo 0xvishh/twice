@@ -1,0 +1,10 @@
+{
+  "world": "studio",
+  "tier": "llm",
+  "model": "haiku",
+  "arms": ["none", "memory", "memory-situ", "twice"],
+  "seeds": [1, 2],
+  "days": 26,
+  "compliance": "equal",
+  "cap": true
+}

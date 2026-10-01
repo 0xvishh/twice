@@ -1,0 +1,7 @@
+{
+  "seeds": [1, 2, 3],
+  "days": 15,
+  "compliance": "equal",
+  "cap": true,
+  "tag": "v2"
+}

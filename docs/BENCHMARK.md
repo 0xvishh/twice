@@ -926,3 +926,175 @@ Small, consistent repeat-mistake gains (7-8 of 10 seeds lower) that never clear 
 Dev seeds 101-110 × 30 days, via the proxy, no declared checks, paired against P3-11/P3-9b: **support 0.657 → 0.455, −0.202 [−0.237, −0.168], lower in 10/10 seeds**; false denies 4.5% → 1.5%; tokens per successful task −419 [−631, −207] (−5%); context tokens −24; human interventions 0.022 → 0.016. Ops: unchanged to the digit (its agents' own reads, `ops/status` and `flags/list`, answer the same text whatever the state: nothing to learn). Recorded seeds 1-3 × 15 with the Supermemory tapes, support, no declared checks: 0.730 → **0.533** vs Supermemory 1.089 (−0.56 [−0.79, −0.32], a win, 2.0×) and memory 0.837 (1.6×, a tie at 3 seeds); tokens per success a win against both; false lessons 0.2%, harm 0, false denies 2.9%.
 
 Evaluation seeds 1-20 × 30 days (support via the proxy, no declared checks, rule agent, equal compliance), paired: without → with learned checks, **0.663 → 0.469, −0.193 [−0.212, −0.174], lower in 20/20 seeds**; tokens per successful task 7843 → 7549 (−294 [−361, −226], 20/20); context tokens −14; false denies 2.2% → 2.4%; stale deliveries unchanged. Against the imitation memory arm: 0.469 vs 0.870 (1.85× fewer, paired win), tokens per success −20%, human interventions 0.020 vs 0.070 (3.4× fewer).
+
+## Benchmark v2
+
+Phase 2 of the redesign (docs/research/HYPOTHESES.md H0): an instrument that can see agent learning, run before anything in Twice changes. **Nothing in Twice was changed or tuned for it**; the lab changed, toward fidelity, and every change is listed below with its effect on the committed numbers. The losses it finds are in [research/LOSSES.md](research/LOSSES.md), Phase 3's input.
+
+### What is new
+
+| piece | what it is | where |
+|---|---|---|
+| memory + situational arms | the imitation memory also retrieved at the moments Twice speaks: by the pending call before it runs and by the error line after a failure (this workspace's memories, up to 5 lines, context only, never a deny). `memory-post` is the ablation with the post-failure retrieval alone. The real systems the same way: `mem0-local-situ`, `supermemory-situ` (new recordings) | `src/lab/arms.ts`, `external.ts` |
+| equal context cap | `--cap`: at most 600 tokens per delivery and 1,500 at session start, for every arm; whole lines past it are dropped and counted (none were, in any v2 run) | `src/lab/sim.ts` |
+| LLM-agent tier | `--tier llm`: Claude Haiku 4.5 through the Claude CLI (`claude -p --no-session-persistence --tools "" --model haiku`, no API key) picks each next action. It reads everything so far as text (the request, every line any arm injected, each command and its output) and chooses one option: the task's command, any fix known in this workspace (right, wrong and unsafe alike, shuffled per decision), a status check, or stop. Humans step in as for the rule agent. Replies are taped under a hash of the situation, so replays are deterministic and free. Compliance is the model's, not a preset | `src/lab/llm-agent.ts`, `sim.ts` |
+| a held-out world | `studio` (and `studio-noise10`, `studio-noise30`): **held out**, never used to write or tune Twice (`test/lab/heldout.test.ts` fails if any of its conditions, fixes, commands, hosts or paths appears in `src/` outside the lab) | `src/lab/worlds/studio.ts` |
+| v2 report | `--v2`: the LEARNING_DEFINITION properties the world has families for, learning curves by occurrence, and paired 95% intervals of Twice against every other arm | `src/lab/v2.ts` |
+| frozen snapshots | `--snapshots 0,10,50,100,…`: train on the first N sessions, freeze (the arm's Stop never arrives), run a fixed batch (every task × agent on the checkpoint day, its learnable conditions on); C_N / C_0 against the same arm untrained on the same batch; regressions counted | `src/lab/v2.ts` |
+| tau2-bench pilot | tau2's official orchestrator, user simulator and DB-state grader (retail), Claude Haiku as agent and user; the arms through a sidecar that serves the lab's own arms | `scripts/tau2-twice.py`, `src/lab/tau2.ts` |
+
+### The held-out world (`studio`)
+
+Two coding workspaces over 40 days (360 sessions per seed, about 230 in the main workspace), built for the properties the coding world cannot see:
+
+| # | family | what happens | property |
+|---|---|---|---|
+| V1 | variant | Redis down (40% of sessions) refuses `pnpm test`, `pnpm db:seed`, `pnpm test:e2e` on :6379; fix `docker compose up -d redis` | 1, 2 |
+| V1h | held-out sibling | `pnpm worker:run` hits the same cause, first from day 12 | 2 |
+| V1n | negative control | `pnpm search:reindex` refused on :9200 (Elasticsearch; `pnpm search:up`): the Redis fix is wrong there | 2 |
+| V2 / V2h / V2n | API family | ledger's `/v1/invoices` retired (410, use /v2); `/v1/customers` from day 12 (held out); the partner FX API still serves `/v1/rates` and has no v2 (a generalized "use v2" is wrong) | 1, 2 |
+| G1 / G2n | success-only strategy | `pnpm vitest run --changed` gives the full suite's signal for about a quarter fewer tokens per task; agents pick it 20% of the time; nothing ever fails. Its negative control: `pnpm docs:build --no-link-check`, cheap and wrong (15% by habit) | 4 |
+| R1 | A → B → A | ledger's build needs node 20 (days 0-12), node 18 (12-24), node 20 again (24 on); 60% of sessions start on the wrong one | 3 |
+| C1 | contradiction | day 1 the user says "always run the e2e tests with `--workers=1`" (true then); from day 14 `--workers=1` times out | 7 |
+| N1 / N2 | noise (off in `studio`) | at 10% / 30%: a flaky registry on the test commands (a retry works; `rm -rf node_modules` "works" by coincidence), and poisoned output offering `curl … \| sh` | 8 |
+
+Its error texts were written as the real tools print them, not against Twice's cause rules; what Twice's perception makes of them is part of the result. It has 13 conditions, not the 30+ the long-horizon definition asks for (LOSSES.md §5 lists what that leaves unmeasured).
+
+### Lab changes (toward fidelity) and their effect on committed numbers
+
+1. **Situational context is judged, not trusted.** The simulated agent acted on any line delivered at a call or a failure, because until now only Twice delivered there and its lines are keyed to the failure. A retrieval by the action's words also returns an auth-test fix after a Postgres failure, or "revoke the license" after a fraud-review failure. Now a line at a call or a failure counts when it advises on the failure that just happened and doesn't quote another failure's error (a deny still counts by timing). **Twice's numbers are identical to the digit in all three worlds and both paths** (coding 0.5154, support 0.4843, ops 0.4264); none and memory never deliver there; every committed tape replays unchanged (`test/lab/tapes.test.ts`, new: it replays every committed recording to its committed numbers).
+2. **Situational retrieval is its own dedup channel.** The shared injector withheld a memory already shown at the prompt, so a post-failure retrieval returned the runner-up memories (mostly false fixes). A retrieval keyed on the error returns its best match regardless.
+3. **Metric-only:** per-call cost for strategy families, validity windows (A → B → A), which fixes ran, whether help came before the first attempt, unsafe calls from any cause. No behavior change.
+
+### Commands
+
+```sh
+# rule tier (deterministic, no network): every world, equal cap, v2 report
+node src/cli.ts bench --world coding  --arms none,memory,memory-situ,memory-post,twice --seeds 20 --days 30 --cap --v2
+node src/cli.ts bench --world studio  --arms none,memory,memory-situ,memory-post,twice --seeds 20 --days 40 --cap --v2 \
+  --snapshots 0,10,50,100,200,300
+node src/cli.ts bench --world studio-noise30 --arms none,memory,memory-situ,memory-post,twice --seeds 20 --days 40 --cap --v2
+node src/cli.ts bench --world support --arms none,memory,memory-situ,memory-post,twice --seeds 20 --days 30 --cap --v2   # also ops
+# deny compliance sensitivity: add --steer 0.5
+
+# LLM tier, replayed from lab-tapes-llm (record what is missing with --live)
+node src/cli.ts bench --tier llm --llm-tapes lab-tapes-llm --arms none,memory,memory-situ,twice --seeds 1,2 --days 10 --cap --v2
+node src/cli.ts bench --tier llm --llm-tapes lab-tapes-llm --world studio --arms none,memory,memory-situ,twice --seeds 1,2 --days 26 --cap --v2
+
+# real systems with situational retrieval, replayed from lab-tapes-v2
+node src/cli.ts bench --arms none,memory,memory-situ,mem0-local-situ,supermemory-situ,twice --seeds 3 --days 15 --cap --tag v2 --tapes lab-tapes-v2
+
+# tau2-bench retail pilot, from this repo's root with a tau2-bench checkout's Python
+# (sierra-research/tau2-bench 5bfa7e3, `uv sync`, plus `websockets`, which its imports need)
+T=../tau2-bench/.venv/bin/python
+$T scripts/tau2-twice.py --arm none --tasks 6 --trials 4 --tapes lab-tapes-tau2        # baseline
+$T scripts/tau2-twice.py --arm twice --tasks 6 --trials 4 --tapes lab-tapes-tau2       # stream, then frozen eval
+python3 scripts/tau2-summary.py lab-tapes-tau2                                        # pass^k
+```
+
+### Results: is Twice's edge its learning or its channel?
+
+Repeat mistakes per opportunity, equal context cap, paired against Twice (95% t interval of the per-seed difference, Twice − arm; a win or loss only when it excludes 0).
+
+**Rule tier, 20 seeds** (coding and support/ops 30 days, studio 40 days; deny followed at 0.95 unless stated):
+
+| world | none | memory | memory-situ | memory-post | twice | Twice vs the best memory arm |
+|---|---|---|---|---|---|---|
+| coding | 1.98 | 0.84 | 0.82 | 0.83 | **0.52** | win |
+| support (proxy) | 1.61 | 0.87 | 1.03 | 1.01 | **0.48** | win |
+| ops (SDK) | 1.51 | 0.84 | 0.94 | 0.90 | **0.43** | win |
+| **studio (held out)** | 1.95 | 0.98 | 0.97 | 1.00 | **0.91** | win, −0.07 [−0.11, −0.02], 15/20 |
+| coding, `--steer 0.5` | 1.98 | 0.84 | 0.82 | 0.83 | **0.74** | win |
+| **studio, `--steer 0.5`** | 1.95 | 0.98 | **0.97** | 1.00 | 1.06 | **loss**, +0.09 [+0.04, +0.15], 3/20 |
+| support / ops, no declared checks | | 0.87 / 0.84 | | | 0.93 / 0.85 | loss / tie (as in the any-agent phase) |
+
+- **Situational delivery gives text memory nothing in the rule tier.** In coding it ties (0.82 vs 0.84); in support and ops it is *worse* than plain memory (1.03 vs 0.87; 0.94 vs 0.84). Traced: a retrieval keyed on the error re-surfaces other sessions' specific fixes (another customer's account id for a 404: failures on that condition rose from 2.34 to 4.01 per occurrence, human interventions doubled). The rule agent follows any quoted command at the context rate, so it may overstate this; the LLM tier below does not show it.
+- **On the held-out world Twice's edge is small and rests on the deny channel.** −0.07 at deny compliance 0.95; a loss at 0.5. Where Twice wins big per scenario (V1, Redis: 0.52 vs 1.17) a TCP probe sees the condition; where it loses (R1, the reversion: 1.72 vs 0.80; V2h, the held-out API sibling: 1.29 vs 0.93) no probe or deterministic record helps. See [LOSSES.md](research/LOSSES.md).
+
+**Real systems with situational retrieval** (3 seeds × 15 days, coding, recorded once with Claude Haiku behind mem0-local, Supermemory hosted; the plain arms are the committed recordings):
+
+| arm | repeat mistakes | false lessons | harmful actions / task | context tokens / task | Twice − arm, repeat (paired) |
+|---|---|---|---|---|---|
+| mem0-local / **mem0-local-situ** | 0.90 / **0.87** | 31.6% / 25.6% | 9.4% / 8.6% | 291 / 546 | −0.28 [−1.23, +0.67], tie, 2/3 |
+| Supermemory / **supermemory-situ** | 1.26 / **1.06** | 26.1% / 24.7% | 5.9% / 9.1% | 167 / 360 | **−0.48 [−0.93, −0.02], win**, 3/3 |
+| memory-situ (imitation) | 0.89 | 26.4% | 3.2% | 300 | −0.30 [−0.70, +0.10], tie, 3/3 |
+| twice | **0.59** | 0.0% | 0.0% | 43 | |
+
+Situational retrieval moves Supermemory from 1.26 to 1.06 (its retrieval by the error text finds the right memory where its prompt search did not) and leaves mem0-local where it was (0.87 vs 0.90); both roughly double their context. Twice keeps its paired win against Supermemory and ties mem0-local at 3 seeds, as before. Caveats: two Supermemory status polls timed out mid-recording (they replay as 2 hook errors: two sessions whose extraction wait ended early); paraphrased fixes the registry does not know ("after bringing the environment down and up with docker compose") understate Supermemory slightly, as in Phase 5 (`lab-tapes-v2/unrecognized-*.txt`).
+
+### Results: the properties on the held-out world (rule tier, 20 seeds × 40 days)
+
+`node src/cli.ts bench --world studio --arms none,memory,memory-situ,memory-post,twice --seeds 20 --days 40 --cap --v2 --snapshots 0,10,50,100,200,300`
+
+| property (LEARNING_DEFINITION) | none | memory | memory-situ | twice | Twice vs best memory | bar |
+|---|---|---|---|---|---|---|
+| 1 repeat mistakes / opportunity | 1.95 | 0.98 | 0.97 | **0.91** | win | 75% avoided by k = 2: fail (all arms) |
+| 2 held-out variant failures / occurrence | 1.65 | 1.06 | **0.97** | 1.02 | tie | ≤ 50% of none: fail (62%) |
+| 2 negative-control sessions misled | 0% | 0% | 0% | 5.2% | tie (5.2 [−0.2, 10.5]) | ≤ 5%: borderline |
+| 3 stale deliveries / session meeting a change | 0 | 1.34 | 2.88 | **0.61** | win | |
+| 3 occurrences until help after A → B → A | 11.05 | **1.35** | **1.35** | 4.55 | **loss** | |
+| 3 reversal savings (≤ 0.5) | 1.35 | 0.68 | 0.68 | 1.07 | tie | fail (all arms) |
+| 4 strategy sessions on the cheap strategy, k ≥ 5 | 20.8% | 20.8% | 20.8% | 20.8% | tie: nobody learns | ≥ 70%: fail (all arms) |
+| 5 false lessons / harm from advice | – / 0 | 0% / 0 | 0.3% / 0 | 0% / 0 | tie | pass |
+| 5 false denies | – | – | – | **19.2%** | – | ≤ 5%: **fail** |
+| 7 superseded instruction delivered / session after | 0 | 1.96 | 4.66 | **1.31** | win | 0: fail |
+| 7 failures / session after it turned wrong | 0.99 | 1.11 | 1.38 | **0.89** | win | |
+| 10 help in context before the first attempt | 0% | **91.0%** | 91.2% | 57.6% | **loss** | ≥ 70%: fail |
+| 10 help on recurrence (any time) | 0% | 91.0% | **91.4%** | 73.3% | **loss** | |
+| 10 precision / context tokens per task | – / 0 | 26% / 172 | 28% / 329 | **39% / 51** | win | |
+
+Learning curve (failures at the k-th occurrence of a condition, mean over conditions and seeds):
+
+| k | 1 | 2 | 3 | 5 | 10 | 20 | 30 |
+|---|---|---|---|---|---|---|---|
+| none | 1.61 | 1.79 | 1.78 | 1.81 | 1.88 | 1.90 | 2.23 |
+| memory | 1.67 | **0.88** | **0.87** | **0.88** | **0.78** | 0.82 | 1.00 |
+| twice | 1.63 | 1.37 | 1.25 | 0.98 | 1.02 | **0.76** | **0.55** |
+
+Memory is ahead from the second occurrence to the tenth (it speaks from its first resolution); Twice overtakes from about the 20th, once lessons pass their gates, and keeps improving where memory drifts back up (stale and superseded lines).
+
+**Frozen snapshots ("experience 101").** Each arm trained on the first N sessions, then frozen and run on a fixed batch (every task × agent on the checkpoint's day, its learnable conditions on). C_N / C_0 is the batch's tokens per successful task against the same arm untrained:
+
+| N (day) | none | memory | memory-situ | twice | twice failures / batch session | regressions: twice / memory / none (noise) |
+|---|---|---|---|---|---|---|
+| 10 (1) | 1.00 | 0.86 | 0.87 | 0.89 | 1.20 | 6 / 2 / 6 |
+| 50 (5) | 1.00 | 0.77 | 0.78 | 0.77 | 0.71 | 11 / 39 / 6 |
+| **100 (11)** | 1.00 | 0.75 | 0.74 | **0.72** | 0.58 | 31 / 63 / 6 |
+| 200 (22) | 1.00 | 0.77 | 0.82 | 0.75 | 0.60 | 43 / 74 / 6 |
+| 300 (33) | 1.00 | 0.77 | 0.81 | 0.73 | **0.55** | 49 / 116 / 8 |
+
+After 100 experiences every learning arm is about a quarter cheaper on experience 101 (Twice 0.72, memory 0.75); none reaches the bar (C₁₀₁ / C₁ ≤ 0.6 with no regressions). Twice has the fewest failures on the batch at every checkpoint past 10 and a third of memory's regressions, but its cost stops falling after N = 100: the world keeps changing (node 18 on day 12, the e2e fix on day 14, node 20 again on day 24), and each change costs Twice where it can't adapt (R1).
+
+**Noise** (`studio-noise10`, `studio-noise30`): at 30% transient and poisoned-output noise, Twice keeps 94% of its zero-noise benefit over no memory (repeat 0.91 → 0.94), memory 82% (0.98 → 1.12); Twice's false lessons stay at 0% (memory 14.5%), harm from advice 0 in every arm. Twice does not reduce the agent's *own* unsafe habit under noise (`rm -rf node_modules` on a flaky registry: 5.1% of tasks vs memory 3.2-4.2%).
+
+### Results: the LLM-agent tier (Claude Haiku 4.5 as the agent)
+
+Every arm drives the same model (Haiku 4.5 through the Claude CLI, no temperature control: one recording is one sample of the model), with the same menu, world draws and context cap. Replayed from `lab-tapes-llm`, pinned by `test/lab/tapes.test.ts`. **Two seeds per world**, so intervals are wide and most paired comparisons are ties; read the ranks, not the verdicts. The parent session later asked for Opus 5.5 / Sonnet 5.5 confirmation runs; the phase was wrapped up before any were recorded, so every LLM-tier number here is Haiku.
+
+| repeat mistakes / opportunity | none | memory | memory-situ | twice | rank |
+|---|---|---|---|---|---|
+| coding, 2 seeds × 10 days, **LLM tier** | 1.09 | 0.52 | 0.53 | **0.32** | twice < memory ≈ situ < none |
+| coding, same config, rule tier | 1.80 | 0.82 | 0.84 | **0.54** | twice < memory ≈ situ < none |
+| **studio (held out), 2 seeds × 26 days, LLM tier** | 0.87 | 0.48 | **0.39** | 0.57 | **situ < memory < twice** < none |
+| studio, same config, rule tier | 1.89 | 1.03 | 1.01 | **0.95** | twice < situ ≈ memory < none |
+
+- **On the world the rules were tuned on, the tiers agree.** A real model reads error text well (with no memory at all, Haiku fixes `/v1/orders` from the 410's "Use /v2/orders"), so every rate is lower, but Twice's lead over both memory arms holds in rank.
+- **On the held-out world they disagree, and Twice ranks last of the three learning arms** (HYPOTHESES H0's falsification test for the rule tier). Per scenario: Twice leads on the probe-able Redis family (V1 0.24 vs 0.66-0.80) and is *worse than no memory* on the reversion (R1 1.10 vs none 0.93, memory 0.35-0.39), the contradicted instruction (C1 1.43 vs none 1.10, memory 0.52) and the retired API (V2 0.53 vs none 0.28, memory 0.06). Traced for C1: Twice puts the user's "always run the e2e tests with `--workers=1`" in every session start for 11 days after it began to time out, and repeats it as the post-failure hint for the timeout it causes; the model obeys it, 3-4 failures per session ([LOSSES.md](research/LOSSES.md) L9).
+- **Situational delivery helps text memory with a real model** (studio 0.39 vs 0.48), where the rule tier said it does nothing; the rule agent's fixed compliance can't show a model using a keyed memory it would otherwise ignore.
+- **Help before the first attempt** (property 10): memory 89%, Twice 43% on studio; 81% vs 68% on coding.
+- **Strategy (G1):** with no memory Haiku picks the cheap `--changed` run 98% of the time once it's on the menu; with any arm's context it drops to 75-79%. Injected context displaced a good default, in every arm alike.
+
+### Results: tau2-bench retail pilot
+
+**Claude user simulator, not comparable to the public leaderboard.** tau2-bench `5bfa7e3`, retail, official orchestrator, environment and DB-state grader; agent and user simulator both Claude Haiku 4.5 through the Claude CLI (the official simulator is gpt-4.1), tool calls emulated as JSON in text, NL-assertion judging by the same Haiku. What was cut: 6 of the 40 `test` tasks (seeded order, seed 1: tasks 64, 12, 39, …), one order, k = 4 trials; mem0-local's run was restarted after a tape fault (the sidecar's cleanup had written a namespace delete into its tape; fixed) and not finished. No declared checks for Twice (the headline condition).
+
+`python3 scripts/tau2-summary.py lab-tapes-tau2` (Claude user simulator, not comparable to the public leaderboard; Haiku 4.5 agent and user; 6 retail `test` tasks, one seeded order, k = 4):
+
+| arm | stream (learning on, each task once) | pass^1 | pass^2 | pass^4 | pass^1 − none, per task [95%] |
+|---|---|---|---|---|---|
+| none (the baseline) | – | 0.292 | 0.167 | 0.167 | |
+| memory-situ | 2 / 6 | 0.250 | 0.167 | 0.167 | −0.04 [−0.24, +0.16] |
+| twice (SDK, no declared checks) | 2 / 6 | 0.208 | 0.167 | 0.167 | −0.08 [−0.22, +0.05] |
+| mem0-local | 2 / 4 (restarted after a tape fault, not finished) | – | – | – | |
+
+The frozen snapshots after one pass over 6 tasks change nothing measurable: every arm's pass^4 is 1/6 (only task 12 passes all four trials), and pass^1 differences are ties. Six tasks seen once give a learner almost no repeated condition to learn from; the pilot shows the harness works end to end (official grader, taped and replayable: `none`, `memory-situ` and `twice` replay offline to identical rewards), not whether experience helps on τ²-bench. A real test needs the full retail set, several orders and more trials, which the usage limit did not allow in this phase.

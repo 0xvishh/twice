@@ -125,7 +125,6 @@ createServer((req, res) => {
 }).listen(Number(values.port), '127.0.0.1', () =>
   console.log(`tau2 sidecar: arm ${name} on 127.0.0.1:${values.port}`),
 );
-process.on('SIGTERM', async () => {
-  await arm.close?.();
-  process.exit(0);
-});
+// Terminated (the run ended or crashed): no cleanup, so an interrupted recording can resume against
+// the same remote namespace (the arm clears it at its first event anyway).
+process.on('SIGTERM', () => process.exit(0));
