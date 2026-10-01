@@ -1,0 +1,37 @@
+{
+ "trials": [
+  {
+   "task": "production-planning",
+   "key": "eval1-t0-production-planning",
+   "reward": 0.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 236.5,
+   "error": "",
+   "tool_calls": 19,
+   "explore_before_edit": 12,
+   "edited": true,
+   "failures": [],
+   "tokens": 756761,
+   "output_tokens": 21944,
+   "cost_usd": 0.5702,
+   "turns": 20,
+   "stop": "success",
+   "api_ms": 174530,
+   "hook_chars": 0,
+   "result_error": ""
+  }
+ ],
+ "meta": {
+  "arm": "none",
+  "protocol": "RELAI arXiv 2607.14004",
+  "bench": "tb4",
+  "tasks": "terminal-bench/terminal-bench@4.0.0",
+  "model": "claude-sonnet-5-5",
+  "trials": 2,
+  "max_turns": 150,
+  "max_usd": 20.0,
+  "claude_code": "2.1.286 (Claude Code)",
+  "data": "/root/realbench-data/runs/tb4-ops-none-sonnet"
+ }
+}

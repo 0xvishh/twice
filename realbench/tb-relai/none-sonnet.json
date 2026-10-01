@@ -227,6 +227,52 @@
    "api_ms": 23004,
    "hook_chars": 0,
    "result_error": ""
+  },
+  {
+   "task": "torch-tensor-parallelism",
+   "key": "eval1-t0-torch-tensor-parallelism",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 166.1,
+   "error": "",
+   "tool_calls": 1,
+   "explore_before_edit": 0,
+   "edited": true,
+   "failures": [],
+   "tokens": 33750,
+   "output_tokens": 2206,
+   "cost_usd": 0.0501,
+   "turns": 2,
+   "stop": "success",
+   "api_ms": 13995,
+   "hook_chars": 0,
+   "result_error": ""
+  },
+  {
+   "task": "write-compressor",
+   "key": "eval1-t0-write-compressor",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 96.8,
+   "error": "",
+   "tool_calls": 9,
+   "explore_before_edit": 9,
+   "edited": false,
+   "failures": [
+    "Bash|cd /app;|cmp: EOF on - which is empty",
+    "Bash|which perl|<path>",
+    "Bash|cd /app;|cmp: EOF on - which is empty"
+   ],
+   "tokens": 182691,
+   "output_tokens": 6070,
+   "cost_usd": 0.1401,
+   "turns": 10,
+   "stop": "success",
+   "api_ms": 52819,
+   "hook_chars": 0,
+   "result_error": ""
   }
  ],
  "meta": {
