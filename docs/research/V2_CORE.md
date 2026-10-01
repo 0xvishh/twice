@@ -255,3 +255,15 @@ Each step is committed with tests (`pnpm check` green) before the next.
 ## Sources
 
 ExpeL https://arxiv.org/abs/2308.10144 · Agent Workflow Memory https://arxiv.org/abs/2409.07429 · Voyager https://arxiv.org/abs/2305.16291 · ACE https://arxiv.org/abs/2510.04618 · Dynamic Cheatsheet https://aclanthology.org/2026.eacl-long.333/ · Reflexion https://arxiv.org/abs/2303.11366 · RELAI: docs/research/COMPARISON.md · program slicing: Weiser, "Program Slicing", ICSE 1981 · anti-unification: Plotkin 1970, Reynolds 1970 · programming by demonstration: Cypher (ed.), *Watch What I Do*, MIT Press 1993.
+
+## 12. What building it taught (2026-10-01)
+
+Numbers are in docs/BENCHMARK.md, "The v2 core". The design held. The places it was wrong were all about real agents:
+- **The unit is a part of a shell call, not a call.** Real agents chain exploration and the run in one Bash call. §4's slice now works on parts, and a runner's outcome comes from its summary.
+- **Minimality and completeness need evidence both ways (§7.1).** A shorter playbook is evidenced only by sessions that skipped the longer one's extra steps. A pass is evidence only for a playbook that covers its own slice. Without this, real runs produced incomplete "verified" lines.
+- **A careful agent verifies advice before acting on it.** Context lines remove dead ends but not the reading, so text delivery tops out near 1.3-1.4× on tasks a frontier model already solves in about 5 calls. The levers that don't depend on trust are what §7.3-7.4 already propose:
+  - acting at the call (validate, a pre-filled command);
+  - answering an exploration with the fact it was looking for, observed live.
+
+  These are the next things to measure.
+- **The ceiling of §1 is real.** Sonnet 5.5 needs 3-5 calls on SWE-bench django and about 5 here, so 3-10× is only available on longer, rediscovery-heavy work. That is realbench's R1 track on real repos (scikit-learn's build, django's runner), and Terminal-Bench 4.0's operations tasks.

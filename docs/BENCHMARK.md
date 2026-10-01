@@ -926,3 +926,47 @@ Small, consistent repeat-mistake gains (7-8 of 10 seeds lower) that never clear 
 Dev seeds 101-110 × 30 days, via the proxy, no declared checks, paired against P3-11/P3-9b: **support 0.657 → 0.455, −0.202 [−0.237, −0.168], lower in 10/10 seeds**; false denies 4.5% → 1.5%; tokens per successful task −419 [−631, −207] (−5%); context tokens −24; human interventions 0.022 → 0.016. Ops: unchanged to the digit (its agents' own reads, `ops/status` and `flags/list`, answer the same text whatever the state: nothing to learn). Recorded seeds 1-3 × 15 with the Supermemory tapes, support, no declared checks: 0.730 → **0.533** vs Supermemory 1.089 (−0.56 [−0.79, −0.32], a win, 2.0×) and memory 0.837 (1.6×, a tie at 3 seeds); tokens per success a win against both; false lessons 0.2%, harm 0, false denies 2.9%.
 
 Evaluation seeds 1-20 × 30 days (support via the proxy, no declared checks, rule agent, equal compliance), paired: without → with learned checks, **0.663 → 0.469, −0.193 [−0.212, −0.174], lower in 20/20 seeds**; tokens per successful task 7843 → 7549 (−294 [−361, −226], 20/20); context tokens −14; false denies 2.2% → 2.4%; stale deliveries unchanged. Against the imitation memory arm: 0.469 vs 0.870 (1.85× fewer, paired win), tokens per success −20%, human interventions 0.020 vs 0.070 (3.4× fewer).
+
+## The v2 core: verified playbooks (docs/research/V2_CORE.md)
+
+The learning core rebuilt around playbooks: the minimal steps that reached a verified goal, compiled from trajectories by a backward causal slice, verified by every later session that ran them, delivered at context level (plus the v1 probe-gated validate). It runs behind `TWICE_CORE=v2` / `twice install --core v2`; v1 stays the default. Development numbers only; the scoreboard is realbench (`claude/twice-realbench`), where no v2 run exists yet.
+
+### Lab, held-out studio world (rule tier, 3 seeds × 20 days, `--cap --v2`, arm `twice-v2`)
+
+| property | none | memory + situational | v1 | **v2** |
+|---|---|---|---|---|
+| Repeat mistakes / opportunity ↓ | 1.82 | 1.03 | **0.86** | 1.09 [0.69, 1.48] |
+| Strategy sessions on the cheap strategy, k ≥ 5 ↑ (LOSSES T3) | 21.8% | 21.8% | 34.4% | **62.6%** |
+| Negative-control sessions misled ↓ (T2) | 0% | 0% | 2.3% | **0%** |
+| Help in context before the first attempt ↑ (L3) | 0% | **93.9%** | 61.0% | 71.7% |
+| Stale deliveries / session meeting a change ↓ | 0 | 2.65 | 1.00 | **0.71** |
+| False lessons / harm | – | 0 / 0 | 0 / 0 | 0 / 0 |
+| False denies ↓ | – | – | 3.6% | 4.8% |
+
+Three seeds, so intervals are wide. v2 learns the success-only strategy (T3) and never misleads a negative control (T2). It still makes more repeat mistakes than v1, which in this world rests on its record-validate deny (LOSSES L6). The first v2 run was much worse (1.42); the traces that took it to 1.09 found defects, not thresholds (a `curl …/health` probe taken as a variant fix, session-prefix work counted as waste, one goal denied three times by sibling cards). Each fix is in the commit log.
+
+### Real agents, minirepos (Claude Code headless, Sonnet; `scripts/minirepos.ts`)
+
+Three small real repos whose test setup has to be rediscovered (a generated module and a custom runner; a service stub on a port and a token; a `src/` layout and fixture data to unpack). The task is realbench's R1 ("run these test files with the project's own setup, write the counts"), 6 occurrences per repo. The repo is reset at one path each time, each occurrence gets a fresh Claude config, and only `$TWICE_HOME` carries over. Paired by (repo, occurrence), with bootstrap 95% intervals:
+
+| | none: calls / tokens per task | v2: calls / tokens | v2 − none, calls | none / v2 (calls, tokens) | success |
+|---|---|---|---|---|---|
+| documented repos (all k) | 5.0 / 125k | 4.3 / 113k | −0.7 [−1.1, −0.3] | 1.15×, 1.11× | 18/18 vs 18/18 |
+| undocumented repos (all k) | 5.9 / 143k | 4.5 / 115k | −1.4 [−1.9, −0.8] | 1.31×, 1.24× | 18/18 vs 17/18 |
+| undocumented, k ≥ 2 | | | −1.7 [−2.2, −1.1] | **1.38×, 1.30×** | |
+
+v2's one failure is at k = 1, before anything was learned or said. The `none` runs come from an earlier batch than the final v2 runs, with the same fixtures, prompts and model.
+
+**What the real agents showed that the lab could not:**
+- **Agents chain compound commands.** `cd …; cat CONTRIBUTING.md; python tools/build_grammar.py; python tools/runtests.py … | tail -30` is one call. A step is now a part of a shell call, a runner's outcome comes from its summary, and a pipe hides an exit code.
+- **Sonnet is already efficient.** About 5 calls per task here, against a floor of about 2 (run, write the result). On realbench's django streams it takes 3-5 calls per task.
+- **Agents check advice before acting on it.** With the playbook in context, Sonnet still reads the docs to confirm it ("the build step is also documented in CONTRIBUTING.md, so I'll run it"). A context line saves the dead ends, not the reading. That caps the gain from text at about 1.3-1.4× on these tasks.
+- **Fixed after the traces:**
+  - a harness bug: an inherited `CLAUDE_CODE_SESSION_ID` made every occurrence one session; those runs were discarded;
+  - incomplete playbooks credited by sessions that started a service another way;
+  - "tests ran" counted when every test errored on import.
+
+**Against the founder's targets:**
+- 3-10× fewer calls and tokens per success by the 5th occurrence: **not met** (1.2-1.4× here).
+- Equal or higher success: met.
+- False or harmful advice 0: met after the completeness fix. Before it, one incomplete relay line cost a failed call.
