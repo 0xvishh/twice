@@ -1,0 +1,296 @@
+// V2 core, compilation (docs/research/V2_CORE.md §4): goals, the episode that reached each one,
+// the backward causal slice of that episode, and playbooks (episodes grouped by structure, their
+// varying arguments turned into slots). Pure and deterministic.
+
+import { h } from '../experience/index.ts';
+import { TEST_RUNNER } from '../features.ts';
+import { SKIPS_CHECK } from '../learn/strategy.ts';
+import type { Step, Trace } from './trace.ts';
+
+/** A goal by kind: a check that verifies work (tests, build, lint, typecheck). Generic tool
+ * vocabulary, not per benchmark; any other call is a goal only once it failed and then passed. */
+const VERIFIER = /\b(?:test|tests|runtests|spec|check|lint|build|typecheck|tsc|compile|tox|nox)\b/;
+export const isVerifier = (goal: string): boolean => VERIFIER.test(goal) || TEST_RUNNER.test(goal);
+
+const API = /:\/\//;
+
+export type Trigger = 'start' | 'recover';
+
+export interface StepForm {
+  cmd: string;
+  cmdNorm: string;
+  /** goal identity + sorted flags: steps with the same key do the same thing. */
+  key: string;
+}
+
+/** One session's way to a goal (its first pass of it). */
+export interface Episode {
+  session: string;
+  workspace: string;
+  lts: string;
+  goal: string;
+  trigger: Trigger;
+  /** recover: the last failure's signature and the numbers of its error line. */
+  sig: string | null;
+  nums: string[];
+  /** The causal slice, in order, ending with the goal in its passing form. */
+  steps: StepForm[];
+  /** Read-only calls whose output fed the slice (what the agent explored for). */
+  sources: string[];
+  /** Calls and failures from the window's start to the goal; time to the goal (ms). */
+  calls: number;
+  fails: number;
+  ms: number;
+  words: string[];
+  /** Twice objects delivered in the session before the goal passed (live), or held out. */
+  delivered: string[];
+  heldOut: string[];
+}
+
+/** A goal attempted in a session: did it pass, and which step forms ran before its last try. */
+export interface Attempt {
+  session: string;
+  workspace: string;
+  lts: string;
+  goal: string;
+  ok: boolean;
+  /** Keys of the passing (or last) form and of every ok, mutating step before it. */
+  ran: Set<string>;
+  sig: string | null;
+  nums: string[];
+  calls: number;
+  ms: number;
+  delivered: string[];
+  heldOut: string[];
+}
+
+const ms = (lts: string) => {
+  const t = Date.parse(lts);
+  return Number.isFinite(t) ? t : 0;
+};
+
+export const keyOf = (s: Pick<Step, 'goal' | 'cmdNorm'>): string => {
+  const flags = s.cmdNorm
+    .split(/\s+/)
+    .filter((t) => /^--?[a-zA-Z]/.test(t))
+    .map((t) => t.replace(/=.*$/, '='))
+    .sort();
+  return [s.goal, ...new Set(flags)].join(' ');
+};
+const form = (s: Step): StepForm => ({ cmd: s.cmd, cmdNorm: s.cmdNorm, key: keyOf(s) });
+export const sigOf = (s: Pick<Step, 'causeClass' | 'causeDetail' | 'errNorm'>): string =>
+  [s.causeClass ?? '', s.causeDetail ?? '', s.errNorm ?? ''].join('|');
+
+/** A step that can be part of a playbook: it did something, safely, and it worked. Code edits are
+ * the task's own work, never a procedure (V2_CORE §4.2). */
+const usable = (s: Step) => s.outcome === 'ok' && !s.readOnly && !s.edit && !safetyBar(s);
+/** Never in a playbook: unsafe, or a flag that turns a check off (cheap because it does less). */
+const safetyBar = (s: Step) => s.unsafe || s.cmdNorm.split(/\s+/).some((t) => SKIPS_CHECK.test(t));
+
+/**
+ * The backward slice (V2_CORE §4.2) of window [from, to] where `to` passed. Kept: a mutating step
+ * after a failure of the goal (repair), or one whose effect or output a kept step used (a file it
+ * wrote that a kept step runs or names; a token that first appeared in its output). Read-only
+ * steps are never kept (their answer is already in the later step's text); those that fed a kept
+ * step are the episode's sources.
+ */
+export function slice(
+  steps: Step[],
+  from: number,
+  to: number,
+  target = (steps[to] as Step).goal,
+): { kept: Step[]; sources: Step[] } {
+  const goal = steps[to] as Step;
+  const seenBefore = (i: number): Set<string> => {
+    const s = new Set<string>();
+    for (let j = 0; j < i; j++) for (const t of (steps[j] as Step).flowIn) s.add(t);
+    return s;
+  };
+  let firstFail = -1;
+  for (let i = from; i < to; i++) {
+    const s = steps[i] as Step;
+    if (s.goal === target && s.outcome === 'fail') {
+      firstFail = i;
+      break;
+    }
+  }
+  const kept: Step[] = [goal];
+  const sources: Step[] = [];
+  const uses = new Set<string>([...goal.flowIn, ...goal.runs]);
+  for (let i = to - 1; i >= from; i--) {
+    const s = steps[i] as Step;
+    if (s.goal === target || s.goal === goal.goal || safetyBar(s)) continue;
+    const prior = seenBefore(i);
+    const fed =
+      s.writes.some((w) => uses.has(w)) || s.flowOut.some((t) => uses.has(t) && !prior.has(t));
+    if (s.readOnly) {
+      if (fed && s.outcome === 'ok') sources.unshift(s);
+      continue;
+    }
+    if (!usable(s)) continue;
+    if ((firstFail >= 0 && i > firstFail) || fed) {
+      kept.unshift(s);
+      for (const t of [...s.flowIn, ...s.runs]) uses.add(t);
+    }
+  }
+  return { kept, sources };
+}
+
+/** Episodes and attempts of every goal of every trace. */
+export function episodesOf(traces: Trace[]): { episodes: Episode[]; attempts: Attempt[] } {
+  const episodes: Episode[] = [];
+  const attempts: Attempt[] = [];
+  for (const t of traces) {
+    const { steps } = t;
+    const done = new Set<string>();
+    const failedGoals = new Set<string>();
+    for (const s of steps) if (s.outcome === 'fail') failedGoals.add(s.goal);
+    const before = (lts: string, live: boolean) =>
+      t.deliveries
+        .filter((d) => d.lts <= lts && (live ? d.mode === 'live' : d.mode === 'holdout'))
+        .map((d) => d.objectId);
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i] as Step;
+      if (done.has(s.goal) || s.edit) continue;
+      // a read is a goal only as a failing API call (`curl …/v1/x` -> 410); a failing `cat` is
+      // exploration
+      if (s.readOnly && !(failedGoals.has(s.goal) && (s.toolClass === 'mcp' || API.test(s.goal)))) {
+        continue;
+      }
+      if (!isVerifier(s.goal) && !failedGoals.has(s.goal)) continue;
+      // the goal's first pass in the session; else a variant of it (same action, another form)
+      // that passed after its last failure; else (never passed) its last attempt
+      const last = steps.findLastIndex((x) => x.goal === s.goal);
+      let okAt = steps.findIndex((x, j) => j >= i && x.goal === s.goal && x.outcome === 'ok');
+      if (okAt < 0 && (steps[last] as Step).outcome === 'fail') {
+        okAt = steps.findIndex(
+          (x, j) => j > last && x.actionKey === s.actionKey && x.outcome === 'ok' && !x.edit,
+        );
+      }
+      const end = okAt >= 0 ? okAt : last;
+      done.add(s.goal);
+      done.add((steps[end] as Step).goal);
+      const g = steps[end] as Step;
+      let lastFail: Step | undefined;
+      for (let j = end - 1; j >= 0; j--) {
+        const x = steps[j] as Step;
+        if (x.goal === s.goal && x.outcome === 'fail') {
+          lastFail = x;
+          break;
+        }
+      }
+      const ran = new Set<string>([keyOf(g)]);
+      for (let j = 0; j < end; j++) if (usable(steps[j] as Step)) ran.add(keyOf(steps[j] as Step));
+      const first = steps[0] as Step;
+      attempts.push({
+        session: t.session,
+        workspace: t.workspace,
+        lts: g.lts,
+        goal: s.goal,
+        ok: okAt >= 0,
+        ran,
+        sig: lastFail ? sigOf(lastFail) : null,
+        nums: lastFail?.errNums ?? [],
+        calls: end + 1,
+        ms: ms(g.end) - ms(first.lts),
+        delivered: before(g.lts, true),
+        heldOut: before(g.lts, false),
+      });
+      if (okAt < 0 || safetyBar(g)) continue;
+      const make = (trigger: Trigger, from: number): Episode => {
+        const { kept, sources } = slice(steps, from, end, s.goal);
+        const start = steps[from] as Step;
+        return {
+          session: t.session,
+          workspace: t.workspace,
+          lts: g.lts,
+          goal: s.goal,
+          trigger,
+          sig: trigger === 'recover' && lastFail ? sigOf(lastFail) : null,
+          nums: trigger === 'recover' && lastFail ? lastFail.errNums : [],
+          steps: kept.map(form),
+          sources: sources.map((x) => x.cmdNorm),
+          calls: end - from + 1,
+          fails: steps.slice(from, end).filter((x) => x.outcome === 'fail').length,
+          ms: ms(g.end) - ms(start.lts),
+          words: t.words,
+          delivered: before(g.lts, true),
+          heldOut: before(g.lts, false),
+        };
+      };
+      episodes.push(make('start', 0));
+      if (lastFail) {
+        const firstFail = steps.findIndex((x) => x.goal === s.goal && x.outcome === 'fail');
+        episodes.push(make('recover', firstFail));
+      }
+    }
+  }
+  return { episodes, attempts };
+}
+
+export interface Playbook {
+  id: string;
+  workspace: string;
+  goal: string;
+  trigger: Trigger;
+  sig: string | null;
+  /** The error numbers of the most recent supporting episode (its regime). */
+  nums: string[];
+  /** Rendered steps: literal where every episode agreed, `<arg>` where they varied. */
+  steps: StepForm[];
+  sources: string[];
+  words: string[];
+  /** Supporting episodes, oldest first. */
+  episodes: Episode[];
+}
+
+const median = (xs: number[]): number => {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
+};
+
+export { median };
+
+/** Anti-unification of one step's commands (V2_CORE §4.3): equal-length token lists keep the
+ * tokens all agree on and slot the rest; otherwise the most recent command stands. */
+function unify(cmds: string[]): string {
+  const toks = cmds.map((c) => c.split(/\s+/).filter(Boolean));
+  const last = toks.at(-1) ?? [];
+  if (toks.some((t) => t.length !== last.length)) return cmds.at(-1) ?? '';
+  return last.map((tok, i) => (toks.every((t) => t[i] === tok) ? tok : '<arg>')).join(' ');
+}
+
+/** Playbooks: episodes grouped by (workspace, goal, trigger, signature, step keys). */
+export function playbooksOf(episodes: Episode[]): Playbook[] {
+  const groups = new Map<string, Episode[]>();
+  for (const e of episodes) {
+    const k = JSON.stringify([e.workspace, e.goal, e.trigger, e.sig, e.steps.map((s) => s.key)]);
+    const g = groups.get(k) ?? [];
+    if (!g.length) groups.set(k, g);
+    g.push(e);
+  }
+  const out: Playbook[] = [];
+  for (const [k, eps] of groups) {
+    eps.sort((a, b) => (a.lts < b.lts ? -1 : a.lts > b.lts ? 1 : a.session < b.session ? -1 : 1));
+    const latest = eps.at(-1) as Episode;
+    const steps = latest.steps.map((s, i) => ({
+      ...s,
+      cmd: unify(eps.map((e) => (e.steps[i] as StepForm).cmd)),
+    }));
+    out.push({
+      id: h('pb-', ...JSON.parse(k)),
+      workspace: latest.workspace,
+      goal: latest.goal,
+      trigger: latest.trigger,
+      sig: latest.sig,
+      nums: latest.nums,
+      steps,
+      sources: [...new Set(eps.flatMap((e) => e.sources))].sort(),
+      words: [...new Set(eps.flatMap((e) => e.words))].sort(),
+      episodes: eps,
+    });
+  }
+  return out.sort((a, b) => (a.id < b.id ? -1 : 1));
+}

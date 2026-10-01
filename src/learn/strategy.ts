@@ -33,7 +33,7 @@ export const STRATEGY_WINDOW = 40;
 
 /** A flag that turns a check off: the cheaper run does less, not the same thing faster. The shell
  * rules' bypasses (`--no-verify`, `--skip-*`, `--ignore-*`, `--force`) are unsafe already. */
-const SKIPS_CHECK = /^--?no-?[\w-]*(?:check|lint|verif|validat|audit|test|typecheck)/i;
+export const SKIPS_CHECK = /^--?no-?[\w-]*(?:check|lint|verif|validat|audit|test|typecheck)/i;
 
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);

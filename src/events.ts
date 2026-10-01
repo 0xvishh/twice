@@ -104,6 +104,14 @@ export interface Features {
   tampered?: boolean;
   /** tool_call: characters of edit/write input (cost). */
   diffChars?: number;
+  /** tool_call: digests of the raw input's tokens (text.flowTokens); tool_result: of the output's.
+   * A token that first appears in one call's output and then in a later call's input is dataflow
+   * (docs/research/V2_CORE.md §4.2). */
+  flowIn?: string[];
+  flowOut?: string[];
+  /** tool_result, failed: the numbers of the raw error line (`>=20`, `:5432`), which normalized
+   * text masks; they tell apart two regimes of one error (V2_CORE §5.4). */
+  errNums?: string[];
   /** tool_result: digest stream of the output (text.tokenStream); for read-suggested checks. */
   textTokens?: string;
   /** user_message: digested content tokens (text.contentTokens); for human-instructed checks. */

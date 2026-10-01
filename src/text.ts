@@ -177,6 +177,23 @@ export function cleanTokens(s: string): string[] {
     .filter(Boolean);
 }
 
+const FLOW_SPLIT = /[\s=:,;'"`()[\]{}<>|&]+/;
+/** Raw tokens of a command or an output for dataflow (V2_CORE §4.2): split on shell and
+ * assignment punctuation, `./` and edge dots stripped, a path's basename added, digested. Not
+ * normalized: the path or flag one call printed is what a later call types. */
+export function flowTokens(text: string, max: number): string[] {
+  const out = new Set<string>();
+  for (const raw of redactSecrets(text).split(FLOW_SPLIT)) {
+    const t = raw.replace(/^\.\//, '').replace(/^[.]+|[.]+$/g, '');
+    if (t.length < 3 || t.length > 200) continue;
+    out.add(digest(t));
+    const base = t.includes('/') ? (t.split('/').pop() ?? '') : '';
+    if (base.length >= 3) out.add(digest(base));
+    if (out.size >= max) break;
+  }
+  return [...out];
+}
+
 export const STREAM_DIGEST = 6;
 const MAX_STREAM_CHARS = 256 * 1024;
 

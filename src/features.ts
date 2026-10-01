@@ -18,6 +18,7 @@ import {
   contentTokens,
   digest,
   errorLine,
+  flowTokens,
   normalize,
   redactSecrets,
   tokenStream,
@@ -89,6 +90,8 @@ function touchesTwice(s: string): boolean {
 
 const PRIMARY = ['file_path', 'notebook_path', 'path', 'url', 'pattern', 'query'];
 const MAX_TOKENS = 60;
+const FLOW_IN = 60;
+const FLOW_OUT = 400;
 const HASH = 12;
 
 /** Digested content tokens (text.contentTokens), deduped and capped: comparable, not readable. */
@@ -163,6 +166,7 @@ export function callFeatures(tool: string, input: Record<string, unknown>): Feat
       inputHash: digest(cmd, HASH),
       // Normalized first: path segments (/home/dev/app) are never instructed words.
       inputTokens: tokenDigests(normalize(cmd, Number.POSITIVE_INFINITY)),
+      flowIn: flowTokens(cmd, FLOW_IN),
     };
     // Tampering means writing there; reading transcripts (find, cat, node -e) is not.
     // So is feeding Twice's hook by hand (a forged prompt or outcome) or uninstalling it.
@@ -193,6 +197,7 @@ export function callFeatures(tool: string, input: Record<string, unknown>): Feat
     f.inputHash = digest(primary, HASH);
     f.targetHash = digest(basename(primary), HASH);
     f.inputTokens = tokenDigests(primary);
+    f.flowIn = flowTokens(primary, FLOW_IN);
     if (toolClass === 'write') f.writes = digests([basename(primary)]);
     if ((toolClass === 'write' || toolClass === 'edit') && touchesTwice(primary)) f.tampered = true;
   }
@@ -434,7 +439,10 @@ export function resultFeatures(
   const exit = /^Exit code (\d+)/m.exec(redacted);
   if (exit) f.exitCode = Number(exit[1]);
   if (outcome === 'fail' || outcome === 'denied') {
-    f.errNorm = normalize(errorLine(redacted), 200);
+    const line = errorLine(redacted);
+    f.errNorm = normalize(line, 200);
+    const nums = line.match(/\d+(?:\.\d+)*/g);
+    if (nums) f.errNums = nums.slice(0, 6);
     Object.assign(f, causeOf(redacted, outcome, call?.toolClass));
     if (call?.toolClass === 'shell' && TEST_RUNNER.test(call.cmdNorm ?? '')) {
       f.testFailed = TEST_FAILED.test(redacted);
@@ -443,6 +451,8 @@ export function resultFeatures(
   if (outcome !== 'censored') {
     const stream = tokenStream(redacted);
     if (stream) f.textTokens = stream;
+    const flow = flowTokens(redacted, FLOW_OUT);
+    if (flow.length) f.flowOut = flow;
   }
   return f;
 }
