@@ -468,17 +468,17 @@ def cmd_run(o):
             log(f"{name} [{pos + 1}/{len(ids)}] {iid}")
             rec = run_task(arm, insts[iid], pos, o, run_dir)
             log(f"  resolved={rec['resolved']} calls={rec['tool_calls']} ${rec['cost_usd']} {rec['wall_s']}s {rec['error'][:200]}")
+            if limited(rec):  # not a result: the task is retried by --resume
+                sys.exit(f"stopped on a usage limit ({rec['result_error'] or rec['error']}): rerun with --resume once it resets")
             state["tasks"].append(rec)
             out.write_text(json.dumps(state, indent=1) + "\n")
-            if limited(rec):
-                sys.exit("stopped on a usage or rate limit: rerun with --resume once it resets")
     finally:
         arm.close()
 
 
 def limited(rec):
     text = (rec.get("error", "") + rec.get("result_error", "")).lower()
-    return any(w in text for w in ("usage limit", "rate limit", "limit reached", "credit balance"))
+    return any(w in text for w in ("usage limit", "session limit", "rate limit", "limit reached", "credit balance"))
 
 
 # --- Terminal-Bench 2.0, RELAI's continual protocol -------------------------------------------------
@@ -571,11 +571,11 @@ def cmd_tb(o):
                      "claude_code": sh("claude", "--version").stdout.strip(), "data": str(run_dir)}
 
     def save(rec):
+        if limited(rec):  # not a result: the same command retries it
+            raise SystemExit(f"stopped on a usage limit ({rec.get('result_error') or rec['error']}): rerun once it resets")
         state["trials"].append(rec)
         out.write_text(json.dumps(state, indent=1) + "\n")
         log(f"  {rec['key']}: reward={rec['reward']} calls={rec.get('tool_calls')} ${rec.get('cost_usd')} {rec['wall_s']}s {rec['error'][:120]}")
-        if limited(rec):
-            raise SystemExit("stopped on a usage or rate limit: rerun the same command once it resets")
 
     def learn(phase, tasks):
         for i, t in enumerate(tasks):
