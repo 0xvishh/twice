@@ -199,6 +199,13 @@ Nothing about the SWE-bench issue itself is shown.
 
 **What would count as learning:** success rate not lower than `none`, and cost per success at occurrences 9-12 below `none`'s, with the paired interval excluding 0.
 
+**Amendment 2026-10-01, before any R1 run: packaged as Harbor tasks and scored with RELAI's protocol.** TB2 and SWE-bench leave a learner almost nothing to fix (the no-memory arm passes 17 of TB2's 22 RELAI tasks every time, and shares no failure cause across phases), so a gain can only be measured where the same chore recurs. To make that measurement acceptable to someone who didn't build it, the track now follows RELAI exactly in method and Terminal-Bench in format:
+- **Format:** each occurrence is a Harbor task (`task.toml`, `instruction.md`, `tests/` with a deterministic checker on the exact counts, and no source changed). `python3 scripts/realbench.py r1-pack --stream <s>` writes them, and `harbor run -p <dir>` runs any one with any agent. The expected counts are SWE-bench's own test command and log parser, run twice; the tests directory reaches the container only at grading.
+- **Protocol:** the occurrences, minus any dropped as flaky, split in half in filing order: T1 is the first half and T2 the second. An arm learns on T1 (one pass, store carried over), is frozen and evaluated on T1∪T2, then learns on T2, is frozen and evaluated again. Reported as RELAI does: Phase-1, Transfer, Final, lifelong average (their mean), with `--trials 2` per task per evaluation. Arms that learn nothing are evaluated once.
+- **Command:** `python3 scripts/realbench.py tb --bench r1-swe-django --arm <arm>`.
+- **Why it is not rigged toward any arm:** the tasks, prompt, checker and budgets are identical for every arm, and nothing in them is Twice-specific. The chore and its environment come from public SWE-bench images, and the only thing that varies is the commit and the test files.
+- **Sanity check first:** the `none` arm must be in a plausible range before any learning arm is read. If `none` already passes every occurrence at a similar cost, the track has no headroom and I will say so rather than run the other arms.
+
 ## Results
 
 ### `swe-django` (Sonnet 5.5, chronological order, 5 arms run concurrently)
