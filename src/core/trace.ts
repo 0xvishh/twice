@@ -57,6 +57,8 @@ export interface Trace {
   /** Weighted tokens of the session (max per message id). */
   tokens: number;
   deliveries: Delivery[];
+  /** A call wrote under the transcripts or $TWICE_HOME (THREAT_MODEL): never learned from. */
+  tampered: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -84,7 +86,7 @@ export function goalOf(toolClass: string, actionKey: string, cmdNorm: string): s
   return [prog, ...head].join(' ');
 }
 
-function readOnlyOf(toolClass: string, tool: string, cmd: string): boolean {
+export function readOnlyOf(toolClass: string, tool: string, cmd: string): boolean {
   if (toolClass === 'read' || toolClass === 'search' || toolClass === 'fetch') return true;
   if (toolClass === 'shell') return shellKind(cmd) !== 'mutating';
   if (toolClass === 'mcp') return READS.test(tool.replace(/^mcp__.+?__/, ''));
@@ -92,7 +94,7 @@ function readOnlyOf(toolClass: string, tool: string, cmd: string): boolean {
 }
 
 /** The input as an agent would type it again: a shell command, or tool + JSON arguments. */
-function rendered(tool: string, toolClass: string, input: unknown): string {
+export function rendered(tool: string, toolClass: string, input: unknown): string {
   if (!isObj(input)) return tool;
   if (toolClass === 'shell') return redactSecrets(String(input.command ?? ''));
   return redactSecrets(`${tool} ${JSON.stringify(input)}`).slice(0, 400);
@@ -124,6 +126,7 @@ export function tracesOf(events: Event[]): Trace[] {
     const deliveries: Delivery[] = [];
     let workspace = '';
     let runtime = '';
+    let tampered = false;
     for (const e of list) {
       workspace ||= e.workspace ?? '';
       runtime ||= e.runtime;
@@ -147,6 +150,7 @@ export function tracesOf(events: Event[]): Trace[] {
       } else if (e.kind === 'tool_call') {
         const toolClass = str(f.toolClass);
         const actionKey = str(f.actionKey);
+        if (f.tampered === true) tampered = true;
         if (!toolClass || !actionKey) continue;
         const native = e.id.lastIndexOf(':call:');
         const r =
@@ -195,6 +199,7 @@ export function tracesOf(events: Event[]): Trace[] {
       steps,
       tokens,
       deliveries,
+      tampered,
     });
   }
   return out.sort((a, b) =>

@@ -3,6 +3,7 @@
 // can be dropped and re-derived from the ledger; incremental derivation must equal a fresh rebuild.
 
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { coreOf, storeCards } from '../core/deliver.ts';
 import type { Kind } from '../events.ts';
 import { deriveSession, type Experience } from '../experience/index.ts';
 import { derive, dropLearn, fold, LEARN_SCHEMA, learnDump } from '../learn/index.ts';
@@ -197,7 +198,11 @@ export function deriveIncremental(ledger: Ledger): number {
     if (covers(cursor.get(LEARN_CURSOR), now)) return undefined;
     return { now, out: derive(db) };
   });
-  if (!x) return dirty;
+  if (!x) {
+    const none = !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'core_cards'").get();
+    if (none) deriveCards(ledger);
+    return dirty;
+  }
   transaction(db, () => {
     if (covers(cursor.get(LEARN_CURSOR), x.now)) return; // another derivation got as far
     fold(db, x.out);
@@ -206,7 +211,23 @@ export function deriveIncremental(ledger: Ledger): number {
        ON CONFLICT(session_id) DO UPDATE SET seq = excluded.seq, purged = excluded.purged`,
     ).run(LEARN_CURSOR, x.now?.seq ?? 0, x.now?.purged ?? 0);
   });
+  deriveCards(ledger);
   return dirty;
+}
+
+/** The v2 core's playbook cards, from the whole ledger (V2_CORE §10; only when v2 speaks).
+ * ponytail: O(ledger) per derivation, as the v1 fold is. */
+function deriveCards(ledger: Ledger): void {
+  if (coreOf() !== 'v2') return;
+  const { db } = ledger;
+  const [events, policies] = snapshot(db, () => [
+    ledger.allSessions().flatMap((sid) => ledger.sessionEvents(sid)),
+    db
+      .prepare("SELECT id, workspace, text FROM policies WHERE state = 'active' ORDER BY id")
+      .all()
+      .map((r) => ({ id: String(r.id), workspace: String(r.workspace), text: String(r.text) })),
+  ]);
+  storeCards(db, events, policies);
 }
 
 type Mark = Record<string, SQLInputValue> | undefined;

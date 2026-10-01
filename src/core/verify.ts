@@ -23,11 +23,15 @@ export interface Verdict {
   /** Calls and time to the goal when followed (treated trials; else the supporting episodes). */
   calls: number;
   ms: number;
-  /** The same, in this workspace's untreated passes of the goal (what the playbook replaces). */
+  /** The mean of the same in this workspace's untreated passes of the goal (what the playbook
+   * replaces): the expected work, so a failure that costs five calls in a fifth of sessions counts.
+   * Time: only the passes that went another way. */
   baseCalls: number;
   baseMs: number;
   /** Independent passing sessions. */
   support: number;
+  /** Calls the sessions that found it spent beyond its steps (mean): what following it skips. */
+  deadEnds: number;
 }
 
 /** Two followed failures in a row, with no pass since: the playbook stops speaking. */
@@ -35,6 +39,7 @@ export const DEGRADE_FAILS = 2;
 /** Passing sessions before a playbook may act before the call (short-circuit, deny). */
 export const VERIFIED_SUPPORT = 2;
 
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const sameNums = (a: string[], b: string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -78,10 +83,12 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
     const own = treated.length ? treated : p.episodes;
     // untreated: passes of this goal where no playbook of it was delivered
     const untreated = mine.filter((a) => a.ok && !a.delivered.some((d) => d.startsWith('pb-')));
+    // time is compared with the other ways agents reached the goal (a strategy, LOSSES T3)
+    const others = untreated.filter((a) => !followed(a));
     const episodeCost = (k: 'calls' | 'ms') =>
       p.trigger === 'recover'
-        ? median(p.episodes.filter((e) => !e.delivered.length).map((e) => e[k]))
-        : median(untreated.map((a) => a[k]));
+        ? mean(p.episodes.filter((e) => !e.delivered.length).map((e) => e[k]))
+        : mean((k === 'ms' ? others : untreated).map((a) => a[k]));
     return {
       playbook: p,
       state,
@@ -91,10 +98,14 @@ export function verify(playbooks: Playbook[], attempts: Attempt[]): Verdict[] {
       baseCalls: episodeCost('calls'),
       baseMs: episodeCost('ms'),
       support: okSessions.size,
+      deadEnds: mean(p.episodes.map((e) => e.calls)) - p.steps.length,
     };
   });
 }
 
-/** It saves work: fewer calls than agents take alone, or under half their time for as many. */
+/** It saves work: it skips dead ends and takes fewer calls than agents take alone, or as few
+ * calls in under half their time. A playbook that is just what agents already do says nothing
+ * (LOSSES L14: context displacing a good default). */
 export const saves = (v: Verdict): boolean =>
-  v.baseCalls > v.calls || (v.baseCalls === v.calls && v.baseMs > 0 && v.ms <= v.baseMs / 2);
+  (v.deadEnds > 0 && v.baseCalls > v.calls) ||
+  (v.calls <= v.baseCalls && v.baseMs > 0 && v.ms <= v.baseMs / 2);

@@ -21,6 +21,18 @@ import {
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { workspaceOf } from '../adapters/claude-code.ts';
+import { sigOf, stepOf } from '../core/compile.ts';
+import {
+  type Card,
+  cardLine,
+  coreOf,
+  heldOut,
+  indexCards,
+  intentCards,
+  preActionCards,
+  readCards,
+  recoverCards,
+} from '../core/deliver.ts';
 import { type Event, FEAT_VER, type Features, type Runtime } from '../events.ts';
 import { h, type ResolutionStep } from '../experience/index.ts';
 import {
@@ -245,6 +257,7 @@ export function decide(db: DatabaseSync, hookInput: unknown, opts: DecideOptions
 }
 
 function handle(c: Ctx, event: string): HookOutput | undefined {
+  if (coreOf() === 'v2') return handleV2(c, event);
   switch (event) {
     case 'SessionStart':
       return sessionStart(c);
@@ -307,6 +320,105 @@ function intervention(
     featVer: FEAT_VER,
     payload,
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The v2 core (docs/research/V2_CORE.md §6): playbooks instead of lessons, at context level only.
+// User policies and facts are the user's own words and speak as in v1, unless outcomes refuted a
+// policy (LOSSES L9): then it is withheld and the user is asked once.
+
+function handleV2(c: Ctx, event: string): HookOutput | undefined {
+  const { cards, refutedPolicies } = readCards(c.db, c.ws);
+  const said = new Set(
+    c.db
+      .prepare("SELECT payload FROM events WHERE session_id = ? AND kind = 'intervention'")
+      .all(c.sid)
+      .map((r) => str((JSON.parse(str(r.payload)) as Json).objectId)),
+  );
+  const ref = `${event}-${hex(c.now, str(c.input.tool_use_id)).slice(0, 12)}`;
+  const say = (at: string, items: { id: string; line: string; held?: boolean }[]): string[] => {
+    const lines: string[] = [];
+    for (const it of items) {
+      if (said.has(it.id)) continue;
+      said.add(it.id);
+      const mode = it.held ? 'holdout' : 'live';
+      intervention(c, event, ref, it.id, { level: 'context', at, mode, message: it.line });
+      if (mode === 'live') lines.push(it.line);
+    }
+    return lines;
+  };
+  const playbooks = (xs: Card[]) =>
+    xs.map((x) => ({ id: x.id, line: cardLine(x), held: heldOut(c.sid, x.id) }));
+  switch (event) {
+    case 'SessionStart': {
+      const { policies, facts } = activePoliciesAndFacts(c.db, c.ws);
+      const refuted = new Map(refutedPolicies.map((p) => [p.id, p]));
+      const asked = c.db.prepare("SELECT 1 FROM spool WHERE kind = 'asked' AND key = ? LIMIT 1");
+      const own: Item[] = [];
+      for (const p of policies) {
+        const r = refuted.get(p.id);
+        if (!r) continue;
+        if (asked.get(p.id)) continue;
+        spool(c, 'asked', p.id);
+        own.push({
+          id: `${p.id}:asked`,
+          match: p.text,
+          line: clip(
+            `[twice:${p.id}] You told me "${p.text}"; following it failed in the last ${r.fails} sessions, so I am not repeating it. Keep it? (twice approve ${p.id} / twice off ${p.id})`,
+            LINE_CHARS,
+          ),
+        });
+      }
+      const ok = policies.filter((p) => !refuted.has(p.id));
+      for (const it of known(c, ok, facts)) if (!it.lesson) own.push(it);
+      const { shown, total } = indexCards(cards);
+      const lines = say('session_start', [...pack(own, BRIEF_CHARS), ...playbooks(shown)]);
+      if (total > shown.length && lines.length) {
+        lines.push(
+          `[twice:index] Showing ${shown.length} of ${total} playbooks for this workspace.`,
+        );
+      }
+      return context('SessionStart', lines);
+    }
+    case 'UserPromptSubmit': {
+      const text = str(c.input.prompt);
+      if (!text.trim()) return undefined;
+      const pid = `prompt-${hex(text, c.now).slice(0, 12)}`;
+      const lines = notePrompt(c, text, pid, activePoliciesAndFacts(c.db, c.ws).policies);
+      const words = (messageFeatures(text).userTokens ?? []) as string[];
+      lines.push(...say('prompt', playbooks(intentCards(cards, words))));
+      return context('UserPromptSubmit', lines);
+    }
+    case 'PreToolUse': {
+      const call = callOf(c);
+      if (!call) return undefined;
+      const s = stepOf(call.tool, call.features, call.toolInput);
+      return context('PreToolUse', say('pre_action', playbooks(preActionCards(cards, s))));
+    }
+    case 'PostToolUseFailure': {
+      if (c.input.is_interrupt === true) return undefined;
+      const call = callOf(c);
+      if (!call) return undefined;
+      const f = resultFeatures(call.features, str(c.input.error), true, str(c.input.cwd));
+      if (f.outcome !== 'fail') return undefined;
+      const s = stepOf(call.tool, call.features, call.toolInput);
+      const failure = {
+        goal: s.goal,
+        sig: sigOf({
+          causeClass: f.causeClass ?? null,
+          causeDetail: f.causeDetail ?? null,
+          errNorm: f.errNorm ?? null,
+        }),
+        nums: f.errNums ?? [],
+      };
+      return context(
+        'PostToolUseFailure',
+        say('post_failure', playbooks(recoverCards(cards, failure))),
+      );
+    }
+    default:
+      return undefined;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -813,10 +925,8 @@ function sessionStart(c: Ctx): HookOutput | undefined {
 // ---------------------------------------------------------------------------------------------
 // UserPromptSubmit: learn while chatting, then just-in-time recall.
 
-function promptSubmit(c: Ctx): HookOutput | undefined {
-  const text = str(c.input.prompt);
-  if (!text.trim()) return undefined;
-  const pid = `prompt-${hex(text, c.now).slice(0, 12)}`;
+/** The attested prompt, and the "noted" echo of each instruction in it (both cores). */
+function notePrompt(c: Ctx, text: string, pid: string, policies: PolicyRow[]): string[] {
   const eventId = `hook:${c.sid}:${pid}`;
   // The live prompt hook is an attested channel: this event carries the user's authority, and
   // src/learn turns an explicit instruction in it into an active policy at the next derivation.
@@ -838,7 +948,6 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
   });
 
   const lines: string[] = [];
-  const { policies, facts } = activePoliciesAndFacts(c.db, c.ws);
   // From the text as stored (secrets redacted): the echo never repeats a secret into the transcript.
   extract(redactSecrets(text)).forEach((x, i) => {
     if (x.type !== 'policy' || x.strength !== 'strong') return;
@@ -857,7 +966,15 @@ function promptSubmit(c: Ctx): HookOutput | undefined {
     const id = same?.id ?? h('p-', eventId, i);
     lines.push(clip(`[twice:${id}] Twice: noted — ${x.text} [${id}]`, LINE_CHARS));
   });
+  return lines;
+}
 
+function promptSubmit(c: Ctx): HookOutput | undefined {
+  const text = str(c.input.prompt);
+  if (!text.trim()) return undefined;
+  const pid = `prompt-${hex(text, c.now).slice(0, 12)}`;
+  const { policies, facts } = activePoliciesAndFacts(c.db, c.ws);
+  const lines = notePrompt(c, text, pid, policies);
   // Recall: in-scope candidates only, >= 2 content words of the prompt (the relevance floor).
   // ponytail: ranked by words matched, then brevity; FTS5's bm25 over the whole table costs tens of
   // ms at 5k objects (template words match every lesson) and its global top-N can crowd out

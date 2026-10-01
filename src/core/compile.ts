@@ -2,10 +2,11 @@
 // the backward causal slice of that episode, and playbooks (episodes grouped by structure, their
 // varying arguments turned into slots). Pure and deterministic.
 
+import type { Features } from '../events.ts';
 import { h } from '../experience/index.ts';
 import { TEST_RUNNER } from '../features.ts';
 import { SKIPS_CHECK } from '../learn/strategy.ts';
-import type { Step, Trace } from './trace.ts';
+import { goalOf, readOnlyOf, rendered, type Step, type Trace } from './trace.ts';
 
 /** A goal by kind: a check that verifies work (tests, build, lint, typecheck). Generic tool
  * vocabulary, not per benchmark; any other call is a goal only once it failed and then passed. */
@@ -77,6 +78,24 @@ export const keyOf = (s: Pick<Step, 'goal' | 'cmdNorm'>): string => {
     .sort();
   return [s.goal, ...new Set(flags)].join(' ');
 };
+/** A live call (a hook's tool input) as the core sees a step. */
+export function stepOf(
+  tool: string,
+  f: Features,
+  input: unknown,
+): { goal: string; key: string; cmdNorm: string; readOnly: boolean } {
+  const toolClass = f.toolClass ?? '';
+  const cmdNorm = f.cmdNorm ?? '';
+  const goal = goalOf(toolClass, f.actionKey ?? '', cmdNorm);
+  const cmd = rendered(tool, toolClass, input);
+  return {
+    goal,
+    key: keyOf({ goal, cmdNorm }),
+    cmdNorm,
+    readOnly: readOnlyOf(toolClass, tool, cmd),
+  };
+}
+
 const form = (s: Step): StepForm => ({ cmd: s.cmd, cmdNorm: s.cmdNorm, key: keyOf(s) });
 export const sigOf = (s: Pick<Step, 'causeClass' | 'causeDetail' | 'errNorm'>): string =>
   [s.causeClass ?? '', s.causeDetail ?? '', s.errNorm ?? ''].join('|');
@@ -141,6 +160,7 @@ export function episodesOf(traces: Trace[]): { episodes: Episode[]; attempts: At
   const episodes: Episode[] = [];
   const attempts: Attempt[] = [];
   for (const t of traces) {
+    if (t.tampered) continue;
     const { steps } = t;
     const done = new Set<string>();
     const failedGoals = new Set<string>();

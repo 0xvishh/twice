@@ -183,6 +183,22 @@ export function writeSnapshot(db: DatabaseSync, home: string): void {
     if (k.startsWith('shell:')) e.programs.push(k.slice(6).split(' ')[0] ?? '');
     else e.tools.push(mcp ? `mcp__${mcp[1]}__${mcp[2]}` : k.slice(k.indexOf(':') + 1));
   }
+  // v2 playbooks: their goals' programs and the explorations they answer (V2_CORE §7.3)
+  const cards = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'core_cards'").get()
+    ? db.prepare("SELECT workspace AS ws, json FROM core_cards WHERE kind = 'playbook'").all()
+    : [];
+  for (const r of cards) {
+    const card = JSON.parse(String(r.json)) as { goal: string; sources: string[] };
+    snap.workspaces[String(r.ws)] ??= { tools: [], programs: [] };
+    const e = snap.workspaces[String(r.ws)] as { tools: string[]; programs: string[] };
+    for (const x of [card.goal, ...card.sources]) {
+      const head = x.split(' ')[0] ?? '';
+      const mcp = /^mcp:([^/]+)\/(.+)$/.exec(head);
+      if (mcp) e.tools.push(`mcp__${mcp[1]}__${mcp[2]}`);
+      else if (/^[A-Z]/.test(head) || head.startsWith('mcp__')) e.tools.push(head);
+      else e.programs.push(head.split('/').pop() ?? '');
+    }
+  }
   const file = join(home, SNAPSHOT);
   writeFileSync(`${file}.tmp`, JSON.stringify(snap), { mode: 0o600 });
   renameSync(`${file}.tmp`, file);
