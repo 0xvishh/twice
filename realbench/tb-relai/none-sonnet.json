@@ -20,6 +20,73 @@
    "api_ms": 12519,
    "hook_chars": 0,
    "result_error": ""
+  },
+  {
+   "task": "configure-git-webserver",
+   "key": "eval1-t0-configure-git-webserver",
+   "reward": 0.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 129.7,
+   "error": "",
+   "tool_calls": 6,
+   "explore_before_edit": 3,
+   "edited": true,
+   "failures": [
+    "Bash|export DEBIAN_FRONTEND=noninteractive;|id: 'git': no such user"
+   ],
+   "tokens": 118044,
+   "output_tokens": 2341,
+   "cost_usd": 0.0731,
+   "turns": 7,
+   "stop": "success",
+   "api_ms": 22447,
+   "hook_chars": 0,
+   "result_error": ""
+  },
+  {
+   "task": "fix-code-vulnerability",
+   "key": "eval1-t0-fix-code-vulnerability",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 50.1,
+   "error": "",
+   "tool_calls": 2,
+   "explore_before_edit": 2,
+   "edited": false,
+   "failures": [],
+   "tokens": 50354,
+   "output_tokens": 487,
+   "cost_usd": 0.0376,
+   "turns": 3,
+   "stop": "success",
+   "api_ms": 7320,
+   "hook_chars": 0,
+   "result_error": ""
+  },
+  {
+   "task": "gpt2-codegolf",
+   "key": "eval1-t0-gpt2-codegolf",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 230.8,
+   "error": "",
+   "tool_calls": 4,
+   "explore_before_edit": 4,
+   "edited": false,
+   "failures": [
+    "Bash|cd /app;|<path>"
+   ],
+   "tokens": 123708,
+   "output_tokens": 16182,
+   "cost_usd": 0.2596,
+   "turns": 5,
+   "stop": "success",
+   "api_ms": 128480,
+   "hook_chars": 0,
+   "result_error": ""
   }
  ],
  "meta": {
