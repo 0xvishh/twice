@@ -41,6 +41,30 @@
    "api_ms": 49114,
    "hook_chars": 0,
    "result_error": ""
+  },
+  {
+   "task": "fin-saccr-rwa",
+   "key": "eval1-t0-fin-saccr-rwa",
+   "reward": 1.0,
+   "verified": true,
+   "exception": "",
+   "wall_s": 165.0,
+   "error": "",
+   "tool_calls": 4,
+   "explore_before_edit": 4,
+   "edited": false,
+   "failures": [
+    "Bash|cd /app/inputs;|ModuleNotFoundError: No module named 'openpyxl'",
+    "Bash|pip install|WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system packa"
+   ],
+   "tokens": 133847,
+   "output_tokens": 14838,
+   "cost_usd": 0.2545,
+   "turns": 5,
+   "stop": "success",
+   "api_ms": 108146,
+   "hook_chars": 0,
+   "result_error": ""
   }
  ],
  "meta": {
