@@ -670,7 +670,19 @@ CA_ENV = {k: "/etc/rb-ca.crt" for k in ("SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQU
                                         "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO")}
 
 
-def tb_task_dir(task):
+# Terminal-Bench 4.0, pre-registered in docs/REALBENCH.md: the Operations workflows
+TB4_REF = "terminal-bench/terminal-bench@4.0.0"
+TB4_T1 = ["production-planning", "cargo-flight-dispatch", "fin-saccr-rwa", "ctr-optimization"]
+TB4_T2 = ["freight-dispatch-shift", "heat-pump-warranty", "intrastat-meldung"]
+BENCHES = {"tb2": ("tb-relai", TB_T1, TB_T2), "tb4": ("tb4-ops", TB4_T1, TB4_T2)}
+
+
+def tb_task_dir(task, bench="tb2"):
+    if bench == "tb4":  # Harbor Hub; its images by digest come through the daemon's registry mirror
+        root = DATA / "tb4"
+        if not (root / "terminal-bench" / task).exists():
+            sh(HARBOR, "download", TB4_REF, "-o", str(root))
+        return root / "terminal-bench" / task
     repo = DATA / "terminal-bench-2"
     if not repo.exists():
         sh("git", "clone", "--filter=blob:none", TB_REPO[0], str(repo))
@@ -681,9 +693,9 @@ def tb_task_dir(task):
 
 def run_tb_trial(arm, task, key, o, run_dir, frozen=None):
     """One Terminal-Bench trial through Harbor (its container, timeouts and verifier)."""
-    tdir = tb_task_dir(task)
-    image = re.search(r'docker_image = "([^"]+)"', (tdir / "task.toml").read_text()).group(1)
-    ensure_image(image)
+    tdir = tb_task_dir(task, o.bench)
+    if o.bench == "tb2":
+        ensure_image(re.search(r'docker_image = "([^"]+)"', (tdir / "task.toml").read_text()).group(1))
     task_dir = run_dir / key
     shutil.rmtree(task_dir, ignore_errors=True)
     slot = Path("/tmp/rb") / f"{run_dir.name}-{key}"
@@ -730,16 +742,18 @@ def cmd_tb(o):
     it on T1∪T2. Phase-1 = A1 on T1, Transfer = A1 on T1∪T2, Final = A2 on T1∪T2, lifelong average =
     their mean. Arms that learn nothing (none, twice-off) are evaluated once: A1 = A2."""
     from concurrent.futures import ThreadPoolExecutor
-    name = f"tb-relai-{o.arm}-{o.model}{o.tag}"
+    bname, T1, T2 = BENCHES[o.bench]
+    name = f"{bname}-{o.arm}-{o.model}{o.tag}"
     run_dir = DATA / "runs" / name
     run_dir.mkdir(parents=True, exist_ok=True)
-    out = RESULTS / "tb-relai" / f"{o.arm}-{o.model}{o.tag}.json"
+    out = RESULTS / bname / f"{o.arm}-{o.model}{o.tag}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     state = json.loads(out.read_text()) if out.exists() else {"trials": []}
     done = {t["key"] for t in state["trials"]}
-    tb_task_dir(TB_T1[0])
-    arm = Arm(o.arm, run_dir, "tb-relai", o.twice)
-    state["meta"] = {**arm.meta, "protocol": "RELAI arXiv 2607.14004", "tb2": TB_REPO[1], "model": MODELS[o.model],
+    tb_task_dir(T1[0], o.bench)
+    arm = Arm(o.arm, run_dir, bname, o.twice)
+    state["meta"] = {**arm.meta, "protocol": "RELAI arXiv 2607.14004", "bench": o.bench,
+                     "tasks": TB_REPO[1] if o.bench == "tb2" else TB4_REF, "model": MODELS[o.model],
                      "trials": o.trials, "max_turns": o.max_turns, "max_usd": o.max_usd,
                      "claude_code": sh("claude", "--version").stdout.strip(), "data": str(run_dir)}
 
@@ -759,7 +773,7 @@ def cmd_tb(o):
         return arm.freeze(phase)
 
     def evaluate(phase, snap):
-        keys = [(f"{phase}-t{r}-{t}", t) for r in range(o.trials) for t in TB_T1 + TB_T2]
+        keys = [(f"{phase}-t{r}-{t}", t) for r in range(o.trials) for t in T1 + T2]
         todo = [(k, t) for k, t in keys if k not in done]
         log(f"{name} {phase}: {len(todo)} trials, {o.parallel} at a time")
         frozen = snap
@@ -771,21 +785,21 @@ def cmd_tb(o):
         if o.arm in ("none", "twice-off"):
             evaluate("eval1", None)
         else:
-            evaluate("eval1", learn("learn1", TB_T1))
+            evaluate("eval1", learn("learn1", T1))
             arm.thaw()
-            evaluate("eval2", learn("learn2", TB_T2))
+            evaluate("eval2", learn("learn2", T2))
     finally:
         arm.close()
 
 
-def tb_scores(trials):
+def tb_scores(trials, T1=TB_T1, T2=TB_T2):
     rate = lambda ts: sum(t["reward"] for t in ts) / len(ts) if ts else float("nan")  # noqa: E731
     e1 = [t for t in trials if t["key"].startswith("eval1")]
     e2 = [t for t in trials if t["key"].startswith("eval2")] or e1
-    p1 = rate([t for t in e1 if t["task"] in TB_T1])
+    p1 = rate([t for t in e1 if t["task"] in T1])
     tr, fi = rate(e1), rate(e2)
     return {"phase1": p1, "transfer": tr, "final": fi, "lifelong": (p1 + tr + fi) / 3,
-            "t2_at_transfer": rate([t for t in e1 if t["task"] in TB_T2]), "n": len(e1) + len(e2) * (e2 is not e1)}
+            "t2_at_transfer": rate([t for t in e1 if t["task"] in T2]), "n": len(e1) + len(e2) * (e2 is not e1)}
 
 
 # --- report ----------------------------------------------------------------------------------------
@@ -799,19 +813,21 @@ def boot_ci(diffs, n=10000, seed=1):
 
 
 def cmd_report(o):
-    tb = RESULTS / "tb-relai"
-    if tb.exists() and o.stream in (None, "tb-relai"):
-        print("\n## tb-relai (RELAI protocol: pass rates over trials)\n")
+    for bname, T1, T2 in BENCHES.values():
+        tb = RESULTS / bname
+        if not tb.exists() or o.stream not in (None, bname):
+            continue
+        print(f"\n## {bname} (RELAI protocol: pass rates over trials)\n")
         print("| run | trials | Phase-1 (A1 on T1) | Transfer (A1 on T1∪T2) | Final (A2 on T1∪T2) | lifelong avg | T2 at transfer | cost $/trial | tool calls/trial |")
         print("|---|---|---|---|---|---|---|---|---|")
         for f in sorted(tb.glob("*.json")):
             ts = json.loads(f.read_text())["trials"]
-            sc = tb_scores(ts)
+            sc = tb_scores(ts, T1, T2)
             ev = [t for t in ts if t["key"].startswith("eval")]
             avg = lambda k: sum(t.get(k) or 0 for t in ev) / max(1, len(ev))  # noqa: E731
             print(f"| {f.stem} | {len(ts)} | {sc['phase1']:.1%} | {sc['transfer']:.1%} | {sc['final']:.1%} | "
                   f"{sc['lifelong']:.1%} | {sc['t2_at_transfer']:.1%} | {avg('cost_usd'):.2f} | {avg('tool_calls'):.1f} |")
-    for sdir in sorted(p for p in RESULTS.iterdir() if p.is_dir() and p.name != "tb-relai" and (not o.stream or p.name == o.stream)):
+    for sdir in sorted(p for p in RESULTS.iterdir() if p.is_dir() and p.name not in ("tb-relai", "tb4-ops") and (not o.stream or p.name == o.stream)):
         runs = {f.stem: json.loads(f.read_text()) for f in sorted(sdir.glob("*.json"))}
         print(f"\n## {sdir.name}\n")
         print("| run | n | resolved | tool calls | explore before edit | tokens (M) | cost $ | wall s | repeated failures (from earlier tasks) |")
@@ -871,6 +887,7 @@ def main():
     g.add_argument("--stream", required=True)
     t = sub.add_parser("tb", help="Terminal-Bench 2.0, RELAI's continual protocol")
     t.add_argument("--arm", choices=ARMS, required=True)
+    t.add_argument("--bench", choices=BENCHES, default="tb2", help="tb2: RELAI's split; tb4: the pre-registered TB4 subset")
     t.add_argument("--model", choices=MODELS, default="sonnet")
     t.add_argument("--twice")
     t.add_argument("--trials", type=int, default=2)
